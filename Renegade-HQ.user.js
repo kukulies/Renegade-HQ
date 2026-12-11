@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.21
+// @version      0.18.22
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -14,7 +14,7 @@
 // ==/UserScript==
 (function(){
 'use strict';
-const FACTION=54168, DAY=86400000, VERSION='0.18.21';
+const FACTION=54168, DAY=86400000, VERSION='0.18.22';
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
