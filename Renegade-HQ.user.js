@@ -1,0 +1,311 @@
+// ==UserScript==
+// @name         RRR Performance Tracker (alpha)
+// @namespace    rrr.local
+// @version      0.18.21
+// @match        https://www.torn.com/*
+// @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
+// @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
+// @noframes
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_xmlhttpRequest
+// @connect      api.torn.com
+// ==/UserScript==
+(function(){
+'use strict';
+const FACTION=54168, DAY=86400000, VERSION='0.18.21';
+const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
+const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
+const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
+function summarize(logs,start,end){let outside=0,matchedOutside=0,gym=0,nerve=0,matchedGym=0,matchedNerve=0,unknown=0;const seen=new Set();for(const x of logs){if(!x||!x.id||seen.has(x.id)||!Number.isFinite(x.timestamp))continue;seen.add(x.id);if(x.timestamp*1000<start||x.timestamp*1000>=end)continue;const title=x.details?.title??x.title??x.log??'';if(typeof title!=='string')continue;const e=number(x.data?.energy_used)??number(x.data?.energy),n=number(x.data?.nerve);if(/^gym train/i.test(title)){if(e===null)unknown++;else {gym+=e;matchedGym++;}}if(/^Other energy:/i.test(title)&&e!==null){outside+=e;matchedOutside++;}if(/^crime\b/i.test(title)){if(n===null)unknown++;else {nerve+=n;matchedNerve++;}}}return {gym:matchedGym?gym:null,nerve:matchedNerve?nerve:null,energy:null,outsideExplicit:matchedOutside?outside:null,matchedOutside,unknown,matchedGym,matchedNerve,coverage:'lower bound; gym/crime and explicit non-gym energy fields only'};}
+function ocStatus(payload){if(!payload||payload.error)return 'pending';const field=['organizedCrime','organizedcrime','organized_crime'].find(k=>Object.prototype.hasOwnProperty.call(payload,k));if(!field)return 'pending';if(payload[field]===null)return 'not enrolled';if(payload[field]&&typeof payload[field]==='object'&&payload[field].id)return 'enrolled';return 'pending';}
+function pace(gym,days,complete){if(!Number.isInteger(days)||days<1||days>7||number(gym)===null)return {target:null,remaining:null};const target=600*days;return {target,remaining:complete?Math.max(0,target-gym):null,maximumRemaining:Math.max(0,target-gym)};}
+function weeklyPace(gym,asOf,start,end){
+ if(![asOf,start,end].every(Number.isFinite)||end-start!==7*DAY||asOf<start||asOf>=end)return null;
+ const elapsed=(asOf-start)/DAY,remaining=(end-asOf)/DAY;
+ return {target:4200,elapsedTarget:Math.floor(600*elapsed),remainingHours:Math.ceil(remaining*24),recordedAverage:elapsed>0&&number(gym)!==null?Math.floor(gym/elapsed):null,maximumRemaining:number(gym)!==null?Math.max(0,4200-gym):null};
+}
+function energyEvidence(a,b){
+ const gym=number(a?.gym),outside=number(a?.outsideExplicit),war=number(b?.war);
+ const total=gym===null||outside===null?null:gym+outside;
+ const valid=total!==null&&war!==null&&war<=outside;
+ const denominator=valid?total-war:null;
+ const chains=Array.isArray(b?.chainEvidence)?b.chainEvidence:null;
+ const chainEnergy=chains?chains.reduce((n,c)=>n+c.energy,0):null;
+ const chainOverlap=chains?chains.reduce((n,c)=>n+c.warOverlap,0):null;
+ return {total,war,chainEnergy,chainOverlap,uniqueWarOrChain:war!==null&&chainEnergy!==null?war+chainEnergy-chainOverlap:null,gymRatio:denominator>0?gym/denominator:null};
+}
+function energyEvidenceText(a,b){
+ const e=energyEvidence(a,b);
+ return ['Recorded total E (lower bound): '+(e.total??'Pending'),'Gym share of recorded non-war E: '+(e.gymRatio===null?'Pending':(100*e.gymRatio).toFixed(1)+'%')+' (estimate; not scored)','Unique ranked-war or completed-chain E: '+(e.uniqueWarOrChain??'Pending')+' (chain approval pending)'];
+}
+// Illustrative full-week targets, not verified member eligibility or historical nerve maximum.
+function scorePreview(a,dailyNerveTarget,donator,context={}){
+ const total=energyEvidence(a,null).total;
+ const energy=total===null?null:40*total/4200;
+ const nerve=number(a?.nerve)!==null&&number(dailyNerveTarget)>0?10*a.nerve/(7*dailyNerveTarget):null;
+ const donor=donator==='active'?5:donator==='inactive'?0:null;
+ const playtime=context.soloTest===true&&number(context.play?.seconds)>0?20:null;
+ const oc=context.nonEnrollment===true?0:context.completed===true&&number(context.oc?.seconds)!==null&&context.oc.seconds>=604800-900&&context.oc.seconds<=604800&&context.oc.missing===0?10:null;
+ const points={energy,nerve,donator:donor,playtime,event:null,oc};
+ const values=Object.values(points).filter(x=>x!==null);
+ return {points,subtotal:values.length?values.reduce((a,b)=>a+b,0):null,final:null};
+}
+function reportPreview(r,previous=false){
+ const w=previous?r.previousWeek:null;
+ const samples=previous?(r.ocObservations??[]):[];
+ const nonEnrollment=samples.some(x=>x.oc==='not enrolled'&&x.at>=Date.parse(w?.start)&&x.at<Date.parse(w?.cutoff));
+ return scorePreview(previous?w?.aggregates:r.week,r.dailyNerveTarget,r.donator,{soloTest:r.id===3765043,play:previous?r.playtime?.previous:r.playtime?.current,oc:previous?r.ocBackfill?.previous:r.ocBackfill?.current,completed:previous,nonEnrollment});
+}
+function previewLabel(x){return x===null?'Pending':x.toFixed(1);}
+function previewLines(p){
+ return ['Energy points (40 baseline): '+previewLabel(p.points.energy),'Nerve points (10 baseline): '+previewLabel(p.points.nerve),'Donator points (5 baseline, current status): '+previewLabel(p.points.donator),'Playtime points (20 baseline): '+previewLabel(p.points.playtime)+' (solo-test faction average only)','OC points (10 baseline): '+previewLabel(p.points.oc)+' (provisional; test assumes gaps up to 15 minutes are transitions unless non-enrollment observed)','Event points (15 baseline): Pending','Illustrative subtotal: '+previewLabel(p.subtotal)+' / 100 + unresolved points','Assumes seven eligible days and unchanged current nerve maximum; recorded usage incomplete. Not a verified score.'];
+}
+function summary(r){const a=r.previousWeek?.aggregates;return ['RRR weekly report - '+r.name+' ['+r.id+']','Week ending '+r.previousWeek.cutoff+' TCT','Gym energy recorded: '+(a?.gym??'Pending'),'Crime nerve recorded: '+(a?.nerve??'Pending'),'Coverage: provisional, lower bounds only ('+(r.coverage?.pagination??'unknown pagination')+')','Playtime last completed week: '+playLabel(r.playtime?.previous),'Explicit non-gym energy recorded: '+(a?.outsideExplicit??'Pending')+' (partial)','OC recorded enrollment last week: '+ocHours(r.ocBackfill?.previous),'Ranked war E reconciled: '+(r.attackEvidence?.previous?.war??'Pending')+' (partial)','Completed faction-chain energy evidence: '+(r.attackEvidence?.previous?.chainEvidence?.reduce((n,c)=>n+c.energy,0)??'Pending')+' (not yet event-approved)',...energyEvidenceText(a,r.attackEvidence?.previous),...previewLines(reportPreview(r,true)),'Complete total energy, verified historical OC compliance and final score: Pending','Member-generated, not independently verified'].join('\n');}
+// Manual event context is not independently verified and cannot change scores.
+function eventContext(kind,id,target,hits){
+ if(!['war','chain'].includes(kind)||!/^\d{1,12}$/.test(String(id)))return null;
+ const t=number(target),h=number(hits);
+ return {kind,id:String(id),targetHits:t===null?null:Math.ceil(t/100),reportedHits:h,source:'member-entered; not independently verified',scoreEffect:null};
+}
+function eligibleDates(start,end,joined){
+ if(![start,end,joined].every(Number.isFinite)||end-start!==7*DAY)return null;
+ const dates=[];for(let t=start;t<end;t+=DAY)if(t>=joined)dates.push(new Date(t).toISOString().slice(0,10));
+ return dates;
+}
+function renderContext(panel,report){
+ const box=el('details');box.append(el('summary','War / chain mode and stacking notes'));
+ const kind=el('select');for(const k of ['chain','war']){const o=el('option',k);o.value=k;kind.append(o);}
+ const field=(label)=>{const x=el('input');x.placeholder=label;x.setAttribute('aria-label',label);return x;};
+ const id=field('Event ID'),target=field('Planned total hits'),hits=field('My recorded hits'),note=field('Stacking date YYYY-MM-DD (optional)');
+ const display=el('p');const saved=get('eventContext',null);
+ if(saved&&saved.member===report.id){kind.value=saved.event.kind;id.value=saved.event.id;target.value=saved.target??'';hits.value=saved.event.reportedHits??'';note.value=saved.note??'';}
+ const update=()=>{const e=eventContext(kind.value,id.value,target.value.trim()?Number(target.value):null,hits.value.trim()?Number(hits.value):null);
+ if(!e){display.textContent='Enter a valid event ID; no scoring change.';return;}
+ set('eventContext',{member:report.id,event:e,target:target.value,note:/^\d{4}-\d{2}-\d{2}$/.test(note.value)?note.value:null});
+ display.textContent='Public 1% hit target: '+(e.targetHits??'Pending')+' | Self-reported hits: '+(e.reportedHits??'Pending')+' | No scoring change.';
+ };
+ const save=el('button','Save event context');save.onclick=update;
+ const clear=el('button','Clear event context');clear.onclick=()=>{del('eventContext');id.value=target.value=hits.value=note.value='';display.textContent='No event context saved.';};
+ box.append(kind,id,target,hits,note,save,clear,display);panel.append(box);
+}
+function exportReport(r){
+ const pick=(o,keys)=>Object.fromEntries(keys.filter(k=>Object.prototype.hasOwnProperty.call(o||{},k)).map(k=>[k,o[k]]));
+ const aggregate=a=>a==null?null:pick(a,['gym','nerve','energy','outsideExplicit','matchedOutside','unknown','matchedGym','matchedNerve','coverage']);
+ const out=pick(r,['schema','scoringVersion','version','source','id','name','faction','generated','cutoff','start','status','oc','donator','score','ocObservedAt','eligibleDays','pending','dailyNerveTarget']);
+ out.playtime=r.playtime??null;out.ocBackfill=r.ocBackfill??null;out.attackEvidence=r.attackEvidence??null;out.today=aggregate(r.today);out.week=aggregate(r.week);
+ out.previousWeek={...pick(r.previousWeek,['start','cutoff']),aggregates:aggregate(r.previousWeek?.aggregates)};
+ out.coverage=pick(r.coverage,['pages','maxPages','complete','asOf','pagination']);
+ out.ocObservations=(r.ocObservations||[]).map(o=>pick(o,['id','at','oc']));
+ out.ocEvidence=ocEvidence(out.ocObservations,Date.parse(out.previousWeek.start),Date.parse(out.previousWeek.cutoff));
+ out.eventIdentifiers=(r.eventIdentifiers||[]).filter(v=>typeof v==='string'&&/^\d{1,12}$/.test(v));
+ out.eventContext=r.eventContext?pick(r.eventContext,['kind','id','targetHits','reportedHits','source','scoreEffect','stackingReference']):null;
+ out.summary=summary(out);return out;
+}
+function currentObservation(report,oc,at){return {...report,oc,ocObservedAt:new Date(at).toISOString()};}
+function remember(history,r){const p=r.previousWeek;const key=r.id+'|'+p.cutoff;return [...history.filter(x=>x.key!==key),{key,id:r.id,cutoff:p.cutoff,gym:p.aggregates?.gym??null,nerve:p.aggregates?.nerve??null}].sort((a,b)=>b.cutoff.localeCompare(a.cutoff)).slice(0,12);}
+// Only independently verified inputs may be passed into this scorer.
+function scoreVerified(v){
+ const valid=x=>number(x)!==null;
+ const ratio=(a,b,w)=>valid(a)&&valid(b)&&b>0?w*a/b:null;
+ const days=Number.isInteger(v.days)&&v.days>0&&v.days<=7?v.days:null;
+ const points={energy:days?ratio(v.energy,600*days,40):null,playtime:ratio(v.hoursPerDay,valid(v.factionAverageHoursPerDay)?v.factionAverageHoursPerDay:null,20),event:v.noEvent===true?15:ratio(v.creditsPerHour,v.medianCreditsPerHour,15),nerve:ratio(v.nerve,v.nerveTarget,10),oc:v.verifiedNonEnrollment===true?0:v.verifiedSustainedEnrollment===true?10:null,donator:v.donator===true?5:v.donator===false?0:null};
+ const known=Object.values(points).filter(x=>x!==null).reduce((a,b)=>a+b,0);
+ let gymRatio=null,gymStatus='Pending';
+ if([v.energy,v.gym,v.warEnergy].every(valid)){const d=v.energy-v.warEnergy;if(d<0||v.gym>d)gymStatus='Reconciliation error';else if(d===0)gymStatus='N/A';else{gymRatio=v.gym/d;gymStatus=gymRatio>=.5?'Met':'Not met';}}
+ return {points,known,total:Object.values(points).includes(null)?null:known,gymRatio,gymStatus};
+}
+// Preserve observations throughout a reporting fortnight without storing every poll.
+function rememberOC(history,entry){
+ if(!['enrolled','not enrolled'].includes(entry.oc)||!Number.isSafeInteger(entry.id)||entry.id<=0||!Number.isFinite(entry.at))return history;
+ const bucket=Math.floor(entry.at/900000);
+ const valid=history.filter(x=>x.id===entry.id&&x.at>=entry.at-14*DAY&&x.at<=entry.at&&['enrolled','not enrolled'].includes(x.oc));
+ // Keep the first observation of each status in each 15-minute bucket;
+ // contradictory observations are retained, never silently overwritten.
+ if(valid.some(x=>Math.floor(x.at/900000)===bucket&&x.oc===entry.oc))return valid;
+ return [...valid,{id:entry.id,at:entry.at,oc:entry.oc}].slice(-2700);
+}
+function ocEvidence(observations,start,end){
+ const valid=observations.filter(x=>Number.isFinite(x.at)&&x.at>=start&&x.at<end&&['enrolled','not enrolled'].includes(x.oc));
+ const enrolled=valid.filter(x=>x.oc==='enrolled').length,notEnrolled=valid.length-enrolled;
+ return {enrolled,notEnrolled,first:valid.length?new Date(Math.min(...valid.map(x=>x.at))).toISOString():null,last:valid.length?new Date(Math.max(...valid.map(x=>x.at))).toISOString():null,compliance:'Pending independent verification'};
+}
+function safeBadgeLocation(path,search){return !(/attack/i.test(path)||(/loader\.php$/i.test(path)&&/sid=attack/i.test(search)));}
+function shouldBadge(s,now,hasKey){return Boolean(hasKey&&s&&s.faction===FACTION&&s.oc==='not enrolled'&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<=180000);}
+function canPoll(last,now,manual){return manual||!Number.isFinite(last)||last>now||now-last>=120000;}
+if(typeof module!=='undefined'&&module.exports){module.exports={scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,safeBadgeLocation,ocEvidence,factionPanelAnchor};return;}
+let native=null,nativeCache={},nativeQueue=Promise.resolve(),nativeFailed=false;
+const failNative=()=>{nativeFailed=true;nativeCache={};document.querySelector('.rrr-panel')?.remove();document.querySelector('.rrr-oc')?.remove();};
+const enqueueNative=(fn)=>{nativeQueue=nativeQueue.then(()=>nativeFailed?undefined:fn()).catch(failNative);};
+const get=(k,d)=>native?(!nativeFailed&&Object.prototype.hasOwnProperty.call(nativeCache,k)?nativeCache[k]:d):GM_getValue('rrr.'+k,d);
+const set=(k,v)=>{if(native){if(nativeFailed)return;nativeCache[k]=v;enqueueNative(()=>native.set('rrr.'+k,v));}else GM_setValue('rrr.'+k,v);};
+const del=k=>{if(native){delete nativeCache[k];enqueueNative(()=>native.delete('rrr.'+k));}else GM_deleteValue('rrr.'+k);};
+const el=(tag,txt)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;return e;};
+function nerveTarget(payload){const n=payload?.nerve?.maximum??payload?.bars?.nerve?.maximum;return Number.isSafeInteger(n)&&n>0&&n<=10000?3*n:null;}
+function playSample(payload,requested){
+ const a=payload?.personalstats;
+ if(!Array.isArray(a))return null;
+ const x=a.find(v=>v?.name==='timeplayed');
+ if(!x||!Number.isSafeInteger(x.value)||x.value<0||!Number.isSafeInteger(x.timestamp)||Math.abs(x.timestamp-requested)>86400)return null;
+ return {value:x.value,at:x.timestamp,requested};
+}
+function playDelta(a,b){
+ if(!a||!b||b.at<=a.at||b.value<a.value||b.value-a.value>b.at-a.at)return null;
+ return {seconds:b.value-a.value,from:a.at,to:b.at,exact:a.at===a.requested&&b.at===b.requested};
+}
+function playLabel(v){return v?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seconds%3600/60)+'m (through '+new Date(v.to*1000).toISOString().slice(0,10)+' TCT; snapshot estimate)':'Pending';}
+async function readPlaytime(id,prev,w,key){
+ const samples=[];
+ for(const ms of [prev.start,w.start,w.day]){
+  const t=Math.floor(ms/1000);
+  try{samples.push(playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t));}catch{samples.push(null);}
+ }
+ return {previous:playDelta(samples[0],samples[1]),current:playDelta(samples[1],samples[2]),diagnostic:samples.map(x=>x?{at:x.at,requested:x.requested}:null)};
+}
+function ocIntervals(crimes,id,start,end,now){
+ const intervals=[];let matched=0,missing=0;
+ for(const c of crimes){
+  for(const slot of Array.isArray(c?.slots)?c.slots:[]){
+   const u=slot?.user;if(Number(u?.id)!==id)continue;matched++;
+   const a=u.joined_at,b=c.executed_at;
+   const active=/^(recruiting|planning)$/i.test(c.status||'');
+   const stop=Number.isSafeInteger(b)&&b>0?b:active?now:null;
+   if(!Number.isSafeInteger(a)||a<=0||!Number.isSafeInteger(stop)||stop<a){missing++;continue;}
+   const lo=Math.max(a,start),hi=Math.min(stop,end);
+   if(hi>lo)intervals.push([lo,hi]);
+  }
+ }
+ intervals.sort((a,b)=>a[0]-b[0]);const merged=[];
+ for(const i of intervals){const last=merged[merged.length-1];if(last&&last[1]>=i[0])last[1]=Math.max(last[1],i[1]);else merged.push(i);}
+ return {matched,missing,seconds:merged.reduce((n,i)=>n+i[1]-i[0],0),intervals:merged};
+}
+async function readOCHistory(id,prev,w,key){
+ const all=new Map();let pages=0,more=false,error=null;const now=Math.floor(Date.now()/1000);
+ try{
+  for(let offset=0;offset<500;offset+=100){
+   if(offset)await new Promise(r=>setTimeout(r,1500));
+   const j=await api('/v2/faction/crimes?cat=all&limit=100&offset='+offset+'&sort=DESC',key);
+   if(!Array.isArray(j.crimes))throw Error('Unknown log response');
+   pages++;let added=0;for(const c of j.crimes){if(Number.isSafeInteger(c?.id)&&!all.has(c.id)){all.set(c.id,c);added++;}}
+   more=Boolean(j._metadata?.links?.next||j._metadata?.links?.prev)||j.crimes.length===100;
+   if(!more||!added)break;if(j.crimes.length<100)break;
+  }
+ }catch(e){error=safeError(e);}
+ const crimes=[...all.values()];
+ const previous=ocIntervals(crimes,id,prev.start/1000,prev.end/1000,now);
+ const current=ocIntervals(crimes,id,w.start/1000,now,now);
+ return {previous,current,pages,more,error,records:crimes.length,coverage:'slot evidence only; departures and gaps unverified'};
+}
+function ocHours(v){return v&&v.matched>0?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seconds%3600/60)+'m (recorded slots; provisional)':'Pending';}
+function attackCode(v){
+ if(typeof v!=='string')return null;
+ if(/^[a-f0-9]{32}$/i.test(v))return v.toLowerCase();
+ const m=v.match(/(?:[?&]ID=|[?&]code=)([a-f0-9]{32})(?:&|$)/i);return m?m[1].toLowerCase():null;
+}
+function positiveId(v){
+ const n=typeof v==='number'?v:typeof v==='string'&&/^\d{1,15}$/.test(v)?Number(v):null;
+ return Number.isSafeInteger(n)&&n>0?n:null;
+}
+function reconcileAttacks(logs,attacks,id,start,end,chains=[]){
+ const byId=new Map(attacks.filter(a=>Number(a.attacker?.id)===id&&positiveId(a.id)).map(a=>[positiveId(a.id),a]));
+ const byCode=new Map([...byId.values()].filter(a=>attackCode(a.code)).map(a=>[attackCode(a.code),a]));
+ const rows=(logs||[]).filter(l=>l.details?.title==='Other energy: attack'&&number(l.data?.energy_used)!==null);
+ const candidates=new Map(),reverse=new Map();
+ for(const l of rows){
+  const target=positiveId(l.data?.defender_id);
+  const direct=byId.get(positiveId(l.data?.attack_id)),code=attackCode(l.data?.attack_code),fromCode=code?byCode.get(code):null;
+  const valid=a=>Number.isFinite(a.started)&&Number.isFinite(a.ended)&&l.timestamp>=a.started-60&&l.timestamp<=a.ended+60;
+  let list=[];
+  if(direct||fromCode){if(!(direct&&fromCode&&direct.id!==fromCode.id)){const a=direct||fromCode;if(valid(a))list=[{a,method:direct?'id':'code'}];}}
+  else if(target){list=[...byId.values()].filter(a=>positiveId(a.defender?.id)===target&&Number.isFinite(a.started)&&Number.isFinite(a.ended)&&l.timestamp>=a.started-2&&l.timestamp<=a.ended+2).map(a=>({a,method:'defenderTime'}));}
+  candidates.set(l,list);for(const {a} of list)reverse.set(a.id,(reverse.get(a.id)||0)+1);
+ }
+ const chainEvidence={};let recorded=0,matched=0,war=0,chainCandidate=0,overlap=0,unmatched=0,codeMatches=0,idMatches=0,logCodes=0,defenderTimeMatches=0,logDefenders=0,ambiguous=0,noCandidate=0;
+ for(const l of rows){
+  if(l.timestamp<start||l.timestamp>=end)continue;
+  const e=l.data.energy_used;recorded+=e;if(attackCode(l.data.attack_code))logCodes++;if(positiveId(l.data.defender_id))logDefenders++;
+  const list=candidates.get(l);if(list.length!==1||reverse.get(list[0].a.id)!==1){unmatched+=e;if(list.length)ambiguous++;else noCandidate++;continue;}
+  const {a,method}=list[0];matched+=e;if(method==='id')idMatches++;else if(method==='code')codeMatches++;else defenderTimeMatches++;
+  if(a.is_ranked_war===true)war+=e;
+  if(Number(a.chain)>0){chainCandidate+=e;if(a.is_ranked_war===true)overlap+=e;
+   const possible=chains.filter(c=>a.ended>=c.start&&a.ended<=c.end+1&&Number(a.chain)<=c.length);
+   if(possible.length===1){const c=possible[0];const v=chainEvidence[c.id]??={id:c.id,length:c.length,hits:0,energy:0,warOverlap:0};v.hits++;v.energy+=e;if(a.is_ranked_war===true)v.warOverlap+=e;}
+  }
+ }
+ return {recorded,matched,war,chainCandidate,overlap,unmatched,codeMatches,idMatches,logCodes,defenderTimeMatches,logDefenders,ambiguous,noCandidate,chainEvidence:Object.values(chainEvidence)};
+}
+async function readChainEvidence(key,prev){
+ try{
+  const j=await api('/v2/faction/'+FACTION+'/chains?limit=100&sort=DESC',key);
+  if(!Array.isArray(j.chains))throw Error('Unknown log response');
+  const chains=j.chains.map(c=>({id:positiveId(c.id),start:c.start,end:c.end,length:c.chain??c.length})).filter(c=>c.id&&Number.isSafeInteger(c.start)&&Number.isSafeInteger(c.end)&&c.end>=c.start&&Number.isSafeInteger(c.length)&&c.length>0&&c.end>=prev.start/1000);
+  return {chains,records:j.chains.length,valid:chains.length,fields:Object.keys(j.chains[0]||{}).sort(),more:Boolean(j._metadata?.links?.next||j._metadata?.links?.prev)||j.chains.length===100,error:null};
+ }catch(e){return {chains:[],records:0,valid:0,error:safeError(e)};}
+}
+async function readAttackEvidence(logs,id,prev,w,key){
+ const all=new Map();let pages=0,error=null,more=true;let to=Math.floor(Date.now()/1000);
+ try{
+ for(let i=0;i<5;i++){
+  if(i)await new Promise(r=>setTimeout(r,1500));
+  const j=await api('/v2/user/attacks?limit=100&sort=DESC&from='+Math.floor(prev.start/1000)+'&to='+to,key);
+  if(!Array.isArray(j.attacks))throw Error('Unknown log response');
+  pages++;for(const a of j.attacks)if(Number.isSafeInteger(a.id))all.set(a.id,a);
+  more=j.attacks.length===100||Boolean(j._metadata?.links?.prev||j._metadata?.links?.next);
+  if(!j.attacks.length||!more)break;
+  const next=Math.min(...j.attacks.map(a=>a.ended).filter(Number.isFinite));
+  if(!Number.isFinite(next)||next>=to)break;to=next;
+ }
+ }catch(e){error=safeError(e);}
+ const attacks=[...all.values()];const chainList=await readChainEvidence(key,prev);return {pages,more,error,chainList,records:attacks.length,ownRecords:attacks.filter(a=>Number(a.attacker?.id)===id).length,recordsWithCode:attacks.filter(a=>attackCode(a.code)).length,previous:reconcileAttacks(logs,attacks,id,prev.start/1000,prev.end/1000,chainList.chains),current:reconcileAttacks(logs,attacks,id,w.start/1000,Math.floor(Date.now()/1000),chainList.chains),coverage:'unique ID/code or defender + overlapping attack time; chain candidates not approved events'};
+}
+function readURL(path){
+ const u=new URL(path,'https://api.torn.com');
+ if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
+ const allowed={'/user/':['selections'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
+ const names=allowed[u.pathname]||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
+ u.searchParams.delete('key');
+ for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
+ if(u.pathname==='/user/'&&!['profile','bars'].includes(u.searchParams.get('selections')))throw Error('Unapproved selection');
+ if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
+ u.searchParams.set('comment','RRR Performance Tracker');return u;
+}
+function api(path,key){return new Promise((resolve,reject)=>{const u=readURL(path);u.searchParams.set('key',key);const timer=setTimeout(()=>reject(Error('Connection timed out')),25000);GM_xmlhttpRequest({method:'GET',url:u.href,timeout:20000,onload:r=>{clearTimeout(timer);try{if(r.status!==200)throw Error('API unavailable');const j=JSON.parse(r.responseText);if(j.error)throw Error('Torn API error '+j.error.code);resolve(j);}catch(e){reject(e);}},onerror:()=>{clearTimeout(timer);reject(Error('Connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('Connection timed out'));}});});}
+let panel,badge,busy=false,report=null,reportKey=null,generation=0,queued=false,progress='Ready';
+function showProgress(message){progress=message;const line=document.getElementById('rrr-progress');if(line)line.textContent=message;}
+function safeError(e){const m=e?.message||'';return /^Torn API error [0-9]+$/.test(m)||['API unavailable','Connection failed','Connection timed out','Unknown log response'].includes(m)?m:'Unexpected error (details withheld)';}
+function renderBadge(){const s=get('status',null);if(!safeBadgeLocation(location.pathname,location.search)||!shouldBadge(s,Date.now(),Boolean(get('key','')))){badge?.remove();badge=null;return;}if(badge?.isConnected)return;badge=el('a','JOIN OC');badge.href='https://www.torn.com/factions.php?step=your#/tab=crimes';badge.className='rrr-oc';badge.setAttribute('aria-label','Not enrolled in organized crime. Open faction crimes.');(document.querySelector('#mainContainer')||document.body).prepend(badge);}
+function hqMetric(label,value,target){const card=el('div');card.className='rrr-metric';const row=el('div');row.className='rrr-row';row.append(el('span',label),el('strong',value==null?'Pending':String(value)+(target?' / '+target:'')));card.append(row);if(target){const track=el('div');track.className='rrr-track';const fill=el('div');fill.className='rrr-fill'+(value==null?' unknown':value>=target?' met':'');fill.style.width=value==null?'0%':Math.min(100,Math.max(0,value/target*100))+'%';track.append(fill);card.append(track);}return card;}
+function render(){if(!panel)return;const wasClosed=panel.querySelector('.rrr-body')?.hidden===true;panel.replaceChildren();const header=el('div');header.className='rrr-header';const heading=el('h2','\u{1F407} RENEGADE HQ');const gear=el('button','\u2699');gear.type='button';gear.setAttribute('aria-label','Settings');const toggle=el('button',wasClosed?'\u2304':'\u2303');toggle.setAttribute('aria-label','Expand or collapse tracker');toggle.type='button';toggle.setAttribute('aria-expanded',String(!wasClosed));const actions=el('div');actions.className='rrr-actions';actions.append(gear,toggle);header.append(heading,actions);panel.append(header);const body=el('div');body.className='rrr-body';body.hidden=wasClosed;toggle.onclick=()=>{body.hidden=!body.hidden;toggle.textContent=body.hidden?'\u2304':'\u2303';toggle.setAttribute('aria-expanded',String(!body.hidden));};panel.append(body);const settings=el('details');settings.append(el('summary',get('key','')?'API key saved - settings':'Set up API key'));settings.open=!get('key','');settings.hidden=Boolean(get('key',''));gear.onclick=()=>{body.hidden=false;toggle.textContent='\u2303';toggle.setAttribute('aria-expanded','true');settings.hidden=!settings.hidden;settings.open=!settings.hidden;};const input=el('input');input.type='password';input.placeholder='Paste Full Access API key';input.autocomplete='off';const save=el('button','Save key & refresh');save.onclick=()=>{if(input.value.trim()&&input.value.trim()!==get('key','')){generation++;set('status',null);set('history',[]);set('ocHistory',[]);del('eventContext');del('logCache');del('savedReport');set('lastPoll',null);report=null;set('key',input.value.trim());input.value='';renderBadge();}refresh(true);};const forget=el('button','Remove key & local data');forget.onclick=()=>{generation++;for(const k of ['key','status','history','ocHistory','lastPoll','eventContext','logCache','savedReport'])del(k);report=null;renderBadge();render();};settings.append(input,save,forget);settings.append(el('p','Private beta | '+VERSION),Object.assign(el('p',progress),{id:'rrr-progress'}));body.append(settings);if(get('key','')){const refreshButton=el('button','Refresh report');refreshButton.onclick=()=>refresh(true);settings.append(refreshButton);}if(!report){settings.hidden=false;settings.open=true;body.append(el('p','No verified report yet. Check settings for progress.'));return;}const overview=el('div');overview.className='rrr-overview';overview.append(el('p',report.name+' | '+(report.status.startsWith('Cached')?'Saved report - updating':'Provisional data')),el('p','Weekly performance'),Object.assign(el('strong',previewLabel(reportPreview(report).subtotal)+' / 100'),{className:'rrr-score'}),el('p','Illustrative subtotal + unresolved points'));body.append(overview,hqMetric('Gym energy today',report.today?.gym,600),hqMetric('Gym energy this week',report.week?.gym,4200),hqMetric('Crime nerve today',report.today?.nerve,report.dailyNerveTarget));const note=el('p','Provisional subtotal, full-week targets; final score pending.');note.className='rrr-muted';body.append(note);const oc=Object.assign(el('span','Current OC: '+report.oc),{id:'rrr-current-oc'});oc.className='rrr-status';oc.dataset.state=report.oc;const donor=el('span','Donator: '+report.donator);donor.className='rrr-status';donor.dataset.state=report.donator;const statuses=el('div');statuses.className='rrr-statuses';statuses.append(oc,donor);body.append(statuses);const detailsBox=el('details');detailsBox.append(el('summary','Reports and details'));body.append(detailsBox);const pp=weeklyPace(report.week?.gym,Date.parse(report.coverage.asOf),Date.parse(report.start),Date.parse(report.cutoff));if(pp)detailsBox.append(el('p','Public full-week gym target: '+pp.target+' E | '+pp.remainingHours+' hours to Sunday 00:00 TCT'),el('p','Recorded gym pace: '+(pp.recordedAverage??'Pending')+' E/day | elapsed-time reference: '+pp.elapsedTarget+' E'),el('p','Gym E still needed: at most '+(pp.maximumRemaining??'Pending')+' E (lower-bound tracking; full-week illustration, tenure unverified).'));const hist=get('history',[]).filter(x=>x.id===report.id);if(hist.length){const details=el('details');details.append(el('summary','Previous weeks (recorded lower bounds)'));for(const h of hist)details.append(el('p',h.cutoff.slice(0,10)+' | Gym '+(h.gym??'Pending')+' | Nerve '+(h.nerve??'Pending')));detailsBox.append(details);}const ev=ocEvidence(report.ocObservations||[],Date.parse(report.previousWeek.start),Date.parse(report.previousWeek.cutoff));detailsBox.append(el('p','Activity log retrieval: '+report.coverage.pages+' pages | '+report.coverage.pagination+' | metric coverage remains provisional.'));detailsBox.append(el('p','Last completed week OC samples: '+ev.enrolled+' enrolled / '+ev.notEnrolled+' not enrolled; historical compliance Pending independent verification.'));detailsBox.append(el('p','Playtime this week (through latest daily snapshot): '+playLabel(report.playtime?.current)),el('p','Playtime last completed week: '+playLabel(report.playtime?.previous)),el('p','Explicit non-gym energy this week: '+(report.week?.outsideExplicit??'Pending')+' E (partial; attacks may be missing)'),el('p','OC enrollment evidence this week: '+ocHours(report.ocBackfill?.current)),el('p','OC enrollment evidence last week: '+ocHours(report.ocBackfill?.previous)),el('p','Total E, historical OC, event score and final score: Pending verification'));for(const [label,a,b] of [['This week',report.week,report.attackEvidence?.current],['Last completed week',report.previousWeek?.aggregates,report.attackEvidence?.previous]]){const d=el('details');d.append(el('summary',label+' - energy breakdown'));for(const line of energyEvidenceText(a,b))d.append(el('p',line));for(const c of b?.chainEvidence??[])d.append(el('p','Chain #'+c.id+' ('+c.length+' hits total): your '+c.hits+' hits / '+c.energy+' E; '+c.warOverlap+' E also ranked war.'));detailsBox.append(d);}const scores=el('details');scores.append(el('summary','Performance points breakdown'));for(const [label,a,donor] of [['This week',report.week,report.donator],['Last completed week',report.previousWeek?.aggregates,null]]){scores.append(el('p',label));for(const line of previewLines(reportPreview(report,label==='Last completed week')))scores.append(el('p',line));}detailsBox.append(scores);renderContext(detailsBox,report);const exp=el('button','Export report (includes last completed week)');exp.onclick=()=>{if(!report||reportKey!==get('key','')||report.status.startsWith('Cached')){showProgress('Refresh report before exporting.');return;}const blob=new Blob([JSON.stringify(exportReport({...report,eventContext:(()=>{const c=get('eventContext',null);return c?.member===report.id?{...c.event,stackingReference:c.note}:null;})()}),null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='RRR-'+report.id+'-'+report.previousWeek.cutoff.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};detailsBox.append(exp);const copy=el('button','Show shareable text');copy.onclick=()=>{if(!report||reportKey!==get('key','')||report.status.startsWith('Cached')){showProgress('Refresh report before exporting.');return;}const t=el('textarea');t.readOnly=true;t.value=summary(report)+'\n\nDiagnostic (no API key or raw logs): '+JSON.stringify({...report.coverage.diagnostic,playtime:report.playtime?.diagnostic??null,ocBackfill:report.ocBackfill??null,attackEvidence:report.attackEvidence??null});t.style.width='100%';detailsBox.append(t);t.select();};detailsBox.append(copy);}
+function cacheRows(rows,start,end){const map=new Map();for(const x of rows||[]){if(!x||(typeof x.id!=='string'&&!Number.isSafeInteger(x.id))||!Number.isFinite(x.timestamp)||x.timestamp<start||x.timestamp>end)continue;const t=x.details?.title??x.title??'';if(typeof t!=='string')continue;const gym=/^gym train/i.test(t),crime=/^crime\b/i.test(t);const explicit=number(x.data?.energy_used);const other=!gym&&!crime&&explicit!==null&&explicit>0; if(!gym&&!crime&&!other)continue;const category=/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';map.set(x.id,{id:x.id,timestamp:x.timestamp,details:{title:gym?'Gym train':other?'Other energy: '+category:'Crime'},data:gym?{energy_used:number(x.data?.energy_used)??number(x.data?.energy)}:other?{energy_used:explicit,attack_id:positiveId(x.data?.attack_id)??positiveId(x.data?.log),defender_id:positiveId(x.data?.defender_id)??positiveId(x.data?.defender?.id)??positiveId(x.data?.defender),attack_code:attackCode(x.data?.attack_code)??attackCode(x.data?.log)}:{nerve:number(x.data?.nerve)}});}return [...map.values()];}
+function cachePlan(c,id,start,now){return c?.schema===5&&c.id===id&&c.start<=start&&Number.isFinite(c.until)&&c.until>=start&&c.until<=now&&Array.isArray(c.rows)?Math.max(start,c.until-3600):start;}
+async function refresh(manual=false,ocOnly=false){if(busy){if(manual)showProgress(progress+' (already running)');return;}const key=get('key','');if(!key)return;if(ocOnly&&!canPoll(get('lastPoll',null),Date.now(),manual))return;set('lastPoll',Date.now());busy=true;const epoch=generation;if(!ocOnly)showProgress('Checking profile...');try{const p=await api('/user/?selections=profile',key);if(epoch!==generation||key!==get('key',''))return;const faction=Number(p.faction?.faction_id);if(!Number.isSafeInteger(p.player_id)||p.player_id<=0||typeof p.name!=='string'||!p.name.trim()||faction!==FACTION){set('status',null);report=null;showProgress('Profile did not match RRR or was incomplete.');if(ocOnly)render();return;}if(report&&(report.id!==p.player_id||reportKey!==key)){report=null;render();}if(!ocOnly)showProgress('Checking organized crime...');let oc='pending';try{oc=ocStatus(await api('/v2/user/organizedcrime',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const observedAt=Date.now();set('status',{faction,oc,at:observedAt});set('ocHistory',rememberOC(get('ocHistory',[]),{id:p.player_id,oc,at:observedAt}));renderBadge();if(ocOnly){if(report)report=currentObservation(report,oc,observedAt);return;}if(!panel&&!manual)return;let dailyNerveTarget=null;try{dailyNerveTarget=nerveTarget(await api('/user/?selections=bars',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const asOf=Date.now(),w=windowFor(asOf),prev=priorWindow(asOf);const startSec=Math.floor(prev.start/1000),endSec=Math.floor(asOf/1000),cached=get('logCache',null),scanStart=cachePlan(cached,p.player_id,startSec,endSec),incremental=scanStart>startSec;let logs=[];let pages=0,diagnostic={entries:0,oldest:null,newest:null,gymTitles:0,gymEnergyFields:0,crimeTitles:0,hasPrev:false,gymShapes:[],direction:null},pagination='page limit';try{let next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+Math.floor(asOf/1000);const visited=new Set();let oldestPage=Infinity;diagnostic.direction='timestamp';while(next&&pages<40){showProgress('Reading activity page '+(pages+1)+' of up to 40...');const u=new URL(next,'https://api.torn.com');if(visited.has(u.href)){pagination='timestamp repeated';break;}visited.add(u.href);if(pages)await new Promise(r=>setTimeout(r,1500));if(epoch!==generation||key!==get('key',''))return;const j=await api(u.href,key);if(epoch!==generation||key!==get('key',''))return;if(!Array.isArray(j.log))throw Error('Unknown log response');const timestamps=j.log.map(x=>x?.timestamp).filter(Number.isFinite);const pageOldest=timestamps.length?Math.min(...timestamps):Infinity;if(j.log.length&&timestamps.length!==j.log.length){pagination='missing timestamps';break;}if(pages&&j.log.length&&pageOldest>=oldestPage){pagination='timestamp did not advance';break;}oldestPage=pageOldest;logs.push(...j.log);pages++;diagnostic.hasPrev=Boolean(j._metadata?.links?.prev);if(!j.log.length){pagination='empty older page';break;}if(pageOldest<=scanStart){pagination='requested start reached';break;}if(j.log.length<100&&!diagnostic.hasPrev){pagination='short page; older coverage unconfirmed';break;}next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+pageOldest;}}catch(e){pagination='API or response error';diagnostic.error=/^Torn API error [0-9]+$/.test(e?.message||'')?e.message:['API unavailable','Connection failed','Connection timed out','Unknown log response','Unapproved API endpoint','Unapproved API parameter'].includes(e?.message)?e.message:'Other error';if(!pages)logs=null;}if(epoch!==generation||key!==get('key',''))return;const terminal=['requested start reached','empty older page','short page; older coverage unconfirmed'].includes(pagination);if(incremental&&!terminal){showProgress('Update incomplete; previous saved report retained. '+pagination);return;}if(logs){diagnostic.energyShapes=[];for(const x of logs){const t=x.details?.title??x.title??'';if(typeof t!=='string'||!(/attack|fight|reviv|hunt|bust/i.test(t)||number(x.data?.energy_used)!==null))continue;const cat=/^gym train/i.test(t)?'gym':/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';const shape={category:cat,type:Number.isInteger(x.log)?x.log:null,fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(diagnostic.energyShapes.length<30&&!diagnostic.energyShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape)))diagnostic.energyShapes.push(shape);}}if(logs&&terminal){const rows=cacheRows([...(incremental?cached.rows:[]),...logs],startSec,endSec);set('logCache',{schema:5,id:p.player_id,start:startSec,until:endSec,rows});logs=rows;}diagnostic.incremental=incremental;diagnostic.cachedRows=logs?.length??0;diagnostic.outsideEnergy={};for(const x of logs||[]){const t=x.details?.title??'';if(/^Other energy: (attack|revive|hunt|bust|other)$/.test(t)){const k=t.slice(14);const b=diagnostic.outsideEnergy[k]??={count:0,energy:0};b.count++;b.energy+=number(x.data?.energy_used)??0;}}if(logs){diagnostic.entries=logs.length;for(const x of logs){if(Number.isFinite(x?.timestamp)){diagnostic.oldest=diagnostic.oldest===null?x.timestamp:Math.min(diagnostic.oldest,x.timestamp);diagnostic.newest=diagnostic.newest===null?x.timestamp:Math.max(diagnostic.newest,x.timestamp);}const title=x?.details?.title??x?.title??'';if(typeof title==='string'&&/gym|train/i.test(title)){diagnostic.gymTitles++;if((number(x.data?.energy_used)??number(x.data?.energy))!==null)diagnostic.gymEnergyFields++;const shape={type:Number.isInteger(x.log)?x.log:null,trainingTitle:/^gym train/i.test(title),fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(!diagnostic.gymShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape))&&diagnostic.gymShapes.length<12)diagnostic.gymShapes.push(shape);}if(typeof title==='string'&&/^crime\b/i.test(title))diagnostic.crimeTitles++;}}showProgress('Checking playtime snapshots...');const playtime=await readPlaytime(p.player_id,prev,w,key);if(epoch!==generation||key!==get('key',''))return;showProgress('Checking organized crime history...');const ocBackfill=await readOCHistory(p.player_id,prev,w,key);if(epoch!==generation||key!==get('key',''))return;showProgress('Checking attack energy evidence...');const attackEvidence=await readAttackEvidence(logs,p.player_id,prev,w,key);if(epoch!==generation||key!==get('key',''))return;reportKey=key;report={playtime,ocBackfill,attackEvidence,schema:'RRR-report-0.18',scoringVersion:7,version:VERSION,source:'member-generated; not independently verified',id:p.player_id,name:p.name,faction,generated:new Date().toISOString(),cutoff:new Date(w.end).toISOString(),start:new Date(w.start).toISOString(),status:'Provisional; incomplete coverage',today:logs?summarize(logs,w.day,asOf):null,week:logs?summarize(logs,w.start,asOf):null,oc,donator:p.donator===1?'active':p.donator===0?'inactive':'pending',score:null,dailyNerveTarget,previousWeek:{start:new Date(prev.start).toISOString(),cutoff:new Date(prev.end).toISOString(),aggregates:logs?summarize(logs,prev.start,prev.end):null},coverage:{pages,maxPages:40,complete:false,pagination,diagnostic,asOf:new Date(asOf).toISOString()},ocObservedAt:new Date(observedAt).toISOString(),eligibleDays:null,ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id&&x.at>=prev.start&&x.at<prev.end),eventIdentifiers:[],pending:['total energy','nerve target','eligible days','event participation','playtime','historical OC compliance','final score']};set('history',remember(get('history',[]),report));if(terminal)set('savedReport',report);showProgress('Report loaded: '+pages+' pages. '+pagination+(diagnostic.error?' - '+diagnostic.error:''));}catch(e){if(!ocOnly)showProgress('Refresh failed: '+safeError(e));if(epoch===generation&&key===get('key','')){set('status',null);if(ocOnly&&report)report=currentObservation(report,'pending',Date.now());else if(!report||reportKey!==key)report=null;}}finally{busy=false;renderBadge();if(!ocOnly)render();else{const line=document.getElementById('rrr-current-oc');if(line){line.textContent='Current OC: '+(report?.oc??'pending');line.dataset.state=report?.oc??'pending';}}if(queued){queued=false;refresh(true);}}}
+function factionPanelAnchor(doc){
+ const root=doc.querySelector('#mainContainer')||doc.body;
+ const candidates=root.querySelectorAll?.('h1,h2,h3,h4,[class*="title"],div,span')||[];
+ for(const h of candidates){
+ if(h.textContent.trim().toLowerCase()!=='faction description')continue;
+ let section=h;while(section&&section!==root){if(section.querySelector?.('img'))return {root,before:section};section=section.parentElement;}return {root,before:h};
+ }
+ return {root,after:null};
+}
+function placePanel(){
+ if(!panel)return;
+ const anchor=factionPanelAnchor(document);
+ if(anchor.before){if(panel.nextElementSibling!==anchor.before)anchor.before.before(panel);}
+ else if(!panel.isConnected)anchor.root.prepend(panel);
+}
+async function mount(){if(!document.body||window.top!==window.self)return;
+ const bridge=typeof PDA_storage!=='undefined'?PDA_storage:window.PDA_storage;
+ const pda=typeof PDA_httpGet==='function'||typeof window.PDA_httpGet==='function'||typeof bridge!=='undefined'||Boolean(window.flutter_inappwebview);
+ if(pda){
+  if(!bridge||!['get','set','delete'].every(k=>typeof bridge[k]==='function')){
+   if(location.pathname==='/factions.php'&&location.search.includes('step=your'))(document.querySelector('#mainContainer')||document.body).append(el('p','RRR Tracker: PDA credential entry disabled; native storage unavailable.'));
+   return;
+  }
+  native=bridge;
+  try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');for(const k of ['key','status','history','ocHistory','lastPoll','eventContext','logCache','savedReport'])nativeCache[k]=await native.get('rrr.'+k,null);for(const k of Object.keys(nativeCache))if(nativeCache[k]===null)delete nativeCache[k];}catch{failNative();if(location.pathname==='/factions.php'&&location.search.includes('step=your'))(document.querySelector('#mainContainer')||document.body).append(el('p','RRR Tracker: native storage verification failed; credential entry disabled.'));return;}
+ }else if(typeof GM_getValue!=='function'||typeof GM_setValue!=='function'||typeof GM_deleteValue!=='function')return;
+ if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textContent='.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:table;margin:4px auto;position:sticky;top:0;z-index:2;background:#a31627;color:white!important;padding:5px 6px;border-radius:5px;font:bold 11px system-ui;text-decoration:none;animation:rrrpulse 2s infinite}@keyframes rrrpulse{50%{background:#d52b40}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden]{display:none!important}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel [hidden]{display:none!important}';document.head.append(css);if(location.pathname==='/factions.php'&&location.search.includes('step=your')){panel=el('section');panel.className='rrr-panel';placePanel();const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&saved.start===new Date(windowFor(Date.now()).start).toISOString()&&saved.coverage?.asOf){report={...saved,status:'Cached; awaiting refresh',oc:'pending',donator:'pending'};reportKey=get('key','');progress='Saved report shown; updating...';}render();}renderBadge();refresh(false,!panel);document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();refresh(false,true);}});setInterval(()=>{placePanel();renderBadge();},15000);setInterval(()=>{if(!document.hidden)refresh(false,true);},120000);}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
+})();
