@@ -3,8 +3,8 @@
 // @namespace    rrr.local
 // @version      0.18.46
 // @match        https://www.torn.com/*
-// @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
-// @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
+// @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
+// @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
 // @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
