@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.41
+// @version      0.18.42
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -15,7 +15,7 @@
 // ==/UserScript==
 (function(){
 'use strict';
-const FACTION=54168, DAY=86400000, VERSION='0.18.41', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.42', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
@@ -82,7 +82,7 @@ function reportPreview(r,previous=false){
 }
 function previewLabel(x){return x===null?'Pending':x.toFixed(1);}
 function previewLines(p){
- return ['Energy points (40 baseline): '+previewLabel(p.points.energy),'Nerve points (10 baseline): '+previewLabel(p.points.nerve),'Donator points (5 baseline, current status): '+previewLabel(p.points.donator),'Playtime points (20 baseline): '+previewLabel(p.points.playtime)+' (solo-test reference only; faction median pending)','OC points (10 baseline): '+previewLabel(p.points.oc)+' (provisional; elapsed enrollment evidence; every uncovered second counts; incomplete history remains pending)','Event points (15 baseline): '+previewLabel(p.points.event)+' (unique eligible faction hits; coverage required)','Illustrative subtotal: '+previewLabel(p.subtotal)+' / 100 + unresolved points','Assumes seven eligible days and unchanged current nerve maximum; recorded usage incomplete. Not a verified score.'];
+ return ['Energy points (40 baseline): '+previewLabel(p.points.energy),'Nerve points (10 baseline): '+previewLabel(p.points.nerve),'Donator points (5 baseline, current status): '+previewLabel(p.points.donator),'Playtime points (20 baseline): '+previewLabel(p.points.playtime)+' (solo enrolled-member median; snapshot coverage provisional)','OC points (10 baseline): '+previewLabel(p.points.oc)+' (provisional; elapsed enrollment evidence; every uncovered second counts; incomplete history remains pending)','Event points (15 baseline): '+previewLabel(p.points.event)+' (unique eligible faction hits; coverage required)','Illustrative subtotal: '+previewLabel(p.subtotal)+' / 100 + unresolved points','Assumes seven eligible days and unchanged current nerve maximum; recorded usage incomplete. Not a verified score.'];
 }
 function summary(r){const a=r.previousWeek?.aggregates;return ['RRR weekly report - '+r.name+' ['+r.id+']','Week ending '+r.previousWeek.cutoff+' TCT','Gym energy recorded: '+(a?.gym??'Pending'),'Crime nerve recorded: '+(a?.nerve??'Pending'),'Coverage: provisional, lower bounds only ('+(r.coverage?.pagination??'unknown pagination')+')','Playtime last completed week: '+playLabel(r.playtime?.previous),'Explicit non-gym energy recorded: '+(a?.outsideExplicit??'Pending')+' (partial)','OC recorded enrollment last week: '+ocHours(r.ocBackfill?.previous),'Ranked war E reconciled: '+(r.attackEvidence?.previous?.war??'Pending')+' (partial)','Completed faction-chain energy evidence: '+(r.attackEvidence?.previous?.chainEvidence?.reduce((n,c)=>n+c.energy,0)??'Pending')+' (not yet event-approved)',...energyEvidenceText(a,r.attackEvidence?.previous),...previewLines(reportPreview(r,true)),'Complete total energy, verified historical OC compliance and final score: Pending','Member-generated, not independently verified'].join('\n');}
 // Manual event context is not independently verified and cannot change scores.
@@ -208,8 +208,9 @@ function ocIntervals(crimes,id,start,end,now){
 async function readOCHistory(id,prev,w,key){
  const all=new Map();let pages=0,more=false,error=null;const now=Math.floor(Date.now()/1000);
  try{
-  for(let offset=0;offset<500;offset+=100){
+  for(let offset=0;offset<2000;offset+=100){
    if(offset)await new Promise(r=>setTimeout(r,1500));
+   showProgress('Checking organized crime history page '+(offset/100+1)+' of up to 20...');
    const j=await api('/v2/faction/crimes?cat=all&limit=100&offset='+offset+'&sort=DESC',key);
    if(!Array.isArray(j.crimes))throw Error('Unknown log response');
    pages++;let added=0;for(const c of j.crimes){if(Number.isSafeInteger(c?.id)&&!all.has(c.id)){all.set(c.id,c);added++;}}
@@ -264,8 +265,11 @@ async function readChainEvidence(key,prev){
  try{
   const j=await api('/v2/faction/'+FACTION+'/chains?limit=100&sort=DESC',key);
   if(!Array.isArray(j.chains))throw Error('Unknown log response');
-  const chains=j.chains.map(c=>({id:positiveId(c.id),start:c.start,end:c.end,length:c.chain??c.length})).filter(c=>c.id&&Number.isSafeInteger(c.start)&&Number.isSafeInteger(c.end)&&c.end>=c.start&&Number.isSafeInteger(c.length)&&c.length>0&&c.end>=prev.start/1000);
-  return {chains,records:j.chains.length,valid:chains.length,fields:Object.keys(j.chains[0]||{}).sort(),more:j.chains.length===100&&(!chains.length||Math.min(...chains.map(c=>c.end))>=prev.start/1000),error:null};
+  const parsed=j.chains.map(c=>({id:positiveId(c.id),start:c.start,end:c.end,length:c.chain??c.length}));
+  const valid=parsed.filter(c=>c.id&&Number.isSafeInteger(c.start)&&Number.isSafeInteger(c.end)&&c.end>=c.start&&Number.isSafeInteger(c.length)&&c.length>0);
+  const chains=valid.filter(c=>c.end>=prev.start/1000);
+  const oldest=valid.length?Math.min(...valid.map(c=>c.end)):null;
+  return {chains,records:j.chains.length,valid:chains.length,fields:Object.keys(j.chains[0]||{}).sort(),oldest,more:valid.length!==parsed.length||(j.chains.length===100&&(oldest===null||oldest>=prev.start/1000||valid.some((x,i)=>i>0&&x.end>valid[i-1].end))),error:null};
  }catch(e){return {chains:[],records:0,valid:0,error:safeError(e)};}
 }
 async function readAttackEvidence(logs,id,prev,w,key){
@@ -303,11 +307,13 @@ function collectEventHits(attacks,chains,id,start,end){
  return events.filter(e=>e.factionHits.length||e.kind==='chain').map(({chain,...e})=>e);
 }
 async function readVerifiedEvents(id,prev,w,key,chainList){
- if(id!==3765043||!chainList||chainList.error||chainList.more)return {error:'Chain history incomplete or solo access unavailable'};
+ if(id!==3765043)return {error:'Solo access unavailable'};
+ if(!chainList||chainList.error||chainList.more)return {error:'Chain history incomplete: '+(chainList?.error??('records '+(chainList?.records??0)+', oldest '+(chainList?.oldest?new Date(chainList.oldest*1000).toISOString():'unknown')))};
  const all=new Map();let to=Math.floor(Date.now()/1000),complete=false,pages=0;
  try{
  for(let i=0;i<25;i++){
   if(i)await new Promise(r=>setTimeout(r,1600));
+  showProgress('Checking faction event hits page '+(i+1)+' of up to 25...');
   const j=await api('/v2/faction/attacks?limit=100&sort=DESC&from='+Math.floor(prev.start/1000-1)+'&to='+to,key);
   if(!Array.isArray(j.attacks))throw Error('Unknown log response');
   pages++;
