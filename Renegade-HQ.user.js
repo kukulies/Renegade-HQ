@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.39
+// @version      0.18.40
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -15,7 +15,7 @@
 // ==/UserScript==
 (function(){
 'use strict';
-const FACTION=54168, DAY=86400000, VERSION='0.18.39', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.40', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
@@ -42,7 +42,24 @@ function energyEvidenceText(a,b){
  return ['Recorded total E (lower bound): '+(e.total??'Pending'),'Gym share of recorded non-war E: '+(e.gymRatio===null?'Pending':(100*e.gymRatio).toFixed(1)+'%')+' (estimate; not scored)','Unique ranked-war or completed-chain E: '+(e.uniqueWarOrChain??'Pending')+' (chain approval pending)'];
 }
 // Illustrative full-week targets, not verified member eligibility or historical nerve maximum.
-function provisionalOC(context){if(context.nonEnrollment===true)return 0;const elapsed=context.completed===true?604800:context.elapsedSeconds;const seconds=number(context.oc?.seconds);if(!Number.isFinite(elapsed)||elapsed<=0||elapsed>604800||seconds===null||context.oc.missing!==0||seconds>elapsed+60)return null;return seconds>=Math.max(0,elapsed-900)&&seconds>0?10:null;}
+// Score actual recorded enrollment time; never round a non-perfect result up to 10.
+function provisionalOC(context){
+ const elapsed=context.completed===true?604800:context.elapsedSeconds;
+ const seconds=number(context.oc?.seconds);
+ if(!Number.isFinite(elapsed)||elapsed<=0||elapsed>604800||seconds===null||context.oc.missing!==0||seconds>elapsed||context.ocUnavailable===true)return null;
+ if(seconds===elapsed&&context.nonEnrollment===true)return null; // conflicting evidence
+ return seconds===elapsed?10:Math.min(9.9,10*seconds/elapsed);
+}
+// Each verified event supplies unique faction/member hit IDs. War takes priority over chains.
+function eventParticipation(events,{minChain=1000,share=0.01,weight=15}={}){
+ if(!Array.isArray(events)||!events.length||!Number.isFinite(share)||share<=0)return null;
+ if(events.some(e=>!e||!['war','chain'].includes(e.kind)||(e.kind==='chain'&&!Number.isSafeInteger(e.length))))return null;
+ const eligible=events.filter(e=>e.kind==='war'||e.length>=minChain);
+ if(eligible.some(e=>e.complete!==true||!Array.isArray(e.factionHits)||!Array.isArray(e.memberHits)))return null;
+ const all=new Set(),mine=new Set();
+ for(const e of eligible){const ids=new Set(e.factionHits);if(e.memberHits.some(id=>!ids.has(id)))return null;for(const id of ids){if(!Number.isSafeInteger(id)||id<=0)return null;all.add(id);}for(const id of e.memberHits)mine.add(id);}
+ return all.size?{hits:mine.size,total:all.size,target:all.size*share,points:weight*mine.size/(all.size*share)}:null;
+}
 function scorePreview(a,dailyNerveTarget,donator,context={}){
  const total=energyEvidence(a,null).total;
  const energy=total===null?null:40*total/4200;
@@ -50,7 +67,7 @@ function scorePreview(a,dailyNerveTarget,donator,context={}){
  const donor=donator==='active'?5:donator==='inactive'?0:null;
  const playtime=context.soloTest===true&&number(context.play?.seconds)>0?20:null;
  const oc=provisionalOC(context);
- const event=context.noEvent===true?15:null;
+ const event=context.noEvent===true?15:eventParticipation(context.verifiedEvents)?.points??null;
  const points={energy,nerve,donator:donor,playtime,event,oc};
  const values=Object.values(points).filter(x=>x!==null);
  return {points,subtotal:values.length?values.reduce((a,b)=>a+b,0):null,resolvedWeight:Object.entries(points).reduce((n,[k,v])=>n+(v===null?0:{energy:40,nerve:10,donator:5,playtime:20,event:15,oc:10}[k]),0),final:null};
@@ -60,12 +77,12 @@ function reportPreview(r,previous=false){
  const samples=r.ocObservations??[];
  const start=Date.parse(previous?w?.start:r.start),end=Date.parse(previous?w?.cutoff:r.cutoff);
  const nonEnrollment=samples.some(x=>x.oc==='not enrolled'&&x.at>=start&&x.at<end)||(!previous&&r.oc==='not enrolled');
- const elapsedSeconds=Number.isFinite(r.reconciledAt)?Math.min(604800,Math.max(0,Math.floor((r.reconciledAt-start)/1000))):null;
- return scorePreview(previous?w?.aggregates:r.week,r.dailyNerveTarget,previous?null:r.donator,{soloTest:r.id===3765043,play:previous?r.playtime?.previous:r.playtime?.current,oc:previous?r.ocBackfill?.previous:r.ocBackfill?.current,completed:previous,nonEnrollment,elapsedSeconds});
+ const elapsedSeconds=Number.isSafeInteger(r.ocBackfill?.asOf)?Math.min(604800,Math.max(0,r.ocBackfill.asOf-Math.floor(start/1000))):null;
+ return scorePreview(previous?w?.aggregates:r.week,r.dailyNerveTarget,previous?null:r.donator,{soloTest:r.id===3765043,play:previous?r.playtime?.previous:r.playtime?.current,oc:previous?r.ocBackfill?.previous:r.ocBackfill?.current,completed:previous,nonEnrollment,elapsedSeconds,ocUnavailable:!r.ocBackfill||Boolean(r.ocBackfill.error||r.ocBackfill.more),verifiedEvents:previous?r.verifiedEvents?.previous:r.verifiedEvents?.current});
 }
 function previewLabel(x){return x===null?'Pending':x.toFixed(1);}
 function previewLines(p){
- return ['Energy points (40 baseline): '+previewLabel(p.points.energy),'Nerve points (10 baseline): '+previewLabel(p.points.nerve),'Donator points (5 baseline, current status): '+previewLabel(p.points.donator),'Playtime points (20 baseline): '+previewLabel(p.points.playtime)+' (solo-test reference only; faction median pending)','OC points (10 baseline): '+previewLabel(p.points.oc)+' (provisional; elapsed enrollment evidence; total uncovered time up to 15 minutes tolerated unless non-enrollment observed)','Event points (15 baseline): '+previewLabel(p.points.event)+' (approved events and comparable cohort required)','Illustrative subtotal: '+previewLabel(p.subtotal)+' / 100 + unresolved points','Assumes seven eligible days and unchanged current nerve maximum; recorded usage incomplete. Not a verified score.'];
+ return ['Energy points (40 baseline): '+previewLabel(p.points.energy),'Nerve points (10 baseline): '+previewLabel(p.points.nerve),'Donator points (5 baseline, current status): '+previewLabel(p.points.donator),'Playtime points (20 baseline): '+previewLabel(p.points.playtime)+' (solo-test reference only; faction median pending)','OC points (10 baseline): '+previewLabel(p.points.oc)+' (provisional; elapsed enrollment evidence; every uncovered second counts; incomplete history remains pending)','Event points (15 baseline): '+previewLabel(p.points.event)+' (approved events and comparable cohort required)','Illustrative subtotal: '+previewLabel(p.subtotal)+' / 100 + unresolved points','Assumes seven eligible days and unchanged current nerve maximum; recorded usage incomplete. Not a verified score.'];
 }
 function summary(r){const a=r.previousWeek?.aggregates;return ['RRR weekly report - '+r.name+' ['+r.id+']','Week ending '+r.previousWeek.cutoff+' TCT','Gym energy recorded: '+(a?.gym??'Pending'),'Crime nerve recorded: '+(a?.nerve??'Pending'),'Coverage: provisional, lower bounds only ('+(r.coverage?.pagination??'unknown pagination')+')','Playtime last completed week: '+playLabel(r.playtime?.previous),'Explicit non-gym energy recorded: '+(a?.outsideExplicit??'Pending')+' (partial)','OC recorded enrollment last week: '+ocHours(r.ocBackfill?.previous),'Ranked war E reconciled: '+(r.attackEvidence?.previous?.war??'Pending')+' (partial)','Completed faction-chain energy evidence: '+(r.attackEvidence?.previous?.chainEvidence?.reduce((n,c)=>n+c.energy,0)??'Pending')+' (not yet event-approved)',...energyEvidenceText(a,r.attackEvidence?.previous),...previewLines(reportPreview(r,true)),'Complete total energy, verified historical OC compliance and final score: Pending','Member-generated, not independently verified'].join('\n');}
 // Manual event context is not independently verified and cannot change scores.
@@ -141,7 +158,7 @@ function ocEvidence(observations,start,end){
 function safeBadgeLocation(path,search){return !(/attack/i.test(path)||(/loader\.php$/i.test(path)&&/sid=attack/i.test(search)));}
 function shouldBadge(s,now,hasKey){return Boolean(hasKey&&s&&s.faction===FACTION&&s.oc==='not enrolled'&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<=180000);}
 function canPoll(last,now,manual){return manual||!Number.isFinite(last)||last>now||now-last>=60000;}
-if(typeof module!=='undefined'&&module.exports){module.exports={validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation};return;}
 let native=null,nativeCache={},nativeQueue=Promise.resolve(),nativeFailed=false;
 const failNative=()=>{nativeFailed=true;nativeCache={};document.querySelector('.rrr-panel')?.remove();document.querySelector('.rrr-oc')?.remove();};
 const enqueueNative=(fn)=>{nativeQueue=nativeQueue.then(()=>nativeFailed?undefined:fn()).catch(failNative);};
@@ -203,7 +220,7 @@ async function readOCHistory(id,prev,w,key){
  const crimes=[...all.values()];
  const previous=ocIntervals(crimes,id,prev.start/1000,prev.end/1000,now);
  const current=ocIntervals(crimes,id,w.start/1000,now,now);
- return {previous,current,pages,more,error,records:crimes.length,coverage:'slot evidence only; departures and gaps unverified'};
+ return {previous,current,asOf:now,pages,more,error,records:crimes.length,coverage:'slot evidence only; departures and gaps unverified'};
 }
 function ocHours(v){return v&&v.matched>0?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seconds%3600/60)+'m (recorded slots; provisional)':'Pending';}
 function attackCode(v){
@@ -335,7 +352,7 @@ function showProgress(message){progress=message;const line=document.getElementBy
 function safeError(e){const m=e?.message||'';return /^Torn API error [0-9]+$/.test(m)||['API unavailable','Connection failed','Connection timed out','Unknown log response'].includes(m)?m:'Unexpected error (details withheld)';}
 function renderBadge(){const s=get('status',null);if(!safeBadgeLocation(location.pathname,location.search)||!shouldBadge(s,Date.now(),Boolean(get('key','')))){badge?.remove();badge=null;return;}if(badge?.isConnected)return;badge=el('a','JOIN OC');badge.href='https://www.torn.com/factions.php?step=your#/tab=crimes';badge.className='rrr-oc';badge.setAttribute('aria-label','Not enrolled in organized crime. Open faction crimes.');(document.querySelector('#mainContainer')||document.body).prepend(badge);}
 function hqMetric(label,value,target){const card=el('div');card.className='rrr-metric';const row=el('div');row.className='rrr-row';row.append(el('span',label),el('strong',value==null?'Pending':String(value)+(target?' / '+target:'')));card.append(row);if(target){const track=el('div');track.className='rrr-track';const fill=el('div');fill.className='rrr-fill'+(value==null?' unknown':value>=target?' met':'');fill.style.width=value==null?'0%':Math.min(100,Math.max(0,value/target*100))+'%';track.append(fill);card.append(track);}return card;}
-function renderScoreCard(body,r){const d=el('details');d.append(el('summary','Score breakdown — all 100 baseline points'));const p=reportPreview(r);for(const [k,label,target] of [['energy','Energy usage',40],['nerve','Crime nerve',10],['playtime','Playtime',20],['oc','Organized crimes',10],['donator','Donator',5],['event','War / chain participation',15]]){d.append(hqMetric(label,p.points[k]===null?null:Number(p.points[k].toFixed(1)),target));}const e=energyEvidence(r.week,r.attackEvidence?.current);d.append(el('p','War, chain and gym-share evidence may lag the live activity totals by up to 15 minutes.'));for(const line of [...energyEvidenceText(r.week,r.attackEvidence?.current),'Ranked war E: '+(e.war??'Pending'),'Completed chain E: '+(e.chainEnergy??'Pending')+' (approval pending)','War / chain overlap: '+(e.chainOverlap??'Pending')+' E','Playtime: '+playLabel(r.playtime?.current),'OC enrollment evidence: '+ocHours(r.ocBackfill?.current),'Nerve target: '+(r.dailyNerveTarget??'Pending')+' per day','Historical evidence: '+(r.reconciledAt?new Date(r.reconciledAt).toISOString():'Pending')+'; refreshed separately.'])d.append(el('p',line));for(const c of r.attackEvidence?.current?.chainEvidence??[]){const target=Math.ceil(c.length/100);d.append(el('p','Chain #'+c.id+': '+c.hits+' recorded hits / '+target+' (1% of completed chain; not event-approved)'));}for(const line of previewLines(p))d.append(el('p',line));body.append(d);}
+function renderScoreCard(body,r){const d=el('details');d.append(el('summary','Score breakdown — all 100 baseline points'));const p=reportPreview(r);for(const [k,label,target] of [['energy','Energy usage',40],['nerve','Crime nerve',10],['playtime','Playtime',20],['oc','Organized crimes',10],['donator','Donator',5],['event','War / chain participation',15]]){d.append(hqMetric(label,p.points[k]===null?null:Number(p.points[k].toFixed(1)),target));}const e=energyEvidence(r.week,r.attackEvidence?.current);d.append(el('p','War, chain and gym-share evidence may lag the live activity totals by up to 15 minutes.'));for(const line of [...energyEvidenceText(r.week,r.attackEvidence?.current),'Ranked war E: '+(e.war??'Pending'),'Completed chain E: '+(e.chainEnergy??'Pending')+' (approval pending)','War / chain overlap: '+(e.chainOverlap??'Pending')+' E','Playtime: '+playLabel(r.playtime?.current),'OC enrollment evidence: '+ocHours(r.ocBackfill?.current),'Nerve target: '+(r.dailyNerveTarget??'Pending')+' per day','Historical evidence: '+(r.reconciledAt?new Date(r.reconciledAt).toISOString():'Pending')+'; refreshed separately.'])d.append(el('p',line));for(const c of r.attackEvidence?.current?.chainEvidence??[]){const target=c.length/100;d.append(el('p','Chain #'+c.id+': '+c.hits+' recorded hits / '+target+' ('+(c.length>=1000?'eligible length; overlap and faction totals pending':'below 1,000-hit threshold; excluded')+')'));}for(const line of previewLines(p))d.append(el('p',line));body.append(d);}
 function futureMenu(parent,title,items){const d=el('details');d.append(el('summary',title));for(const label of items){const b=el('button',label+' · Coming soon');b.type='button';b.disabled=true;d.append(b);}parent.append(d);}
 function validDraft(kind,v){
  if(kind==='afk'){const day=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(Date.parse(s)).toISOString().slice(0,10)===s;return day(v.start)&&day(v.end)&&v.start<=v.end&&typeof v.note==='string'&&v.note.length<=300;}
