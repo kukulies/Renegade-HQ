@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.30
+// @version      0.18.31
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -15,7 +15,7 @@
 // ==/UserScript==
 (function(){
 'use strict';
-const FACTION=54168, DAY=86400000, VERSION='0.18.30', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.31', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
@@ -318,9 +318,9 @@ function hqPayload(r){
  const weekStart=Date.parse(r.start)/1000,asOf=Math.floor(Date.parse(r.coverage?.asOf)/1000);
  if(!Number.isSafeInteger(weekStart)||!Number.isSafeInteger(asOf)||asOf<weekStart||asOf>=weekStart+604800)return null;
  const e=energyEvidence(r.week,r.attackEvidence?.current), metric=v=>number(v)!==null&&v<=10000000?v:null;
- return {weekStart,asOf,id:r.id,faction:r.faction,gym:metric(r.week.gym),nerve:metric(r.week.nerve),energy:metric(e.total),warEnergy:metric(e.war),chainEnergy:metric(e.chainEnergy),playSeconds:metric(r.playtime?.current?.seconds),ocSeconds:metric(r.ocBackfill?.current?.seconds),donator:r.donator==='active'?true:r.donator==='inactive'?false:null,subtotal:metric(reportPreview(r).subtotal)};
+ return {weekStart,asOf,id:r.id,faction:r.faction,gym:metric(r.week.gym),nerve:metric(r.week.nerve),energy:metric(e.total),warEnergy:metric(e.war),chainEnergy:metric(e.chainEnergy),playSeconds:metric(r.playtime?.current?.seconds),ocSeconds:metric(r.ocBackfill?.current?.seconds),donator:['active','inactive'].includes(r.donator)?r.donator:'pending',subtotal:metric(reportPreview(r).subtotal)};
 }
-function hqError(e){const m=e?.message;return /^(HTTP [1-5][0-9]{2}|timeout|connection failed|invalid response)$/.test(m)?m:'unexpected error';}
+function hqError(e){const m=e?.message;return /^(HTTP [1-5][0-9]{2}|timeout|connection failed|invalid response|report not accepted)$/.test(m)?m:'unexpected error';}
 function hqRequest(method,token,payload){return new Promise((resolve,reject)=>{
  const timer=setTimeout(()=>reject(Error('timeout')),20000);
  GM_xmlhttpRequest({method,url:HQ_URL,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(method==='POST'?{data:JSON.stringify(payload)}:{}),timeout:15000,onload:r=>{clearTimeout(timer);if(r.status<200||r.status>=300){reject(Error('HTTP '+r.status));return;}try{resolve(JSON.parse(r.responseText));}catch{reject(Error('invalid response'));}},onerror:()=>{clearTimeout(timer);reject(Error('connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('timeout'));}});
@@ -332,7 +332,7 @@ async function syncHQ(r){
  const token=get('hqToken',''),payload=hqPayload(r),now=Date.now(),epoch=generation;
  if(!token||!payload||hqBusy||nativeFailed||reportKey!==get('key','')||now-(get('hqLast',0)||0)<HQ_HOUR||now-(get('hqAttempt',0)||0)<300000)return;
  hqBusy=true;set('hqAttempt',now);hqStatus('HQ sync: sending private aggregate...');
- try{await hqRequest('POST',token,payload);if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());hqStatus('HQ sync: saved '+new Date().toISOString());}}
+ try{const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());hqStatus('HQ sync: saved '+new Date().toISOString());}}
  catch(e){if(epoch===generation&&token===get('hqToken',''))hqStatus('HQ upload failed: '+hqError(e)+'; retry in at least 5 minutes.');}finally{hqBusy=false;}
 }
 function renderHQ(settings){
