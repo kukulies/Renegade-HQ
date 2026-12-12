@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.44
+// @version      0.18.45
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -15,7 +15,7 @@
 // ==/UserScript==
 (function(){
 'use strict';
-const FACTION=54168, DAY=86400000, VERSION='0.18.44', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.45', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
@@ -39,7 +39,7 @@ function energyEvidence(a,b){
 }
 function energyEvidenceText(a,b){
  const e=energyEvidence(a,b);
- return ['Recorded total E (lower bound): '+(e.total??'Pending'),'Gym share of recorded non-war E: '+(e.gymRatio===null?'Pending':(100*e.gymRatio).toFixed(1)+'%')+' (estimate; not scored)','Unique ranked-war or completed-chain E: '+(e.uniqueWarOrChain??'Pending')+' (chain approval pending)'];
+ return ['Recorded total E (lower bound): '+(e.total??'Pending'),'Unique ranked-war or completed-chain E: '+(e.uniqueWarOrChain??'Pending')+' (chain approval pending)'];
 }
 // Illustrative full-week targets, not verified member eligibility or historical nerve maximum.
 // Score actual recorded enrollment time; never round a non-perfect result up to 10.
@@ -126,7 +126,7 @@ function exportReport(r){
  out.summary=summary(out);return out;
 }
 function currentObservation(report,oc,at){return {...report,oc,ocObservedAt:new Date(at).toISOString()};}
-function needsReconciliation(saved,id,start,now,manual){return manual||saved?.id!==id||saved?.start!==new Date(start).toISOString()||!Number.isFinite(saved?.reconciledAt)||saved.reconciledAt>now||now-saved.reconciledAt>=900000;}
+function needsReconciliation(saved,id,start,now,manual){return manual||saved?.version!==VERSION||saved?.id!==id||saved?.start!==new Date(start).toISOString()||!Number.isFinite(saved?.reconciledAt)||saved.reconciledAt>now||now-saved.reconciledAt>=900000;}
 function canFullPoll(last,now){return !Number.isFinite(last)||last>now||now-last>=SYNC_MS;}
 function remember(history,r){const p=r.previousWeek;const key=r.id+'|'+p.cutoff;return [...history.filter(x=>x.key!==key),{key,id:r.id,cutoff:p.cutoff,gym:p.aggregates?.gym??null,nerve:p.aggregates?.nerve??null,aggregates:p.aggregates??null,playtime:r.playtime?.previous??null,ocBackfill:r.ocBackfill?.previous??null,attackEvidence:r.attackEvidence?.previous??null,coverage:r.coverage?.complete===true?'verified':'provisional'}].sort((a,b)=>b.cutoff.localeCompare(a.cutoff));}
 // Only independently verified inputs may be passed into this scorer.
@@ -136,9 +136,7 @@ function scoreVerified(v){
  const days=Number.isInteger(v.days)&&v.days>0&&v.days<=7?v.days:null;
  const points={energy:days?ratio(v.energy,600*days,40):null,playtime:ratio(v.hoursPerDay,valid(v.medianHoursPerDay)?v.medianHoursPerDay:null,20),event:v.noEvent===true?15:ratio(v.creditsPerHour,v.medianCreditsPerHour,15),nerve:ratio(v.nerve,v.nerveTarget,10),oc:v.verifiedNonEnrollment===true?0:v.verifiedSustainedEnrollment===true?10:null,donator:v.donator===true?5:v.donator===false?0:null};
  const known=Object.values(points).filter(x=>x!==null).reduce((a,b)=>a+b,0);
- let gymRatio=null,gymStatus='Pending';
- if([v.energy,v.gym,v.warEnergy].every(valid)){const d=v.energy-v.warEnergy;if(d<0||v.gym>d)gymStatus='Reconciliation error';else if(d===0)gymStatus='N/A';else{gymRatio=v.gym/d;gymStatus=gymRatio>=.5?'Met':'Not met';}}
- return {points,known,total:Object.values(points).includes(null)?null:known,gymRatio,gymStatus};
+ return {points,known,total:Object.values(points).includes(null)?null:known};
 }
 // Preserve observations throughout a reporting fortnight without storing every poll.
 function rememberOC(history,entry){
@@ -289,7 +287,7 @@ async function readAttackEvidence(logs,id,prev,w,key){
  const attacks=[...all.values()];const chainList=await readChainEvidence(key,prev);return {pages,more,error,chainList,records:attacks.length,ownRecords:attacks.filter(a=>Number(a.attacker?.id)===id).length,recordsWithCode:attacks.filter(a=>attackCode(a.code)).length,previous:reconcileAttacks(logs,attacks,id,prev.start/1000,prev.end/1000,chainList.chains),current:reconcileAttacks(logs,attacks,id,w.start/1000,Math.floor(Date.now()/1000),chainList.chains),coverage:'unique ID/code or defender + overlapping attack time; chain candidates not approved events'};
 }
 
-function collectEventHits(attacks,chains,id,start,end){
+function collectEventHits(attacks,chains,id,start,end,wars=[]){
  const eligible=chains.filter(c=>c.length>=1000&&c.end>=start&&c.start<end);
  const war={kind:'war',complete:true,factionHits:[],memberHits:[]};
  const events=[war,...eligible.map(c=>({kind:'chain',length:c.length,complete:true,factionHits:[],memberHits:[],chain:c}))];
@@ -300,7 +298,7 @@ function collectEventHits(attacks,chains,id,start,end){
   if(Number(a.attacker.faction?.id)!==FACTION)continue;
   if(!positiveId(a.id)||!positiveId(a.attacker.id))return null;
   const targets=[];
-  if(a.is_ranked_war===true&&number(a.respect_gain)>0)targets.push(war);
+  if(a.is_ranked_war===true&&number(a.respect_gain)>0&&wars.some(v=>a.ended>=v.start&&a.ended<=v.end&&Number(a.defender?.faction?.id)===v.opponent))targets.push(war);
   if(Number(a.chain)>0)for(const e of events.slice(1))if(a.ended>=e.chain.start&&a.ended<=e.chain.end&&Number(a.chain)<=e.length)targets.push(e);
   for(const e of targets){e.factionHits.push(a.id);if(Number(a.attacker.id)===id)e.memberHits.push(a.id);}
  }
@@ -310,6 +308,7 @@ async function readVerifiedEvents(id,prev,w,key,chainList){
  if(id!==3765043)return {error:'Solo access unavailable'};
  if(!chainList||chainList.error||chainList.more)return {error:'Chain history incomplete'};
  const all=new Map(),end=Math.floor(Date.now()/1000),start=prev.start/1000,week=w.start/1000;
+ let wars=[];try{const j=await api('/v2/faction/'+FACTION+'/rankedwars?limit=100',key);if(!Array.isArray(j.rankedwars))throw Error('Unknown log response');for(const v of j.rankedwars){if(!Number.isSafeInteger(v.start)||!Number.isSafeInteger(v.end)||!Array.isArray(v.factions))throw Error('Unknown log response');if(v.start>=end||v.end>0&&v.end<start)continue;const opponent=v.factions.find(f=>Number(f.id)!==FACTION);if(!positiveId(opponent?.id))throw Error('Unknown log response');wars.push({start:v.start,end:v.end||end,opponent:opponent.id});}if(j.rankedwars.length>=100&&Math.min(...j.rankedwars.map(v=>v.start))>start)throw Error('War history incomplete');}catch(e){return {error:'Ranked war history: '+safeError(e)};}
  let to=end,complete=false,currentComplete=false,pages=0,error=null,oldest=null;
  try{
  for(let i=0;i<50;i++){
@@ -328,10 +327,10 @@ async function readVerifiedEvents(id,prev,w,key,chainList){
  }
  }catch(e){error=safeError(e);}
  const attacks=[...all.values()];
- const current=currentComplete?collectEventHits(attacks,chainList.chains,id,week,end):null;
- const previous=complete?collectEventHits(attacks,chainList.chains,id,start,prev.end/1000):null;
+ const current=currentComplete?collectEventHits(attacks,chainList.chains,id,week,end,wars):null;
+ const previous=complete?collectEventHits(attacks,chainList.chains,id,start,prev.end/1000,wars):null;
  const coverage='Current week '+(currentComplete?'covered':'incomplete')+'; previous week '+(complete?'covered':'incomplete')+'; oldest '+(oldest===null?'unknown':new Date(oldest*1000).toISOString());
- return {current:eventParticipation(current),previous:eventParticipation(previous),pages,currentNoEvent:false,previousNoEvent:false,error:error||(!current||!previous?coverage:null)};
+ return {current:eventParticipation(current),previous:eventParticipation(previous),pages,wars,currentNoEvent:false,previousNoEvent:false,error:error||(!current||!previous?coverage:null)};
 }
 
 function leaderRoster(profile,basic,members){
@@ -389,7 +388,7 @@ function renderLeadership(body){
  const u=new URL(path,'https://api.torn.com');
  if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
  const allowed={'/user/':['selections'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
- const names=allowed[u.pathname]||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
+ const names=allowed[u.pathname]||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
  u.searchParams.delete('key');
  for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
  if(u.pathname==='/user/'&&!['profile','bars'].includes(u.searchParams.get('selections')))throw Error('Unapproved selection');
