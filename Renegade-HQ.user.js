@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.42
+// @version      0.18.43
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -15,7 +15,7 @@
 // ==/UserScript==
 (function(){
 'use strict';
-const FACTION=54168, DAY=86400000, VERSION='0.18.42', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.43', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
@@ -295,7 +295,7 @@ function collectEventHits(attacks,chains,id,start,end){
  const events=[war,...eligible.map(c=>({kind:'chain',length:c.length,complete:true,factionHits:[],memberHits:[],chain:c}))];
  for(const a of attacks){
   if(!Number.isSafeInteger(a.ended)||a.ended<start||a.ended>=end)continue;
-  if(!a.attacker)continue;
+  if(!a.attacker){if(a.is_ranked_war===true||Number(a.chain)>0)return null;continue;}
   if(!a.attacker.faction?.id&&(a.is_ranked_war===true||Number(a.chain)>0))return null;
   if(Number(a.attacker.faction?.id)!==FACTION)continue;
   if(!positiveId(a.id)||!positiveId(a.attacker.id))return null;
@@ -314,10 +314,10 @@ async function readVerifiedEvents(id,prev,w,key,chainList){
  for(let i=0;i<25;i++){
   if(i)await new Promise(r=>setTimeout(r,1600));
   showProgress('Checking faction event hits page '+(i+1)+' of up to 25...');
-  const j=await api('/v2/faction/attacks?limit=100&sort=DESC&from='+Math.floor(prev.start/1000-1)+'&to='+to,key);
+  const j=await api('/v2/faction/attacks?filters=outgoing&limit=100&sort=DESC&from='+Math.floor(prev.start/1000-1)+'&to='+to,key);
   if(!Array.isArray(j.attacks))throw Error('Unknown log response');
   pages++;
-  for(const a of j.attacks){if(!positiveId(a.id)||!Number.isSafeInteger(a.ended)||!a.attacker||!Object.prototype.hasOwnProperty.call(a,'is_ranked_war'))throw Error('Unknown log response');all.set(a.id,a);}
+  for(const a of j.attacks){if(!positiveId(a.id)||!Number.isSafeInteger(a.ended)||!Object.prototype.hasOwnProperty.call(a,'attacker')||typeof a.is_ranked_war!=='boolean')throw Error('Unknown log response');all.set(a.id,a);}
   if(j.attacks.length<100&&!j._metadata?.links?.prev){complete=true;break;}
   const next=Math.min(...j.attacks.map(a=>a.ended));
   if(!Number.isFinite(next)||next>=to)break;to=next;
@@ -385,7 +385,7 @@ function renderLeadership(body){
  function readURL(path){
  const u=new URL(path,'https://api.torn.com');
  if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
- const allowed={'/user/':['selections'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
+ const allowed={'/user/':['selections'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
  const names=allowed[u.pathname]||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
  u.searchParams.delete('key');
  for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
