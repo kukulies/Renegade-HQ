@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.31
+// @version      0.18.32
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -15,7 +15,7 @@
 // ==/UserScript==
 (function(){
 'use strict';
-const FACTION=54168, DAY=86400000, VERSION='0.18.31', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.32', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
@@ -140,7 +140,7 @@ function ocEvidence(observations,start,end){
 function safeBadgeLocation(path,search){return !(/attack/i.test(path)||(/loader\.php$/i.test(path)&&/sid=attack/i.test(search)));}
 function shouldBadge(s,now,hasKey){return Boolean(hasKey&&s&&s.faction===FACTION&&s.oc==='not enrolled'&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<=180000);}
 function canPoll(last,now,manual){return manual||!Number.isFinite(last)||last>now||now-last>=60000;}
-if(typeof module!=='undefined'&&module.exports){module.exports={hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC};return;}
 let native=null,nativeCache={},nativeQueue=Promise.resolve(),nativeFailed=false;
 const failNative=()=>{nativeFailed=true;nativeCache={};document.querySelector('.rrr-panel')?.remove();document.querySelector('.rrr-oc')?.remove();};
 const enqueueNative=(fn)=>{nativeQueue=nativeQueue.then(()=>nativeFailed?undefined:fn()).catch(failNative);};
@@ -273,7 +273,12 @@ function leaderRoster(profile,basic,members){
   if(!rows.has(profile.player_id)||rows.size!==members.members.length)throw Error('Unknown log response');
   return [...rows.values()].sort((a,b)=>a.name.localeCompare(b.name));
  }
- function renderLeadership(body){
+ function leaderSnapshot(data,now){
+ const week=windowFor(now).start/1000;
+ const rows=Array.isArray(data?.reports)?data.reports:[];
+ return rows.map(x=>x?.report).filter(x=>x?.id===3765043&&x.faction===FACTION&&x.weekStart===week&&Number.isSafeInteger(x.asOf)&&x.asOf>=week&&x.asOf<=now/1000+60&&(x.subtotal===null||number(x.subtotal)!==null)).sort((a,b)=>b.asOf-a.asOf)[0]??null;
+}
+function renderLeadership(body){
   const box=el('details');box.append(el('summary','Leadership (beta)'));
   const output=el('div');const btn=el('button','Verify leadership & load roster');btn.type='button';
   box.append(btn,output);body.append(box);
@@ -284,8 +289,13 @@ function leaderRoster(profile,basic,members){
     if(p.faction?.faction_id!=FACTION||basic?.basic?.id!==FACTION||basic.basic.leader_id!==p.player_id){output.replaceChildren(el('p','Leadership access not verified.'));return;}
     const members=await api('/v2/faction/'+FACTION+'/members',key);if(!active())return;
     const roster=leaderRoster(p,basic,members);if(!roster)throw Error('Unknown log response');
-    output.replaceChildren(el('p',roster.length+' current members | performance reports not connected yet'));
-    for(const m of roster){const row=el('div');row.className='rrr-row';row.append(el('span',m.name),el('strong','Pending report'));output.append(row);}
+    let saved=null,message='Private sync not enabled';
+    const token=get('hqToken','');
+    if(p.player_id===3765043&&token){try{const data=await hqRequest('GET',token);if(!active()||token!==get('hqToken',''))return;saved=leaderSnapshot(data,Date.now());message=saved?'1 synced solo-alpha report':'No current-week report stored';}catch(e){message='HQ read unavailable: '+hqError(e);}}
+    if(!active()||(token&&token!==get('hqToken','')))return;
+    output.replaceChildren(el('p',roster.length+' current members | '+message),el('p','Member-generated provisional scores; no other members enrolled. Missing reports are not zero scores.'));
+    const ordered=[...roster].sort((a,b)=>Number(b.id===3765043&&!!saved)-Number(a.id===3765043&&!!saved)||a.name.localeCompare(b.name));
+    for(const m of ordered){const row=el('div');row.className='rrr-row';if(m.id===3765043&&saved){const d=el('details');d.append(el('summary',m.name+' | '+(saved.subtotal===null?'Pending':saved.subtotal.toFixed(1)+' / 100')+' (provisional)'),el('p','Data through '+new Date(saved.asOf*1000).toISOString()+' | '+(Date.now()-saved.asOf*1000>7200000?'Stale snapshot':'Latest stored snapshot')));for(const [k,label] of [['gym','Gym E'],['nerve','Crime nerve'],['energy','Total recorded E'],['warEnergy','Ranked war E'],['chainEnergy','Completed chain E (may overlap war)'],['playSeconds','Playtime (seconds)'],['ocSeconds','OC enrollment evidence (seconds)'],['donator','Donator status']])d.append(el('p',label+': '+(saved[k]??'Pending')));output.append(d);}else{row.append(el('span',m.name),el('strong','Pending report'));output.append(row);}}
    }catch(e){if(active())output.replaceChildren(el('p','Leadership unavailable: '+safeError(e)));}finally{btn.disabled=false;}
   };
  }
