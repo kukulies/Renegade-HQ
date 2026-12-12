@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.55
+// @version      0.18.56
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -16,7 +16,7 @@
 (function(){
 'use strict';
 const BETA_IDS=[3765043,3776628,3781007], BETA_LEADERS=[3765043,3776628];
-const FACTION=54168, DAY=86400000, VERSION='0.18.55', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.56', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
@@ -167,7 +167,7 @@ function ocEvidence(observations,start,end){
 function safeBadgeLocation(path,search){return !(/attack/i.test(path)||(/loader\.php$/i.test(path)&&/sid=attack/i.test(search)));}
 function shouldBadge(s,now,hasKey){return Boolean(hasKey&&s&&s.faction===FACTION&&s.oc==='not enrolled'&&s.available===true&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<=180000);}
 function canPoll(last,now,manual){return manual||!Number.isFinite(last)||last>now||now-last>=60000;}
-if(typeof module!=='undefined'&&module.exports){module.exports={retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={historyAverage,retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
 let native=null,nativeCache={},nativeQueue=Promise.resolve(),nativeFailed=false;
 const failNative=()=>{nativeFailed=true;nativeCache={};document.querySelector('.rrr-panel')?.remove();document.querySelector('.rrr-oc')?.remove();};
 const enqueueNative=(fn)=>{nativeQueue=nativeQueue.then(()=>nativeFailed?undefined:fn()).catch(failNative);};
@@ -496,13 +496,24 @@ function renderDraft(parent,r,kind,label){
  clear.onclick=()=>{const all=get('memberDrafts',{}),mine={...all[r.id]};delete mine[kind];set('memberDrafts',{...all,[r.id]:mine});for(const x of Object.values(fields))x.value='';status.textContent='Draft cleared.';};d.append(save,clear,status);parent.append(d);
 }
 
+function historyAverage(mine,end,weeks){
+ const keys=['energy','nerve','playtime','oc','donator','event'],rows=[];
+ for(let i=0;i<weeks;i++){const row=mine[new Date(end-i*7*DAY).toISOString()];if(row&&keys.some(k=>number(row[k])!==null))rows.push(row);}
+ const complete=rows.filter(row=>keys.every(k=>number(row[k])!==null));
+ const points={},coverage={};for(const k of keys){const values=rows.map(row=>number(row[k])).filter(v=>v!==null);coverage[k]=values.length;points[k]=values.length?values.reduce((a,b)=>a+b,0)/values.length:null;}
+ const average=complete.length?complete.reduce((sum,row)=>sum+keys.reduce((n,k)=>n+row[k],0),0)/complete.length:null;
+ return {points,coverage,average,recorded:rows.length,complete:complete.length,weeks};
+}
 let historyRange=1;
 function renderMemberMenu(body,r,faction,leadership){
  const h=el('details');h.open=true;h.append(el('summary','Historical performance'));
- const select=el('select');for(const [n,label] of [[1,'Last week'],[4,'Last month'],[13,'Last 3 months'],[26,'Last 6 months'],[53,'Last year']]){const o=el('option',label);o.value=String(n);select.append(o);}select.value=String(historyRange);const out=el('div');
- const draw=()=>{out.replaceChildren();const mine=get('scoreHistory',{})[r.id]||{},cut=Date.parse(r.start)-(historyRange-1)*7*DAY,rows=Object.entries(mine).filter(([k])=>Date.parse(k)>=cut&&Date.parse(k)<=Date.parse(r.start)).map(([,v])=>v);
- const points={};for(const [k] of SCORE_BARS){const values=rows.map(x=>number(x[k])).filter(v=>v!==null);points[k]=values.length?values.reduce((a,b)=>a+b,0)/values.length:null;}
- out.append(el('small',rows.length+' recorded week(s) · provisional'));bars(out,points);};select.onchange=()=>{historyRange=Number(select.value);draw();};h.append(select,out);body.append(h);draw();
+ const select=el('select');for(const [n,label] of [[1,'Last week'],[4,'Last month'],[13,'Last 3 months'],[26,'Last 6 months'],[52,'Last year']]){const o=el('option',label);o.value=String(n);select.append(o);}select.value=String(historyRange);const out=el('div');
+ const draw=()=>{out.replaceChildren();const mine=get('scoreHistory',{})[r.id]||{},v=historyAverage(mine,windowFor(Date.now()).start,historyRange);
+ if(!v.recorded){out.append(el('p','No data available for this period.'));return;}
+ const card=el('div');card.className='rrr-overview';card.append(el('p','Average weekly score'),Object.assign(el('strong',v.average===null?'Unavailable':previewLabel(v.average)+' / 100'),{className:'rrr-score'}),el('small',v.recorded+' / '+v.weeks+' weeks recorded · provisional'));
+ if(v.recorded<v.weeks)card.append(el('small','Data unavailable for '+(v.weeks-v.recorded)+' week(s).'));
+ if(v.complete<v.recorded)card.append(el('small','Average based on '+v.complete+' complete score breakdown(s).'));
+ out.append(card);bars(out,v.points);};select.onchange=()=>{historyRange=Number(select.value);draw();};h.append(select,out);body.append(h);draw();
  futureMenu(body,'Coming soon',['AFK scheduling','Request funds','Armory & equipment','Probation / mentor']);
  futureMenu(faction,'Coming soon',['Faction calendar','Faction rankings']);
  if(leadership)futureMenu(leadership,'Coming soon',['Member management','AFK requests','Funds requests','Armory oversight','Event management','Permissions','Weekly reports']);
