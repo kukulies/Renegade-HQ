@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.43
+// @version      0.18.44
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -15,7 +15,7 @@
 // ==/UserScript==
 (function(){
 'use strict';
-const FACTION=54168, DAY=86400000, VERSION='0.18.43', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.44', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
@@ -308,27 +308,30 @@ function collectEventHits(attacks,chains,id,start,end){
 }
 async function readVerifiedEvents(id,prev,w,key,chainList){
  if(id!==3765043)return {error:'Solo access unavailable'};
- if(!chainList||chainList.error||chainList.more)return {error:'Chain history incomplete: '+(chainList?.error??('records '+(chainList?.records??0)+', oldest '+(chainList?.oldest?new Date(chainList.oldest*1000).toISOString():'unknown')))};
- const all=new Map();let to=Math.floor(Date.now()/1000),complete=false,pages=0;
+ if(!chainList||chainList.error||chainList.more)return {error:'Chain history incomplete'};
+ const all=new Map(),end=Math.floor(Date.now()/1000),start=prev.start/1000,week=w.start/1000;
+ let to=end,complete=false,currentComplete=false,pages=0,error=null,oldest=null;
  try{
- for(let i=0;i<25;i++){
+ for(let i=0;i<50;i++){
   if(i)await new Promise(r=>setTimeout(r,1600));
-  showProgress('Checking faction event hits page '+(i+1)+' of up to 25...');
-  const j=await api('/v2/faction/attacks?filters=outgoing&limit=100&sort=DESC&from='+Math.floor(prev.start/1000-1)+'&to='+to,key);
+  showProgress('Checking faction event hits page '+(i+1)+' of up to 50...');
+  const j=await api('/v2/faction/attacks?filters=outgoing&limit=100&sort=DESC&from='+(start-1)+'&to='+to,key);
   if(!Array.isArray(j.attacks))throw Error('Unknown log response');
   pages++;
-  for(const a of j.attacks){if(!positiveId(a.id)||!Number.isSafeInteger(a.ended)||!Object.prototype.hasOwnProperty.call(a,'attacker')||typeof a.is_ranked_war!=='boolean')throw Error('Unknown log response');all.set(a.id,a);}
-  if(j.attacks.length<100&&!j._metadata?.links?.prev){complete=true;break;}
+  for(const a of j.attacks){if(!positiveId(a.id)||!Number.isSafeInteger(a.ended)||!Object.prototype.hasOwnProperty.call(a,'attacker')||typeof a.is_ranked_war!=='boolean')throw Error('Unknown log response');}
   const next=Math.min(...j.attacks.map(a=>a.ended));
+  if(j.attacks.some((a,k)=>k>0&&a.ended>j.attacks[k-1].ended)||j.attacks.some(a=>a.ended>to))throw Error('Unknown log response');
+  for(const a of j.attacks)all.set(a.id,a);
+  if(Number.isFinite(next)){oldest=next;if(next<week)currentComplete=true;}
+  if(j.attacks.length<100&&!j._metadata?.links?.prev){complete=true;currentComplete=true;break;}
   if(!Number.isFinite(next)||next>=to)break;to=next;
  }
- if(!complete)return {error:'Faction attack coverage incomplete',pages};
+ }catch(e){error=safeError(e);}
  const attacks=[...all.values()];
- const current=collectEventHits(attacks,chainList.chains,id,w.start/1000,Math.floor(Date.now()/1000));
- const previous=collectEventHits(attacks,chainList.chains,id,prev.start/1000,prev.end/1000);
- if(!current||!previous)return {error:'Faction attack identity incomplete',pages};
- return {current:eventParticipation(current),previous:eventParticipation(previous),pages,currentNoEvent:false,previousNoEvent:false,error:null};
- }catch(e){return {error:safeError(e),pages};}
+ const current=currentComplete?collectEventHits(attacks,chainList.chains,id,week,end):null;
+ const previous=complete?collectEventHits(attacks,chainList.chains,id,start,prev.end/1000):null;
+ const coverage='Current week '+(currentComplete?'covered':'incomplete')+'; previous week '+(complete?'covered':'incomplete')+'; oldest '+(oldest===null?'unknown':new Date(oldest*1000).toISOString());
+ return {current:eventParticipation(current),previous:eventParticipation(previous),pages,currentNoEvent:false,previousNoEvent:false,error:error||(!current||!previous?coverage:null)};
 }
 
 function leaderRoster(profile,basic,members){
