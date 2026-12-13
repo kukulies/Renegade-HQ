@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.4
+// @version      1.0.5
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.4', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.5', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -67,7 +67,7 @@ function recordStack(records,event,at,energy,maximum,odTimes=[]){
  return [...list.filter(r=>r.start!==event.start),next];
 }
 function stackRecords(id){if(typeof module!=='undefined')return [];const saved=get('stackEvidence',null);return saved?.id===id&&Array.isArray(saved.records)?saved.records:[];}
-function stackEnergyPoints(e,w){return 40*e/4200;} // legacy remote reports have no individual evidence
+function stackEnergyPoints(e,w,adjusted){return number(adjusted)??(number(e)===null?null:40*e/4200);} // legacy reports retain baseline
 function targetFor(start,end){if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return null;return Math.max(0,600*(end-start)/DAY-stackCredit(start,end,stackRecords(report?.id)));}
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
 function summarize(logs,start,end){let outside=0,matchedOutside=0,gym=0,nerve=0,matchedGym=0,matchedNerve=0,unknown=0;const seen=new Set();for(const x of logs){if(!x||!x.id||seen.has(x.id)||!Number.isFinite(x.timestamp))continue;seen.add(x.id);if(x.timestamp*1000<start||x.timestamp*1000>=end)continue;const title=x.details?.title??x.title??x.log??'';if(typeof title!=='string')continue;const e=number(x.data?.energy_used)??number(x.data?.energy),n=number(x.data?.nerve);if(/^gym train/i.test(title)){if(e===null)unknown++;else {gym+=e;matchedGym++;}}if(/^Other energy:/i.test(title)&&e!==null){outside+=e;matchedOutside++;}if(/^crime\b/i.test(title)){if(n===null)unknown++;else {nerve+=n;matchedNerve++;}}}return {gym:matchedGym?gym:null,nerve:matchedNerve?nerve:null,energy:null,outsideExplicit:matchedOutside?outside:null,matchedOutside,unknown,matchedGym,matchedNerve,coverage:'lower bound; gym/crime and explicit non-gym energy fields only'};}
@@ -218,7 +218,7 @@ function ocPageLocation(path,search,hash){return /\/factions\.php$/i.test(path)&
 function safeBadgeLocation(path,search){return !(/attack/i.test(path)||(/loader\.php$/i.test(path)&&/sid=attack/i.test(search)));}
 function shouldBadge(s,now,hasKey){return Boolean(hasKey&&s&&s.faction===FACTION&&s.oc==='not enrolled'&&s.available===true&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<=180000);}
 function canPoll(last,now,manual){return manual||!Number.isFinite(last)||last>now||now-last>=60000;}
-if(typeof module!=='undefined'&&module.exports){module.exports={stackCredit,recordStack,effectiveOC,energyTarget,reminder,setupStage,historyAverage,retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,ocPageLocation,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={stackEnergyPoints,leaderTotal,stackCredit,recordStack,effectiveOC,energyTarget,reminder,setupStage,historyAverage,retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,ocPageLocation,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
 let native=null,nativeCache={},nativeQueue=Promise.resolve(),nativeFailed=false;
 const failNative=()=>{nativeFailed=true;nativeCache={};document.querySelector('.rrr-panel')?.remove();document.querySelector('.rrr-oc')?.remove();};
 const enqueueNative=(fn)=>{nativeQueue=nativeQueue.then(()=>nativeFailed?undefined:fn()).catch(failNative);};
@@ -430,7 +430,7 @@ function mergeLeaderHistory(old,fresh,now){
  if(x.weekStart>current||x.weekStart<current-53*604800)continue;
  const k=x.id+':'+x.weekStart, prior=map.get(k);
  const next={...x,fieldAsOf:{...prior?.fieldAsOf}};
- for(const f of ['gym','nerve','energy','warEnergy','chainEnergy','playSeconds','ocSeconds','donator','subtotal','nervePoints','ocPoints','eventPoints','playFrom','playTo']){
+ for(const f of ['gym','nerve','energy','warEnergy','chainEnergy','playSeconds','ocSeconds','donator','subtotal','energyPoints','nervePoints','ocPoints','eventPoints','playFrom','playTo']){
  if(x[f]==null||x[f]==='pending'){if(prior?.[f]!=null&&prior[f]!=='pending'){next[f]=prior[f];next.fieldAsOf[f]=prior.fieldAsOf?.[f]??prior.asOf;}}
  else next.fieldAsOf[f]=x.fieldAsOf?.[f]??x.asOf;
  }
@@ -492,9 +492,9 @@ function memberPoints(saved){
  const own=report?.id===saved.id&&Date.parse(report.start)/1000===saved.weekStart;
  if(own)return reportPreview(report).points;
  const playtime=sharedPlayPoints(saved.id,new Date(saved.weekStart*1000).toISOString());
- return {energy:number(saved.energy)===null?null:stackEnergyPoints(saved.energy,saved.weekStart),nerve:number(saved.nervePoints),playtime,oc:number(saved.ocPoints),donator:saved.donator==='active'?5:saved.donator==='inactive'?0:null,event:number(saved.eventPoints)};
+ return {energy:stackEnergyPoints(saved.energy,saved.weekStart,saved.energyPoints),nerve:number(saved.nervePoints),playtime,oc:number(saved.ocPoints),donator:saved.donator==='active'?5:saved.donator==='inactive'?0:null,event:number(saved.eventPoints)};
 }
-function leaderTotal(x){if(typeof module==='undefined'&&report?.id===x.id&&Date.parse(report.start)/1000===x.weekStart)return reportPreview(report).subtotal;if(x.subtotal===null)return null;return x.subtotal+(number(x.energy)===null?0:stackEnergyPoints(x.energy,x.weekStart)-40*x.energy/4200)+(sharedPlayPoints(x.id,new Date(x.weekStart*1000).toISOString())??0);}
+function leaderTotal(x){if(typeof module==='undefined'&&report?.id===x.id&&Date.parse(report.start)/1000===x.weekStart)return reportPreview(report).subtotal;if(x.subtotal===null)return null;return x.subtotal+(number(x.energy)===null?0:stackEnergyPoints(x.energy,x.weekStart,x.energyPoints)-40*x.energy/4200)+(sharedPlayPoints(x.id,new Date(x.weekStart*1000).toISOString())??0);}
 function renderLeaderSnapshot(parent,saved){
  const points=memberPoints(saved);
  bars(parent,points);
@@ -596,12 +596,12 @@ function cachedReport(saved){return {...saved,status:'Cached; awaiting refresh'}
 
 // Solo alpha: explicit opt-in, aggregate-only transport; never forward the Torn key.
 const HQ_URL='https://renegade-hq.kukulies.workers.dev/v1/beta/report', HQ_HOUR=3600000;
-function hqPayload(r){
+function hqPayload(r,supportsEnergy=false){
  if(!positiveId(r?.id)||r.faction!==FACTION||!r.week||r.status?.startsWith('Cached'))return null;
  const weekStart=Date.parse(r.start)/1000,asOf=Math.floor(Date.parse(r.coverage?.asOf)/1000);
  if(!Number.isSafeInteger(weekStart)||!Number.isSafeInteger(asOf)||asOf<weekStart||asOf>=weekStart+604800)return null;
  const e=energyEvidence(r.week,r.attackEvidence?.current), metric=v=>number(v)!==null&&v<=10000000?v:null;
- return {weekStart,asOf,id:r.id,faction:r.faction,gym:metric(r.week.gym),nerve:metric(r.week.nerve),energy:metric(e.total),warEnergy:metric(e.war),chainEnergy:metric(e.chainEnergy),playSeconds:metric(r.playtime?.current?.seconds),ocSeconds:metric(r.ocBackfill?.current?.seconds),donator:['active','inactive'].includes(r.donator)?r.donator:'pending',nervePoints:metric(reportPreview(r).points.nerve),ocPoints:metric(reportPreview(r).points.oc),eventPoints:metric(reportPreview(r).points.event),playFrom:r.playtime?.current?.from??null,playTo:r.playtime?.current?.to??null,subtotal:metric((()=>{const p=reportPreview(r);return p.subtotal===null?null:p.subtotal-(p.points.playtime??0)-(p.points.energy??0)+(e.total===null?0:40*e.total/4200);})())};
+ return {weekStart,asOf,id:r.id,faction:r.faction,gym:metric(r.week.gym),nerve:metric(r.week.nerve),energy:metric(e.total),warEnergy:metric(e.war),chainEnergy:metric(e.chainEnergy),playSeconds:metric(r.playtime?.current?.seconds),ocSeconds:metric(r.ocBackfill?.current?.seconds),donator:['active','inactive'].includes(r.donator)?r.donator:'pending',...(supportsEnergy?{energyPoints:metric(reportPreview(r).points.energy)}:{}),nervePoints:metric(reportPreview(r).points.nerve),ocPoints:metric(reportPreview(r).points.oc),eventPoints:metric(reportPreview(r).points.event),playFrom:r.playtime?.current?.from??null,playTo:r.playtime?.current?.to??null,subtotal:metric((()=>{const p=reportPreview(r);return p.subtotal===null?null:p.subtotal-(p.points.playtime??0)-(p.points.energy??0)+(e.total===null?0:40*e.total/4200);})())};
 }
 function hqError(e){const m=e?.message;return /^(HTTP [1-5][0-9]{2}|timeout|connection failed|invalid response|report not accepted)$/.test(m)?m:'unexpected error';}
 function hqRequest(method,token,payload,url=HQ_URL,scheme='Bearer'){return new Promise((resolve,reject)=>{
@@ -612,10 +612,10 @@ let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
 function clearHQ(){stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
 async function syncHQ(r){
- let token=get('hqToken','');const payload=hqPayload(r),now=Date.now(),epoch=generation;
+ let token=get('hqToken','');let payload=hqPayload(r);const now=Date.now(),epoch=generation;
  if((!token&&!get('hqConsent',false))||hqBusy||nativeFailed||reportKey!==get('key','')||(get('hqUploadVersion','')===VERSION&&now-(get('hqLast',0)||0)<HQ_HOUR)||now-(get('hqAttempt',0)||0)<300000)return;
  hqBusy=true;set('hqAttempt',now);hqStatus('HQ sync: sending private aggregate...');
- try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
+ try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(payload){try{const capability=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;if(capability.id===r.id&&capability.capabilities?.energyPoints===true)payload=hqPayload(r,true);}catch{if(epoch!==generation||token!==get('hqToken',''))return;}}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
  catch(e){if(epoch===generation&&token===get('hqToken','')&&/HTTP (401|403)/.test(e?.message||'')){del('hqExpiry');del('hqRole');del('sharedHQ');del('hqCohorts');}if(epoch===generation&&token===get('hqToken',''))hqStatus('HQ upload failed: '+hqError(e)+'; retry in at least 5 minutes.');}finally{hqBusy=false;if(epoch===generation&&panel?.querySelector('#rrr-setup-hq-status'))render();}
 }
 function renderHQ(settings){
