@@ -46,7 +46,15 @@ Main v1.0.1 source includes more than the centered OC reminder:
 
 ## Next implementation priorities
 
-Only implement when explicitly requested. Stabilize releases and owner-only stacking first; then use the following order.
+Only implement when explicitly requested. Interface simplification is the owner's next feature priority; critical stability fixes and owner-only stacking validation may continue in parallel. Preserve the following attack-helper order after the interface pass.
+
+### 0. Interface simplification and scalable navigation (next)
+- Owner feedback 2026-12-13: too many dropdowns are returning; adding features without clutter must remain a continuous design constraint.
+- Audit existing mobile/PDA and desktop menus before adding features. Consolidate nested dropdowns into a small, stable navigation structure; prefer one level of navigation with contextual screens, not a new dropdown for every feature.
+- Proposed for owner review: compact score at a glance; Performance, Member tools and role-gated Leadership views; settings behind the existing gear; scheduled events, war and chain tools surfaced only when relevant. Keep optional history and explanations out of the default view.
+- Keep frequent actions reachable within one or two taps where practicable; show urgent actionable reminders separately without obscuring attacks or normal Torn controls. Preserve existing placement, settings, permissions and data. Avoid duplicating controls across sections.
+- Acceptance: compare before/after dropdown count and interaction depth; verify every existing action remains discoverable, no horizontal overflow on PDA, stable desktop positioning, accessible touch targets, no regressions in onboarding or role visibility. Owner reviews layout before implementation; test owner build before faction release.
+- Permanent design gate: every new feature must identify its relevant existing screen, visibility conditions and impact on clutter; add a top-level item only when justified.
 
 ### 1. Intelligent retaliation assistant
 - Detect incoming faction attacks using permitted sources; verify Torn retaliation window and respect mechanics. Select three best available members via FF Scouter, aim at favorable FF ~2.5–2.8 subject to verification; consider online status, location, energy, health and attack availability.
@@ -104,4 +112,5 @@ Backlog after core scoring, member tools, interface and beta readiness. Research
 For each future feedback item record date, feature, status, affected branch/version, evidence and acceptance criteria; retain earlier requirements unless owner explicitly supersedes them. Mark unverified assumptions, separate confirmed bugs from risks, and record why priorities change. Review this file before changing code or releasing. Keep planning changes on main; no experimental implementation unless owner explicitly requests it.
 
 ### Change log
+- 2026-12-13: Owner prioritizes interface decluttering next; recorded scalable navigation proposal and acceptance criteria. No code changes.
 - 2026-12-13: Initial master roadmap; inspected both branch trees and userscripts, checked-in worker and existing issue #1. Recorded owner requirements, branch status and verification gaps. Documentation only.
