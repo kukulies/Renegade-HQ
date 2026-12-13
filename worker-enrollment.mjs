@@ -1,0 +1,84 @@
+const FACTION=54168, OWNER=3765043, CKUK=3776628, KUK=3781007, WEEK=604800, TTL=86400, GRACE=3*86400;
+const legacy=[OWNER,CKUK,KUK];
+const headers={'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const json=(body,status=200)=>new Response(JSON.stringify(body),{headers,status});
+const enc=new TextEncoder();
+const positiveId=x=>Number.isSafeInteger(x)&&x>0;
+const num=v=>v===null||(typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=10000000);
+async function equal(a,b){const [x,y]=await Promise.all([a,b].map(v=>crypto.subtle.digest('SHA-256',enc.encode(v))));let d=0;for(let i=0;i<32;i++)d|=new Uint8Array(x)[i]^new Uint8Array(y)[i];return d===0;}
+async function token(secret,id){const k=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode('rrr-beta-v1:'+id))),x=>x.toString(16).padStart(2,'0')).join('');}
+async function schema(db,now){
+ await db.prepare('CREATE TABLE IF NOT EXISTS hq_access (player_id INTEGER PRIMARY KEY, role TEXT NOT NULL, verified_at INTEGER NOT NULL)').run();
+ // Existing users retain their role and token during a limited migration period. No reset on subsequent requests.
+ for(const id of legacy) await db.prepare('INSERT OR IGNORE INTO hq_access(player_id,role,verified_at) VALUES(?,?,?)').bind(id,id===OWNER||id===CKUK?'leader':'member',now-TTL+GRACE).run();
+}
+async function access(db,id,now){const row=await db.prepare('SELECT role,verified_at FROM hq_access WHERE player_id=?').bind(id).first();return row&&row.verified_at+TTL>=now?row:null;}
+async function identity(req,env,alpha){
+ const h=req.headers.get('Authorization')||'';if(!h.startsWith('Bearer ')||h.length>256)return null;
+ const v=h.slice(7),secret=env.ALPHA_TOKEN;if(await equal(v,secret))return OWNER;if(alpha)return null;
+ const m=/^([1-9][0-9]{0,15})\.([a-f0-9]{64})$/.exec(v);
+ if(m){const id=Number(m[1]);return positiveId(id)&&await equal(m[2],await token(secret,id))?id:null;}
+ for(const id of legacy)if(await equal(v,await token(secret,id)))return id;
+ return null;
+}
+async function readJson(request,max=4096){
+ if(!request.headers.get('Content-Type')?.startsWith('application/json'))return null;
+ const reader=request.body?.getReader();if(!reader)return null;let size=0,chunks=[];
+ while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max){await reader.cancel();return null;}chunks.push(value);}
+ const bytes=new Uint8Array(size);let pos=0;for(const x of chunks){bytes.set(x,pos);pos+=x.length;}try{return JSON.parse(new TextDecoder().decode(bytes));}catch{return null;}
+}
+async function verifyTorn(key){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);
+ try{const r=await fetch('https://api.torn.com/user/?selections=profile&key='+encodeURIComponent(key),{redirect:'manual',signal:c.signal});if(!r.ok)return null;return await r.json();}catch{return null;}finally{clearTimeout(timer);}
+}
+const fields=['weekStart','asOf','id','faction','gym','nerve','energy','warEnergy','chainEnergy','playSeconds','ocSeconds','donator','subtotal'];
+const optional=['nervePoints','ocPoints','eventPoints','playFrom','playTo'];
+export default {async fetch(request,env){
+ const url=new URL(request.url),now=Math.floor(Date.now()/1000),secret=env.ALPHA_TOKEN,enabled=typeof secret==='string'&&secret.length>=32;
+ try{
+ if(request.method==='GET'&&url.pathname==='/health'){const r=await env.DB.prepare('SELECT 1 AS ready').first();return json({service:'renegade-hq',status:'closed-beta',databaseReady:r?.ready===1,reportsEnabled:enabled});}
+ const alpha=url.pathname==='/v1/alpha/report',register=url.pathname==='/v1/beta/register',roles=url.pathname==='/v1/beta/roles',invite=url.pathname==='/v1/beta/invites';
+ if(!alpha&&!register&&!roles&&!invite&&url.pathname!=='/v1/beta/report')return json({error:'Not found'},404);
+ if(!enabled)return json({error:'Report service not enabled'},503);
+ if(register){
+ if(request.method!=='POST')return json({error:'Method not allowed'},405);
+ const h=request.headers.get('Authorization')||'';if(!/^Torn [A-Za-z0-9]{16}$/.test(h))return json({error:'Invalid credentials'},401);
+ const p=await verifyTorn(h.slice(5));if(!p)return json({error:'Verification unavailable'},503);
+ const id=Number(p.player_id);if(p.error||!positiveId(id))return json({error:'Invalid credentials'},401);
+ await schema(env.DB,now);
+ if(Number(p.faction?.faction_id)!==FACTION){await env.DB.prepare("UPDATE hq_access SET verified_at=0, role=CASE WHEN player_id=3765043 THEN 'leader' ELSE 'member' END WHERE player_id=?").bind(id).run();return json({error:'Not a faction member'},403);}
+ await env.DB.prepare('INSERT INTO hq_access(player_id,role,verified_at) VALUES(?,?,?) ON CONFLICT(player_id) DO UPDATE SET verified_at=excluded.verified_at').bind(id,id===OWNER?'leader':'member',now).run();
+ const r=await access(env.DB,id,now);return json({id,role:r.role,token:id+'.'+await token(secret,id),expiresAt:now+TTL});
+ }
+ const id=await identity(request,env,alpha);if(!id)return json({error:'Unauthorized'},401);
+ await schema(env.DB,now);
+ const entry=await access(env.DB,id,now);if(!entry)return json({error:'Membership verification expired'},401);
+ const leader=entry.role==='leader';
+ if(invite)return json({error:'Invites retired; use verified enrollment'},410);
+ if(roles){
+ if(id!==OWNER)return json({error:'Forbidden'},403);
+ if(request.method==='GET'){const r=await env.DB.prepare('SELECT player_id AS id,role,verified_at+86400 AS expiresAt FROM hq_access ORDER BY player_id').all();return json({members:r.results});}
+ if(request.method!=='POST')return json({error:'Method not allowed'},405);
+ const p=await readJson(request,1024);if(!p||!positiveId(p.id)||p.id===OWNER||!['member','leader'].includes(p.role)||Object.keys(p).length!==2)return json({error:'Invalid role change'},400);
+ const result=await env.DB.prepare('UPDATE hq_access SET role=? WHERE player_id=? AND (role=? OR verified_at>=? OR ?=?)').bind(p.role,p.id,p.role,now-TTL,p.role,'member').run();return json({accepted:result.meta.changes===1},result.meta.changes===1?200:404);
+ }
+ if(request.method==='GET'){
+ const all=!alpha&&leader;
+ const q=all?'SELECT week_start,submitted_at,report_json FROM reports WHERE faction_id=? AND week_start>=? ORDER BY week_start DESC LIMIT 1200':'SELECT week_start,submitted_at,report_json FROM reports WHERE faction_id=? AND player_id=? ORDER BY week_start DESC LIMIT 12';
+ const current=now-((now+345600)%WEEK);
+ const rows=await env.DB.prepare(q).bind(FACTION,all?current-11*WEEK:id).all();
+ const reports=rows.results.map(r=>({weekStart:r.week_start,submittedAt:r.submitted_at,report:JSON.parse(r.report_json)}));
+ const cohortRows=all?reports:(await env.DB.prepare('SELECT report_json FROM reports WHERE faction_id=? AND week_start>=? ORDER BY week_start DESC LIMIT 1200').bind(FACTION,current-11*WEEK).all()).results.map(r=>({report:JSON.parse(r.report_json)}));
+ const cohorts=[];for(const {report:p} of reports.filter(x=>x.report.id===id)){if(!Number.isInteger(p.playFrom)||p.playFrom!==p.weekStart||!Number.isInteger(p.playTo)||p.playTo<=p.playFrom||p.playTo>p.weekStart+WEEK||!Number.isFinite(p.playSeconds))continue;const values=cohortRows.map(x=>x.report).filter(x=>x.weekStart===p.weekStart&&x.playFrom===p.playFrom&&x.playTo===p.playTo&&Number.isFinite(x.playSeconds));if(values.length>=2)cohorts.push({weekStart:p.weekStart,from:p.playFrom,to:p.playTo,count:values.length,mean:values.reduce((n,x)=>n+x.playSeconds,0)/values.length});}
+ return json({id,role:leader?'leader':'member',reports,cohorts,expiresAt:entry.verified_at+TTL});
+ }
+ if(request.method!=='POST')return json({error:'Method not allowed'},405);
+ const p=await readJson(request);
+ if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).some(k=>!fields.includes(k)&&!optional.includes(k))||fields.some(k=>!Object.hasOwn(p,k))||optional.some(k=>Object.hasOwn(p,k)&&p[k]!==null&&(!Number.isFinite(p[k])||p[k]<0||p[k]>(k==='playFrom'||k==='playTo'?4102444800:10000000))))return json({error:'Invalid fields'},400);
+ const current=now-((now+345600)%WEEK);
+ if(p.id!==id||p.faction!==FACTION||!Number.isInteger(p.weekStart)||![current,current-WEEK].includes(p.weekStart)||!Number.isInteger(p.asOf)||p.asOf<p.weekStart||p.asOf>Math.min(now+60,p.weekStart+WEEK)||!['active','inactive','pending'].includes(p.donator)||fields.slice(4).filter(k=>k!=='donator').some(k=>!num(p[k])))return json({error:'Invalid report'},400);
+ const clean=Object.fromEntries([...fields,...optional.filter(k=>Object.hasOwn(p,k))].map(k=>[k,p[k]]));clean.source='member-generated; provisional';
+ const result=await env.DB.prepare("INSERT INTO reports(faction_id,player_id,week_start,submitted_at,schema_version,report_json) VALUES(?,?,?,?,1,?) ON CONFLICT(faction_id,player_id,week_start) DO UPDATE SET submitted_at=excluded.submitted_at,report_json=excluded.report_json WHERE excluded.submitted_at>=reports.submitted_at AND json_extract(excluded.report_json,'$.asOf')>=json_extract(reports.report_json,'$.asOf')").bind(FACTION,id,p.weekStart,now,JSON.stringify(clean)).run();
+ return json({accepted:result.meta.changes>0,submittedAt:now});
+ }catch{return json({error:'Service unavailable'},503);}
+}};
