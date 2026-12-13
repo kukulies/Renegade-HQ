@@ -65,10 +65,10 @@ export default {async fetch(request,env){
  if(request.method!=='POST')return json({error:'Method not allowed'},405);
  const p=await readJson(request,1024);
  if(!p||!Number.isSafeInteger(p.start)||p.start<=now||p.start>now+366*86400)return json({error:'Invalid event start'},400);
- if(p.cancel===true&&Object.keys(p).length===2){const r=await env.DB.prepare("UPDATE hq_events SET cancelled=1 WHERE start=?").bind(p.start).run();return json({accepted:r.meta.changes===1});}
+ if(p.cancel===true&&Object.keys(p).length===2){const r=await env.DB.prepare("UPDATE hq_events SET cancelled=1 WHERE start=? AND start-hours*3600>? AND cancelled=0").bind(p.start,now).run();return json({accepted:r.meta.changes===1});}
  if(!['chain','war'].includes(p.kind)||!Number.isInteger(p.hours)||p.hours<1||p.hours>40||Object.keys(p).length!==3||p.start-p.hours*3600<=now)return json({error:'Invalid event or stacking already started'},400);
- await env.DB.prepare("INSERT INTO hq_events(start,kind,hours,cancelled) VALUES(?,?,?,0) ON CONFLICT(start) DO UPDATE SET kind=excluded.kind,hours=excluded.hours,cancelled=0 WHERE hq_events.start-hq_events.hours*3600>?").bind(p.start,p.kind,p.hours,now).run();
- return json({accepted:true});
+ const result=await env.DB.prepare("INSERT INTO hq_events(start,kind,hours,cancelled) VALUES(?,?,?,0) ON CONFLICT(start) DO UPDATE SET kind=excluded.kind,hours=excluded.hours,cancelled=0 WHERE hq_events.start-hq_events.hours*3600>?").bind(p.start,p.kind,p.hours,now).run();
+ return json({accepted:result.meta.changes===1},result.meta.changes===1?200:409);
  }
  if(invite)return json({error:'Invites retired; use verified enrollment'},410);
  if(roles){
