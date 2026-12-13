@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import rules from './stacking-rules.js';
+const H=3600000,D=24*H;
+const e={start:5*D/1000,hours:40};
+assert.equal(rules.energyTarget(0,7*D,[e]),3200);
+assert.equal(rules.energyTarget(0,7*D,[e,e]),3200);
+assert.equal(rules.energyTarget(0,7*D,[{start:(7*D+10*H)/1000,hours:40}]),3450);
+assert.equal(rules.energyTarget(0,7*D,[]),4200);
+assert.equal(rules.reminder(e,e.start-3600,1000,true,{}),'full');
+assert.equal(rules.reminder(e,e.start-3600,500,true,{start:true}),'ready');
+assert.equal(rules.reminder(e,e.start-3600,500,true,{start:true,ready:true}),null);
+console.log('PASS stacking arithmetic, overlapping events, week boundaries and reminder gating');
