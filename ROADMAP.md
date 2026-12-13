@@ -46,7 +46,7 @@ Main v1.0.1 source includes more than the centered OC reminder:
 
 ## Next implementation priorities
 
-Only implement when explicitly requested. Owner reports the interface is much cleaner; the next feature priority is the overall performance information tag; critical stability fixes and owner-only stacking validation may continue in parallel. Preserve the following attack-helper order after the interface pass.
+Only implement when explicitly requested. Owner reports the interface is much cleaner; the next feature priority is the overall performance information tag bundled with a system-wide performance and synchronization upgrade; critical stability fixes and owner-only stacking validation may continue in parallel. Preserve the following attack-helper order after the interface pass.
 
 ### 0. Interface simplification and scalable navigation (owner feedback positive; ongoing)
 - Owner feedback 2026-12-13: too many dropdowns are returning; adding features without clutter must remain a continuous design constraint.
@@ -56,11 +56,18 @@ Only implement when explicitly requested. Owner reports the interface is much cl
 - Acceptance: compare before/after dropdown count and interaction depth; verify every existing action remains discoverable, no horizontal overflow on PDA, stable desktop positioning, accessible touch targets, no regressions in onboarding or role visibility. Owner reviews layout before implementation; test owner build before faction release.
 - Permanent design gate: every new feature must identify its relevant existing screen, visibility conditions and impact on clutter; add a top-level item only when justified.
 
-### 0a. Overall performance information tag (next)
+### 0a. Overall performance information tag and system-wide performance upgrade (next)
 - Owner feedback: members repeatedly ask what score bars mean. Add one small information icon beside the overall performance score/heading, not another dropdown; accessible on desktop and PDA.
 - Proposed concise member-facing copy: "These bars represent our faction minimum requirements. Aim for a total score of 100 or higher by the end of every Saturday (TCT). How you get there is up to you! Each category helps the faction, and going above and beyond in some can make up for falling short in others. One of the easiest ways to earn extra points is to exceed your 1% share of scheduled wars and chains."
 - 100 is the weekly baseline, not a cap; cutoff Sunday 00:00 TCT (end of Saturday). Categories are ways to contribute, not a mandated playstyle; surplus points may offset shortfalls where scoring permits. Retain existing individual metric help and independent participation rules; verify that the 1% war/chain example matches current event scoring before releasing, and clarify that it applies to scheduled/scored events.
 - Owner reports interface is much cleaner; retain the anti-clutter design gate. No implementation authorized by roadmap feedback alone.
+
+#### Performance and synchronization upgrade
+- Owner feedback: every member who successfully connects to HQ must appear immediately in the authorized leadership dashboard, even before their first complete score report. Register connection independently of report completion; display pending/collecting data, connection time and freshness rather than zero scores. Refresh leadership view promptly without requiring manual refresh; verify identity, membership, permissions and deduplication. If network unavailable, show pending connection until server confirmation rather than claiming success.
+- Audit end-to-end latency from onboarding to dashboard visibility, collection to upload, and upload to leadership display. Prioritize first useful report and pending-data completion; collect as quickly as permitted and efficiently in active sessions without redundant calls, excessive polling, rate-limit pressure, UI jank or battery drain.
+- Reuse incremental logs, cursors, caches and existing evidence; fetch only new or missing information, batch independent work where allowed, coalesce concurrent refreshes, use appropriate backoff/retries and preserve last-good data. Distinguish freshness per metric; reconcile delayed snapshots and rollover without data loss.
+- Profile client/UI rendering, network, worker/database queries and report merging; optimize demonstrated bottlenecks across desktop and PDA. Avoid unbounded history reads, unnecessary rerenders or unnecessary key/permission changes. Preserve all features and scoring semantics.
+- Acceptance: newly connected member appears promptly with pending status before first report; measure connect-to-visible and update-to-visible latency, API call volume, load/render time and failure recovery before/after; test simultaneous onboarding, stale reports, offline/reconnect, rate limits, role changes and weekly rollover. No promises of background activity while sessions are suspended; verify actual backend capabilities. Owner tests first, then faction release.
 
 ### 1. Intelligent retaliation assistant
 - Detect incoming faction attacks using permitted sources; verify Torn retaliation window and respect mechanics. Select three best available members via FF Scouter, aim at favorable FF ~2.5–2.8 subject to verification; consider online status, location, energy, health and attack availability.
@@ -118,6 +125,7 @@ Backlog after core scoring, member tools, interface and beta readiness. Research
 For each future feedback item record date, feature, status, affected branch/version, evidence and acceptance criteria; retain earlier requirements unless owner explicitly supersedes them. Mark unverified assumptions, separate confirmed bugs from risks, and record why priorities change. Review this file before changing code or releasing. Keep planning changes on main; no experimental implementation unless owner explicitly requests it.
 
 ### Change log
+- 2026-12-13: Bundled overall info tag with system-wide performance/synchronization upgrade; immediate connected-member visibility and efficient background collection are next-priority acceptance requirements. Documentation only.
 - 2026-12-13: Positive interface feedback; overall performance info tag becomes next priority, with flexible contribution and weekly 100+ explanation. Documentation only.
 - 2026-12-13: Owner prioritizes interface decluttering next; recorded scalable navigation proposal and acceptance criteria. No code changes.
 - 2026-12-13: Initial master roadmap; inspected both branch trees and userscripts, checked-in worker and existing issue #1. Recorded owner requirements, branch status and verification gaps. Documentation only.
