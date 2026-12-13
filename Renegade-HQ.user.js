@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.61
+// @version      0.18.62
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='0.18.61', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.62', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -468,9 +468,9 @@ let leaderQuery='',leaderMode='score',leaderExpanded=new Set();
 function renderLeadership(body){
  const box=el('details');box.open=true;box.append(el('summary','Member scores'));body.append(box);
  const c=get('sharedHQ',null);
+ if(isHQLeader(report?.id))renderStackSchedule(box);
  if(!isHQLeader(report?.id)||c?.owner!==report?.id){box.append(el('p','Waiting for HQ sync'));return;}
  if(report.id===HQ_OWNER){const control=el('details');control.append(el('summary','Manage leadership'));const refreshRoles=el('button','Load enrolled members'),rolesList=el('div');control.append(refreshRoles,rolesList);box.append(control);refreshRoles.onclick=async()=>{const token=get('hqToken',''),epoch=generation;try{const data=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(epoch!==generation||token!==get('hqToken','')||report?.id!==HQ_OWNER)return;rolesList.replaceChildren();for(const m of c.roster.filter(x=>x.id!==HQ_OWNER)){const entry=data.members?.find(x=>x.id===m.id);if(!entry)continue;const row=el('div'),button=el('button',entry.role==='leader'?'Remove leadership':'Promote to leadership');row.className='rrr-row';row.append(el('span',m.name),button);button.onclick=async()=>{if(!confirm(button.textContent+' for '+m.name+'?'))return;button.disabled=true;try{const result=await hqRequest('POST',token,{id:m.id,role:entry.role==='leader'?'member':'leader'},HQ_URL.replace('/report','/roles'));if(result.accepted!==true)throw Error('not accepted');refreshRoles.click();}catch{button.disabled=false;button.textContent='Failed — retry';}};rolesList.append(row);}}catch{rolesList.textContent='Could not load roles.';}};}
- renderStackSchedule(box);
  const roster=c.roster,saved=latestMemberReports(c.history),current=windowFor(Date.now()).start/1000;
  box.append(el('small',[...saved.values()].filter(x=>x.weekStart===current).length+' / '+roster.length+' synced this week · '+leaderDate(Math.floor(c.at/1000))));
  const search=el('input');search.type='search';search.placeholder='Find member';search.value=leaderQuery;
@@ -657,14 +657,20 @@ function ensureHQPanel(){
 let stackBusy=false,stackAttempt=0,stackBadge=null;
 const stackURL=()=>HQ_URL.replace('/report','/events');
 function renderStackSchedule(box){
- const d=el('details');d.append(el('summary','Schedule stacking'));box.append(d);
+ const d=el('details');d.append(el('summary','Scheduled events'));box.insertBefore(d,box.children[1]??null);d.open=true;
+ const list=el('div'),status=el('p'),form=el('details');form.append(el('summary','Add event'));d.append(list,status,form);
  const kind=el('select');for(const k of ['chain','war']){const o=el('option',k);o.value=k;kind.append(o);}
- const date=el('input');date.type='datetime-local';const hours=el('input');hours.type='number';hours.min=1;hours.max=40;hours.value=40;
- const add=el('button','Schedule'),status=el('p');
- const list=el('div');d.append(el('label','Event type'),kind,el('label','Event start (TCT / UTC)'),date,el('label','Stacking hours'),hours,add,status,list);
- const submit=async payload=>{const token=get('hqToken',''),epoch=generation;try{const x=await hqRequest('POST',token,payload,stackURL());if(epoch!==generation||token!==get('hqToken',''))return;if(!x.accepted)throw Error();stackAttempt=0;status.textContent='Saved';await refreshStacking(true);}catch{status.textContent='Not saved — check time and permission.';}};
- add.onclick=()=>submit({start:Date.parse(date.value+'Z')/1000,kind:kind.value,hours:Number(hours.value)});
- for(const e of stackingEvents().filter(e=>e.start>Date.now()/1000)){const row=el('div');row.append(el('p',e.kind+' · '+leaderDate(e.start)+' · '+e.hours+'h'));if(e.start-e.hours*3600>Date.now()/1000){const b=el('button','Cancel');b.onclick=()=>{if(confirm('Cancel this stacking window?'))submit({start:e.start,cancel:true});};row.append(b);}list.append(row);}
+ const date=el('input');date.type='date';const time=el('select');for(let h=0;h<24;h++)for(let m=0;m<60;m+=5){const v=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');const o=el('option',v);o.value=v;time.append(o);}time.value='16:00';
+ const hours=el('input');hours.type='number';hours.min=1;hours.max=40;hours.value=40;
+ const add=el('button','Save event'),reset=el('button','New event');let editing=null;
+ form.append(el('label','Event type'),kind,el('label','Event date (TCT)'),date,el('label','Start time (24-hour TCT)'),time,el('label','Stacking hours'),hours,add,reset);
+ function clear(){editing=null;date.disabled=time.disabled=false;date.value='';time.value='16:00';hours.value=40;kind.value='chain';add.textContent='Save event';}
+ reset.onclick=clear;
+ const submit=async payload=>{const token=get('hqToken',''),epoch=generation;try{const x=await hqRequest('POST',token,payload,stackURL());if(epoch!==generation||token!==get('hqToken',''))return;if(!x.accepted)throw Error();const data=await hqRequest('GET',token,undefined,stackURL());if(epoch!==generation||token!==get('hqToken','')||!Array.isArray(data.events))return;set('stackEvents',{id:report.id,events:data.events});archiveScores(report);render();}catch{status.textContent='Could not confirm the change. Refresh the schedule before retrying.';}};
+ add.onclick=()=>{const start=Date.parse(date.value+'T'+time.value+':00Z')/1000,h=Number(hours.value);if(!Number.isSafeInteger(start)||!Number.isInteger(h)||h<1||h>40){status.textContent='Choose a valid date, time and stacking window.';return;}if(confirm(kind.value+' starts '+leaderDate(start)+'; stacking begins '+leaderDate(start-h*3600)+' (TCT). Save?'))submit({start,kind:kind.value,hours:h});};
+ const events=stackingEvents().filter(e=>e.start>Date.now()/1000);
+ if(!events.length)list.append(el('p',get('stackEvents',null)?.id===report.id?'No upcoming events':'Loading scheduled events…'));
+ for(const e of events){const row=el('div');row.className='rrr-draft';row.append(el('strong',e.kind.toUpperCase()+' · '+leaderDate(e.start)),el('p','Stacking begins '+leaderDate(e.start-e.hours*3600)+' · '+e.hours+'h'));if(e.start-e.hours*3600>Date.now()/1000){const edit=el('button','Edit'),cancel=el('button','Delete');edit.onclick=()=>{const iso=new Date(e.start*1000).toISOString();editing=e.start;date.value=iso.slice(0,10);time.value=iso.slice(11,16);if(!time.value){const o=el('option',iso.slice(11,16));o.value=iso.slice(11,16);time.append(o);time.value=o.value;}date.disabled=time.disabled=true;kind.value=e.kind;hours.value=e.hours;add.textContent='Save changes';form.open=true;status.textContent='To change the start time, delete and schedule again.';};cancel.onclick=()=>{if(confirm('Delete '+e.kind+' on '+leaderDate(e.start)+'?'))submit({start:e.start,cancel:true});};row.append(edit,cancel);}else row.append(el('small','Stacking active · locked'));list.append(row);}
 }
 async function refreshStacking(force=false){
  const token=get('hqToken',''),key=get('key',''),id=report?.id,epoch=generation;
