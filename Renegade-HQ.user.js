@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      0.18.58
+// @version      0.18.59
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -16,7 +16,7 @@
 (function(){
 'use strict';
 const BETA_IDS=[3765043,3776628,3781007], BETA_LEADERS=[3765043,3776628];
-const FACTION=54168, DAY=86400000, VERSION='0.18.58', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='0.18.59', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
@@ -183,6 +183,14 @@ function playSample(payload,requested){
  if(!x||!Number.isSafeInteger(x.value)||x.value<0||!Number.isSafeInteger(x.timestamp)||Math.abs(x.timestamp-requested)>86400)return null;
  return {value:x.value,at:x.timestamp,requested};
 }
+function livePlaySample(payload,observed){
+ const a=payload?.personalstats;
+ const x=Array.isArray(a)?a.find(v=>v?.name==='timeplayed'):null;
+ const value=x?.value??a?.other?.time_played??a?.other?.timeplayed??a?.timeplayed;
+ const at=x?.timestamp??observed;
+ if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(at)||at>observed||at<observed-900)return null;
+ return {value,at,requested:observed};
+}
 function playDelta(a,b){
  if(!a||!b||b.at<=a.at||b.value<a.value||b.value-a.value>b.at-a.at)return null;
  return {seconds:b.value-a.value,from:a.at,to:b.at,exact:a.at===a.requested&&b.at===b.requested};
@@ -195,7 +203,7 @@ async function readPlaytime(id,prev,w,key){
   const t=Math.floor(ms/1000);
   try{samples.push(playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t));}catch{samples.push(null);}
  }
- let current=playDelta(samples[1],samples[2]);let fallback=null;if(!current&&w.day>w.start){const t=Math.floor((w.day-DAY)/1000);try{fallback=playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t);current=playDelta(samples[1],fallback);if(current)current.retained=true;}catch{}}return {previous:playDelta(samples[0],samples[1]),current,diagnostic:samples.map(x=>x?{at:x.at,requested:x.requested,value:x.value}:null),fallback:fallback?{at:fallback.at,requested:fallback.requested,value:fallback.value}:null};
+ let current=playDelta(samples[1],samples[2]);let fallback=null;if(!current&&w.day>w.start){const t=Math.floor((w.day-DAY)/1000);try{fallback=playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t);current=playDelta(samples[1],fallback);if(current)current.retained=true;}catch{}}let live=null;try{const payload=await api('/v2/user/'+id+'/personalstats?stat=timeplayed',key);const observed=Math.floor(Date.now()/1000);const candidate=playDelta(samples[1],livePlaySample(payload,observed));if(candidate&&candidate.from===Math.floor(w.start/1000)&&candidate.to<Math.floor(w.end/1000)&&(!current||candidate.to>=current.to))live={...candidate,exact:false};}catch{}return {previous:playDelta(samples[0],samples[1]),current,live,diagnostic:samples.map(x=>x?{at:x.at,requested:x.requested,value:x.value}:null),fallback:fallback?{at:fallback.at,requested:fallback.requested,value:fallback.value}:null};
 }
 function ocIntervals(crimes,id,start,end,now){
  const intervals=[];let matched=0,missing=0;
@@ -394,7 +402,7 @@ function sharedPlayPoints(id,start){
  const c=get('sharedHQ',null),w=c?.play?.[Date.parse(start)/1000];
  const own=get('hqCohorts',null),sample=Date.parse(start)===Date.parse(report?.start)?report?.playtime?.current:report?.playtime?.previous;
  const match=own?.id===id&&id===report?.id&&own.cohorts?.find(x=>x.weekStart===Date.parse(start)/1000&&x.from===sample?.from&&x.to===sample?.to&&x.count>=2&&x.mean>0);
- if(match&&get('hqToken','')&&(!w||match.count>=Object.keys(w.values).length))return 20*sample.seconds/match.mean;
+ if(match&&get('hqToken','')&&(!w||!w.live&&match.count>=Object.keys(w.values).length))return 20*sample.seconds/match.mean;
  if(!get('hqToken','')||c?.owner!==report?.id||!w||!Object.prototype.hasOwnProperty.call(w.values,id))return null;
  const values=Object.values(w.values);if(values.length<2)return null;
  const mean=values.reduce((a,b)=>a+b,0)/values.length;
@@ -417,9 +425,9 @@ async function refreshShared(force=false){
  const samples={};for(const id of ids){if(!active())return;samples[id]=await readPlaytime(id,prev,w,key);}
  if(!active())return;
  for(const [kind,start] of [['current',w.start],['previous',prev.start]]){
- const own=samples[r.id]?.[kind],k=start/1000;if(!own||own.from!==k)continue;
- const values={};for(const id of ids){const v=samples[id]?.[kind];if(v&&v.from===own.from&&v.to===own.to)values[id]=v.seconds;}
- if(Object.keys(values).length>=2&&(!play[k]||own.to>=play[k].to&&Object.keys(values).length>=Object.keys(play[k].values).length))play[k]={values,from:own.from,to:own.to};
+ const live=kind==='current'&&ids.every(id=>samples[id]?.live);const own=live?samples[r.id]?.live:samples[r.id]?.[kind],k=start/1000;if(!own||own.from!==k)continue;
+ const values={};for(const id of ids){const v=live?samples[id]?.live:samples[id]?.[kind];if(v&&v.from===own.from&&(live?Math.abs(v.to-own.to)<=120:v.to===own.to))values[id]=v.seconds;}
+ if(Object.keys(values).length>=2&&(!play[k]||own.to>=play[k].to&&Object.keys(values).length>=Object.keys(play[k].values).length))play[k]={values,from:own.from,to:own.to,live};
  }
  for(const k of Object.keys(play))if(+k<w.start/1000-53*604800)delete play[k];
  set('sharedHQ',{owner:r.id,roster,history,play,at:Date.now()});archiveScores(report);render();
