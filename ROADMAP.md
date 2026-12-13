@@ -10,6 +10,15 @@ Last reviewed: 2026-12-13 (TCT). Canonical planning document on `main`. This is 
 - Owner tests major changes on `main` first; faction testers use `beta`. Normal faction releases around 00:00 TCT daily; critical fixes may ship sooner. Do not indefinitely delay useful releases for unrelated future features. Public testing after initial owner testing when approved.
 - Roadmap-only changes do not trigger script releases or change game functionality.
 
+## Permanent architecture and data-readiness rules
+
+- Build shared infrastructure once: identity, authorization, API budget, cache, data normalization, scheduling, notifications, settings and persistence. Keep features modular with isolated failures; package as one installable userscript. Load/run modules only when relevant.
+- **Data ready when needed:** prioritize urgent actionable state (active events, notification eligibility) and user-visible requests over routine sync and historical backfill. Use a shared priority queue, freshness requirements per field, and event-aware scheduling; avoid starving lower-priority tasks.
+- Maintain indexed, deduplicated, timestamped normalized records and reusable derived views; sort/filter existing data locally, render immediately from last-good evidence, refresh only stale/missing portions, and update affected derived results incrementally. Do not present stale data as live or permit actions based on unconfirmed eligibility.
+- Coalesce concurrent requests across modules, cache by identity/scope, use cursors/checkpoints and idempotent writes; never repeat completed collection without a demonstrated reconciliation, freshness or correctness reason. Respect Torn/third-party rate limits and approved collection rules; prioritize work within supported active sessions and infrastructure.
+- Design for long-term growth: bounded resource usage, mobile responsiveness, faction isolation, least privilege, historical retention, periodic profiling/refactoring, automated regression tests and safe migrations. New feature proposals must state data dependencies, freshness/priority, cache reuse, API cost, failure behavior and relevant UI location. Keep code and data ownership explicit; do not silently change scoring or discard history.
+- Owner direction: optimize readiness and efficient reuse continuously, not only during performance releases. No guarantee of instantaneous fresh external data when sources are delayed, offline or unavailable; display accurate freshness and gracefully degrade.
+
 ## Released and verified
 
 Repository audit (static source inspection, not live gameplay test): beta userscript v1.0.0, blob `368c8418b1ddae26c0527e0e07481d2a6d15e427`; owner main v1.0.1, blob `8d33c80907c2eb06cb0454e0c4c9bc3a4f778bd8`. Owner confirms official faction v1.0.0 released. Both branches have distinct update URLs. No previous README or ROADMAP in either tree; existing GitHub issue #1 preserved below. No individual feature is claimed live-verified merely because it exists in source.
@@ -142,6 +151,7 @@ Backlog after core scoring, member tools, interface and beta readiness. Research
 For each future feedback item record date, feature, status, affected branch/version, evidence and acceptance criteria; retain earlier requirements unless owner explicitly supersedes them. Mark unverified assumptions, separate confirmed bugs from risks, and record why priorities change. Review this file before changing code or releasing. Keep planning changes on main; no experimental implementation unless owner explicitly requests it.
 
 ### Change log
+- 2026-12-13: Owner establishes permanent modular architecture and prioritized data-readiness rules, shared cache/reuse and no unnecessary repeated work. Documentation only.
 - 2026-12-13: Owner elevates Xanax notification redesign and establishes reasonable foundation-completion gate before new concepts. Documentation only.
 - 2026-12-13: Owner approves actionable-only Xanax reminder concept with persistent two-step navigation/item action and separate native confirmations; records proposed refinements. Documentation only.
 - 2026-12-13: Owner adds comprehensive information-tag and interface terminology consistency audit to data-confidence update. Documentation only.
