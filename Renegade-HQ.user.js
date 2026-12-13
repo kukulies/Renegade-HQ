@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.1
+// @version      1.0.2
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.1', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.2', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -754,6 +754,7 @@ function renderStackSchedule(box){
 async function refreshStacking(force=false){
  const token=get('hqToken',''),key=get('key',''),id=report?.id,epoch=generation;
  const active=()=>epoch===generation&&token===get('hqToken','')&&id===report?.id;
+ if(!id||!token||!key||!safeBadgeLocation(location.pathname,location.search)){stackBadge?.remove();stackBadge=null;}
  if(!id||!token||!key||document.hidden||stackBusy||(!force&&Date.now()-stackAttempt<60000))return;
  stackBusy=true;stackAttempt=Date.now();
  try{
@@ -771,6 +772,7 @@ async function refreshStacking(force=false){
  if(!reminderPrefs().stack||!safeBadgeLocation(location.pathname,location.search))return;
  const old=get('stackAlertState',null),seen=old?.id===id&&old.start===event.start?old.seen:{};
  if(drug!==null&&drug>0)seen.ready=false;
+ if(energy!==null&&energy<1000)seen.full=false;
  const reason=reminder(event,Math.floor(Date.now()/1000),energy,drug===0,seen);
  set('stackAlertState',{id,start:event.start,seen});if(!reason)return;
  stackBadge=el('button',reason==='full'?'Stack ready: 1,000 E — OK':reason==='ready'?'Stacking: drug cooldown ready — OK':'Time to start stacking for the '+event.kind+' — OK');stackBadge.className='rrr-oc';stackBadge.style.top='calc(env(safe-area-inset-top,0px) + 54px)';stackBadge.style.whiteSpace='normal';stackBadge.style.maxWidth='90vw';stackBadge.onclick=()=>{if(!active())return;seen[reason]=true;seen.start=true;set('stackAlertState',{id,start:event.start,seen});stackBadge?.remove();stackBadge=null;};document.body.append(stackBadge);
