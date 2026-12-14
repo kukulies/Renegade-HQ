@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.23
+// @version      1.0.24
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.23', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.24', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1042,13 +1042,17 @@ const racing=(()=>{
  function renderSettings(parent){
   const id=identity();if(!id)return;
   const box=el('section');box.className='rrr-section';const row=el('div');row.className='rrr-row';
-  const caption=el('span','Racing league');caption.append(infoButton('Optional racing reminders. Off by default. No effect on performance scores. Race joining and creation remain manual.'));
+  const caption=el('span','Racing league');caption.style.cssText='flex:1;min-width:0;overflow-wrap:break-word';caption.append(infoButton('Optional racing reminders. Off by default. Choose how long before a race to be reminded. No effect on performance scores. Race joining and creation remain manual.'));
   const p=prefs(id),toggle=el('button',p.enabled?'ON':'OFF');toggle.type='button';toggle.setAttribute('aria-pressed',String(p.enabled));
-  toggle.onclick=()=>{if(identity()!==id)return;save(id,{...prefs(id),enabled:!prefs(id).enabled});clear();render();tick(true);};row.append(caption,toggle);box.append(row);parent.append(box);
+  toggle.onclick=()=>{if(identity()!==id)return;save(id,{...prefs(id),enabled:!prefs(id).enabled});clear();render();tick(true);};
+  const controls=el('div');controls.style.cssText='display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-shrink:0';
+  if(p.enabled){
+   const select=el('select');select.style.cssText='font:inherit;color:#f5f5f5;background:#242424;border:1px solid #414141;border-radius:8px;min-height:32px;padding:4px;box-sizing:border-box;max-width:100%';select.title='Time before race';select.setAttribute('aria-label','Racing reminder lead time');
+   for(const lead of leads){const o=el('option',lead===30?'30 min':lead/60+'h');o.value=String(lead);select.append(o);}select.value=String(p.lead);
+   select.onchange=()=>{if(identity()!==id)return;save(id,{...prefs(id),lead:Number(select.value)});tick(true);};controls.append(select);
+  }
+  controls.append(toggle);row.append(caption,controls);box.append(row);parent.append(box);
   if(!p.enabled)return;
-  const timing=el('div');timing.className='rrr-row';const select=el('select');select.setAttribute('aria-label','Racing reminder lead time');
-  for(const lead of leads){const o=el('option',lead===30?'30 min':lead/60+'h');o.value=String(lead);select.append(o);}select.value=String(p.lead);
-  select.onchange=()=>{if(identity()!==id)return;save(id,{...prefs(id),lead:Number(select.value)});tick(true);};timing.append(el('span','Remind me before race'),select);box.append(timing);
   const e=upcoming(id,Math.floor(Date.now()/1000));
   if(e){box.append(el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',e.track+' · '+e.laps+' laps · '+e.car));const a=el('a','Open custom races');a.href=URL;box.append(a);}else box.append(el('small','No race scheduled in this local pilot.'));
   if(id!==HQ_OWNER||!isHQLeader(id))return;
