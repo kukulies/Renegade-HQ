@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.18
+// @version      1.0.19
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.18', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.19', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -932,8 +932,8 @@ function stackReminderCard(reason,kind,ready,dismiss,preview){
  const message=el('div',reason==='full'?'1,000 E ready. Save it for the '+event+'.':reason==='ready'?'Keep stacking to 1,000 E for the '+event+'.':'Stack to 1,000 E for the '+event+'.');message.style.cssText='font:400 15px/1.4 system-ui;color:#d6d6d8;margin-bottom:12px';card.append(message);
  const actionStyle='display:block;width:100%;box-sizing:border-box;border-radius:8px;min-height:44px;padding:10px;margin:5px 0;font:600 15px/1.3 system-ui!important;text-decoration:none!important;text-align:center;color:#f4f4f4!important;cursor:pointer';
  if(ready){
-  if(location.pathname==='/factions.php'&&/(?:^#\/|[&?])tab=armoury(?:&|$)/i.test(location.hash)){const hint=el('div','Choose Drugs, then Xanax.');hint.style.cssText='margin:8px 0;color:#d6d6d8';card.append(hint);}else{
-   const link=el('a','Open faction armory');link.href='https://www.torn.com/factions.php?step=your#/tab=armoury';link.style.cssText=actionStyle+';background:#81303d!important;border:1px solid #aa4a59!important';card.append(link);link.onclick=()=>dismiss(true);
+  if(location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armoury(?:&|$)/i.test(location.hash)&&/(?:^#\/?|[&?])sub=drugs(?:&|$)/i.test(location.hash)){const hint=el('div','Choose Xanax in the Drugs tab.');hint.style.cssText='margin:8px 0;color:#d6d6d8';card.append(hint);}else{
+   const link=el('a','Open faction Drugs');link.href='https://www.torn.com/factions.php?step=your#/tab=armoury&start=0&sub=drugs';link.style.cssText=actionStyle+';background:#81303d!important;border:1px solid #aa4a59!important';card.append(link);link.onclick=()=>dismiss(true);
   }
  }
  const ok=el('button',reason==='ready'?'Snooze 15m':'OK');ok.type='button';ok.style.cssText=actionStyle+';background:#303036!important;border:1px solid #53535a!important;margin-bottom:0';ok.onclick=()=>dismiss(false);card.append(ok);
