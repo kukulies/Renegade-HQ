@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.26
+// @version      1.0.27
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.26', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.27', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1027,7 +1027,7 @@ const racing=(()=>{
   const id=identity();if(!id||!prefs(id).enabled){if(card||highlight)clear();return;}
   if(document.hidden||!safeBadgeLocation(location.pathname,location.search)){clear();return;}
   if(!force&&Date.now()-tickAt<15000)return;tickAt=Date.now();
-  const now=Math.floor(Date.now()/1000),e=upcoming(id,now);
+  const now=Math.floor(Date.now()/1000),e=sharedUpcoming(id,now);
   if(!due(e,now,prefs(id).lead)){clear();return;}
   if(isRacePage()){card?.remove();card=null;cardKey='';findVisibleRace(e);return;}
   clearHighlight();
@@ -1053,8 +1053,8 @@ const racing=(()=>{
   }
   controls.append(toggle);row.append(caption,controls);box.append(row);parent.append(box);
   if(!p.enabled)return;
-  const e=upcoming(id,Math.floor(Date.now()/1000));
-  if(e){box.append(el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',e.track+' · '+e.laps+' laps · '+e.car));const a=el('a','Open custom races');a.href=URL;box.append(a);}else box.append(el('small','No race scheduled in this local pilot.'));
+  const e=sharedUpcoming(id,Math.floor(Date.now()/1000));
+  if(e){box.append(el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',e.track+' · '+e.laps+' laps · '+e.car));const a=el('a','Open custom races');a.href=URL;box.append(a);}else box.append(el('small',shared?.id===id?'No upcoming shared race.':'Shared racing schedule not available yet.'));
   if(id!==HQ_OWNER||!isHQLeader(id))return;
   const draft=el('details');draft.className='rrr-draft';draft.style.cssText='max-width:100%;box-sizing:border-box;overflow:hidden';draft.append(el('summary','Local race setup (owner test)'),el('small','Drafts are stored on this device only; not shared with members yet.'));
   const fields={};for(const [key,label,type,value] of [['date','Date (TCT)','date',''],['time','Start time (24-hour TCT)','text','01:00'],['name','Race name','text',''],['track','Track','text',''],['car','Vehicle / restrictions','text','Stock Trident'],['laps','Laps','number','15'],['password','Race password (optional)','text','']]){
@@ -1104,10 +1104,10 @@ const racing=(()=>{
  }
  let plannerEdits=null;
  function renderPlanner(parent){
-  const id=identity(),allowed=()=>identity()===id&&id===HQ_OWNER&&isHQLeader(id);if(!allowed())return;
+  const id=identity(),allowed=()=>identity()===id&&isHQLeader(id);if(!allowed())return;
   const saved=league(id);
   if(plannerEdits?.id!==id)plannerEdits={id,plan:{...defaultPlan(),...saved.plan},rules:validRules(saved.rules)?{...saved.rules}:defaultRules()};
-  const state=plannerEdits,box=el('details');box.className='rrr-draft';box.append(el('summary','Racing league planner (owner test)'),el('small','Local drafts only. No races are created or shared automatically.'));
+  const state=plannerEdits,box=el('details');box.className='rrr-draft';box.append(el('summary','Racing league planner'),el('small','Draft locally, then publish to HQ. All game actions remain manual.'));
   const control=(parent,label,key,value,options,type='text',change)=>{const l=el('label',label),i=el(options?'select':'input');i.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;background:#242424;color:#f5f5f5;border:1px solid #444;border-radius:8px;padding:8px;font:inherit';if(options){for(const v of options){const o=el('option',v);o.value=v;i.append(o);}}else i.type=type;i.value=String(value);i.oninput=i.onchange=()=>change(key,i.value);l.append(i);parent.append(l);return i;};
   const fields=[['month','Month (YYYY-MM)'],['time','Start time (24-hour TCT)'],['prefix','Race name prefix'],['rotation','Track schedule',['Rotate tracks','Same track']],['track','Starting / fixed track',tracks],['vehicle','Vehicle',cars],['restriction','Restrictions',['Stock','Upgrades allowed']],['laps','Laps',null,'number'],['password','Race password (optional)'],['excluded','Exclude dates (YYYY-MM-DD, separated by commas)']];
   const output=el('div'),preview=el('button','Preview month'),commit=el('button','Save local schedule');preview.type=commit.type='button';commit.disabled=true;
@@ -1121,12 +1121,56 @@ const racing=(()=>{
   for(const [k,l] of Object.entries(ruleNames))control(scoring,l,k,state.rules[k],null,'number',(key,v)=>{state.rules[key]=v.trim()===''?null:Number(v);updateSample();});
   updateSample();const saveRules=el('button','Save scoring rules'),reset=el('button','Reset to standard rules');saveRules.type=reset.type='button';
   saveRules.onclick=()=>{if(!allowed())return;if(!validRules(state.rules)){message.textContent='Use whole numbers from -1000 to 1000; tiers must be ordered from 0 to 100%.';return;}set('racingLeague',{...league(id),id,rules:{...state.rules}});message.textContent='Local scoring rules saved.';};
-  reset.onclick=()=>{if(!allowed())return;state.rules=defaultRules();render();};scoring.append(sample,saveRules,reset,message,el('small','Tie-break: most wins, then seconds through fifths, then race-off. Results are not imported in this pilot.'));box.append(scoring);parent.append(box);
+  reset.onclick=()=>{if(!allowed())return;state.rules=defaultRules();render();};scoring.append(sample,saveRules,reset,message,el('small','Tie-break: most wins, then seconds through fifths, then race-off. Results are not imported in this pilot.'));box.append(scoring);renderSharing(box,id,state);parent.append(box);
  }
- return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan};
+  const sharedURL=()=>HQ_URL.replace('/report','/racing');
+ let shared=null,sharedBusy=false,sharedAttempt=0,sharedIdentity='';
+ const auth=()=>{const id=identity(),token=get('hqToken','');return id&&token?{id,token}:null;};
+ const still=a=>{const b=auth();return b&&b.id===a.id&&b.token===a.token;};
+ function sharedUpcoming(id,now){
+  const a=auth();if(shared?.id!==id||!a||sharedIdentity!==a.id+':'+a.token)return id===HQ_OWNER||isHQLeader(id)?upcoming(id,now):null;
+  if(Date.now()-shared.at>300000)return null;
+  return shared.events.filter(e=>valid(e)&&e.start>now).sort((a,b)=>a.start-b.start)[0]||null;
+ }
+ async function refreshRacing(){
+  const a=auth(),key=a?a.id+':'+a.token:'';
+  if(sharedIdentity!==key){sharedIdentity=key;shared=null;sharedAttempt=0;}
+  if(!a||!prefs(a.id).enabled||document.hidden||sharedBusy||Date.now()-sharedAttempt<120000)return;
+  sharedBusy=true;sharedAttempt=Date.now();
+  try{
+   const d=new Date(Date.now()),m=d.toISOString().slice(0,7),n=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)).toISOString().slice(0,7);
+   const rows=await Promise.all([m,n].map(month=>hqRequest('GET',a.token,undefined,sharedURL()+'?month='+month)));
+   if(!still(a)||!prefs(a.id).enabled)return;
+   if(!rows.every((r,i)=>r.month===[m,n][i]&&Number.isInteger(r.revision)&&r.revision>=0&&Array.isArray(r.events)&&r.events.every(valid)))return;
+   const list=rows.flatMap(r=>r.events),changed=JSON.stringify(shared?.events)!==JSON.stringify(list);
+   shared={id:a.id,at:Date.now(),events:list};if(changed)render();tick(true);
+  }catch{ /* Never replace fresh local drafts or invent a shared schedule on failure. */ }
+  finally{sharedBusy=false;}
+ }
+ function renderSharing(box,id,state){
+  const section=el('details');section.append(el('summary','Shared schedule'),el('small','Publish the saved draft for this month to all opted-in faction members. Started races and their scoring rules are retained. Load the latest revision before publishing.'));
+  const note=el('p'),load=el('button','Load shared revision'),publish=el('button','Publish saved month');load.type=publish.type='button';publish.disabled=true;
+  let loaded=null,busy=false;
+  const permitted=()=>identity()===id&&isHQLeader(id)&&Boolean(auth());
+  load.onclick=async()=>{if(!permitted()||busy)return;const a=auth(),month=state.plan.month;publish.disabled=true;loaded=null;busy=true;note.textContent='Loading shared schedule…';try{
+   const r=await hqRequest('GET',a.token,undefined,sharedURL()+'?month='+encodeURIComponent(month));if(!still(a)||!permitted()||state.plan.month!==month)return;
+   if(r.month!==month||!Number.isInteger(r.revision)||!Array.isArray(r.events))throw Error();
+   loaded={month,revision:r.revision};note.textContent='Shared revision '+r.revision+' · '+r.events.length+' races. Publishing replaces upcoming races for this month.';publish.disabled=false;
+  }catch{note.textContent='Shared scheduling unavailable. Local drafts are safe.';}finally{busy=false;}};
+  publish.onclick=async()=>{if(!permitted()||busy||!loaded||loaded.month!==state.plan.month)return;
+   const s=league(id),month=loaded.month;if(s.plan?.month!==month||!validRules(s.rules)){note.textContent='Save local schedule and scoring rules for this month first.';return;}
+   const future=events(id).filter(e=>valid(e)&&e.start>Date.now()/1000&&new Date(e.start*1000).toISOString().slice(0,7)===month).map(({start,name,track,car,laps,password})=>({start,name,track,car,laps,password}));
+   if(!confirm('Publish '+future.length+' upcoming races for '+month+'? This replaces that month’s shared upcoming schedule.'))return;
+   const a=auth(),revision=loaded.revision;busy=true;publish.disabled=true;loaded=null;
+   try{const r=await hqRequest('POST',a.token,{month,expectedRevision:revision,rules:s.rules,events:future},sharedURL());if(!still(a)||!permitted())return;if(!r.accepted||r.month!==month||r.revision!==revision+1)throw Error();note.textContent='Published revision '+r.revision+'.';sharedAttempt=0;void refreshRacing();}
+   catch{note.textContent='Publish not confirmed. Load the shared revision before retrying.';}finally{busy=false;}
+  };
+  section.append(load,publish,note);box.append(section);
+ }
+ return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan,refreshRacing};
 })();
 
-function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
+function autoRefresh(){try{racing.tick();void racing.refreshRacing();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
 async function mount(){if(!document.body||window.top!==window.self)return;
  const bridge=typeof PDA_storage!=='undefined'?PDA_storage:window.PDA_storage;
  const pda=typeof PDA_httpGet==='function'||typeof window.PDA_httpGet==='function'||typeof bridge!=='undefined'||Boolean(window.flutter_inappwebview);
