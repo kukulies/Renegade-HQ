@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.17
+// @version      1.0.18
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.17', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.18', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -926,28 +926,30 @@ function ensureHQPanel(){
 let stackBusy=false,stackAttempt=0,stackBadge=null;
 const stackURL=()=>HQ_URL.replace('/report','/events');
 function stackReminderCard(reason,kind,ready,dismiss,preview){
- const card=el('div');card.className='rrr-oc';card.style.cssText='top:calc(env(safe-area-inset-top,0px) + 54px);max-width:85vw;white-space:normal;text-align:center;animation:none';
- card.append(el('p',(preview?'PREVIEW — ':'')+(reason==='full'?'Stack ready: 1,000 E':reason==='ready'?'Faction Xanax ready':'Time to start stacking for the '+kind)));
+ const event=kind==='war'?'war':'chain',card=el('div');card.className='rrr-oc';card.style.cssText='top:50%;transform:translate(-50%,-50%);width:min(90vw,360px);max-width:90vw;box-sizing:border-box;white-space:normal;text-align:center;animation:none;background:#202024;border:1px solid #82404a;border-radius:12px;padding:14px;font:400 15px/1.35 system-ui;box-shadow:0 6px 24px #0009';
+ if(preview){const label=el('small','PREVIEW ONLY');label.style.cssText='display:block;color:#b6a9ac;font:600 11px/1.4 system-ui;margin-bottom:5px';card.append(label);}
+ const heading=el('div',reason==='full'?'Stack complete':reason==='ready'?'Xanax ready':'Time to start stacking');heading.style.cssText='font:700 19px/1.25 system-ui;color:#f4f4f4;margin:0 0 5px';card.append(heading);
+ const message=el('div',reason==='full'?'1,000 E ready. Save it for the '+event+'.':reason==='ready'?'Keep stacking to 1,000 E for the '+event+'.':'Stack to 1,000 E for the '+event+'.');message.style.cssText='font:400 15px/1.4 system-ui;color:#d6d6d8;margin-bottom:12px';card.append(message);
+ const actionStyle='display:block;width:100%;box-sizing:border-box;border-radius:8px;min-height:44px;padding:10px;margin:5px 0;font:600 15px/1.3 system-ui!important;text-decoration:none!important;text-align:center;color:#f4f4f4!important;cursor:pointer';
  if(ready){
-  if(location.pathname==='/factions.php'&&/(?:^#\/|[&?])tab=armoury(?:&|$)/i.test(location.hash)){card.append(el('p','Choose Drugs, then Xanax.'));}else{
-   const link=el('a','Open faction armory');link.href='https://www.torn.com/factions.php?step=your#/tab=armoury';link.style.cssText='display:block;color:white;font-size:16px;padding:8px;text-decoration:underline';card.append(link);
-   link.onclick=()=>dismiss(true);
+  if(location.pathname==='/factions.php'&&/(?:^#\/|[&?])tab=armoury(?:&|$)/i.test(location.hash)){const hint=el('div','Choose Drugs, then Xanax.');hint.style.cssText='margin:8px 0;color:#d6d6d8';card.append(hint);}else{
+   const link=el('a','Open faction armory');link.href='https://www.torn.com/factions.php?step=your#/tab=armoury';link.style.cssText=actionStyle+';background:#81303d!important;border:1px solid #aa4a59!important';card.append(link);link.onclick=()=>dismiss(true);
   }
  }
- const ok=el('button',reason==='ready'?'Snooze 15m':'OK');ok.type='button';ok.style.cssText='padding:8px 16px;margin-top:4px';ok.onclick=()=>dismiss(false);card.append(ok);
+ const ok=el('button',reason==='ready'?'Snooze 15m':'OK');ok.type='button';ok.style.cssText=actionStyle+';background:#303036!important;border:1px solid #53535a!important;margin-bottom:0';ok.onclick=()=>dismiss(false);card.append(ok);
  return card;
 }
-function previewStackReminder(){
- if(report?.id!==HQ_OWNER||!isHQLeader(report.id)||!safeBadgeLocation(location.pathname,location.search)||document.hidden)return;
+function previewStackReminder(reason='ready'){
+ if(report?.id!==HQ_OWNER||!isHQLeader(report.id)||!safeBadgeLocation(location.pathname,location.search)||document.hidden||!['start','ready','full'].includes(reason))return;
  document.getElementById('rrr-stack-preview')?.remove();
- const card=stackReminderCard('ready','chain',true,()=>card.remove(),true);card.id='rrr-stack-preview';
- card.append(el('p','Test only. Snooze does not change your real reminders.'));
+ const event=stackingEvents().find(e=>e.start>Date.now()/1000);
+ const card=stackReminderCard(reason,event?.kind||'chain',reason==='ready',()=>card.remove(),true);card.id='rrr-stack-preview';
  document.body.append(card);setTimeout(()=>card.remove(),120000);
 }
 function renderStackSchedule(box){
  const d=el('section');d.className='rrr-section';box.append(d);
  const list=el('div'),status=el('p'),form=el('details');form.append(el('summary','Add event'));d.append(list,status,form);
- if(report?.id===HQ_OWNER&&isHQLeader(report.id)){const preview=el('button','Preview reminder');preview.type='button';preview.onclick=previewStackReminder;d.prepend(preview);}
+ if(report?.id===HQ_OWNER&&isHQLeader(report.id)){const mode=el('select');mode.setAttribute('aria-label','Preview reminder type');for(const [value,label] of [['start','Stacking starts'],['ready','Xanax ready'],['full','Stack complete']]){const o=el('option',label);o.value=value;mode.append(o);}mode.value='ready';const preview=el('button','Preview reminder');preview.type='button';preview.onclick=()=>previewStackReminder(mode.value);d.prepend(mode,preview);}
  const kind=el('select');for(const k of ['chain','war']){const o=el('option',k);o.value=k;kind.append(o);}
  const date=el('input');date.type='date';const time=el('select');for(let h=0;h<24;h++)for(let m=0;m<60;m+=5){const v=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');const o=el('option',v);o.value=v;time.append(o);}time.value='16:00';
  const hours=el('input');hours.type='number';hours.min=1;hours.max=40;hours.value=40;
