@@ -19,6 +19,14 @@ Last reviewed: 2026-12-13 (TCT). Canonical planning document on `main`. This is 
 - Design for long-term growth: bounded resource usage, mobile responsiveness, faction isolation, least privilege, historical retention, periodic profiling/refactoring, automated regression tests and safe migrations. New feature proposals must state data dependencies, freshness/priority, cache reuse, API cost, failure behavior and relevant UI location. Keep code and data ownership explicit; do not silently change scoring or discard history.
 - Owner direction: optimize readiness and efficient reuse continuously, not only during performance releases. No guarantee of instantaneous fresh external data when sources are delayed, offline or unavailable; display accurate freshness and gracefully degrade.
 
+## Active release checkpoint (2026-12-14)
+
+- Owner-approved candidate v1.0.22: immutable commit `3a4b12086940bb0f2bb040c84f3f9c9f42628ca3`, branch [release/v1.0.22](https://github.com/kukulies/Renegade-HQ/tree/release/v1.0.22), userscript blob `79d2f18464c6ded9e867fb1147e18777027b239b`. Faction beta currently v1.0.9. Next scheduled release 2026-12-15 00:05 TCT (December 14 19:05 Detroit).
+- Release automation updated to promote this exact checkpoint only, preserving beta update/download URLs and reconciling beta-specific changes. Future experimental main changes, including racing, excluded until explicitly approved checkpoint. Never downgrade beta or deploy legacy checked-in worker.
+- Local Node syntax check and 14 targeted assertions passed covering stacking boundaries, gym target, playtime retention/rollover/isolation, OC threshold, score pace and retained totals. Live backend, PDA navigation, concurrent sync and migration are not independently verified by these tests. Last scheduled release held for retention and total mismatches; revalidate before release.
+- Known deviations from earlier approved design: code uses 85 rather than 90 for yellow pace cutoff; stacking still has start/full popups, and the actual navigation is native Drugs-tab/manual selection rather than custom item button. Record as follow-up, do not silently change tested checkpoint. Release remains conditional on normal safety/regression checks.
+- Racing may be developed separately on main once owner requests implementation; default-off/dormant module, no changes to this checkpoint.
+
 ## Released and verified
 
 Repository audit (static source inspection, not live gameplay test): beta userscript v1.0.0, blob `368c8418b1ddae26c0527e0e07481d2a6d15e427`; owner main v1.0.1, blob `8d33c80907c2eb06cb0454e0c4c9bc3a4f778bd8`. Owner confirms official faction v1.0.0 released. Both branches have distinct update URLs. No previous README or ROADMAP in either tree; existing GitHub issue #1 preserved below. No individual feature is claimed live-verified merely because it exists in source.
@@ -167,6 +175,7 @@ Backlog after core scoring, member tools, interface and beta readiness. Research
 For each future feedback item record date, feature, status, affected branch/version, evidence and acceptance criteria; retain earlier requirements unless owner explicitly supersedes them. Mark unverified assumptions, separate confirmed bugs from risks, and record why priorities change. Review this file before changing code or releasing. Keep planning changes on main; no experimental implementation unless owner explicitly requests it.
 
 ### Change log
+- 2026-12-14: Locked v1.0.22 candidate, verified syntax and targeted logic, updated scheduled release selection and documented remaining live verification/design discrepancies. No beta publication or racing implementation.
 - 2026-12-14: Owner specifies racing reminder lead-time options: 30 minutes, then hourly from 1 through 12 hours. Documentation only.
 - 2026-12-14: Owner approves racing suggestions, requires default OFF and support for members guesting elsewhere; documented scoped guest-only authorization and optional alerts. Documentation only.
 - 2026-12-14: Owner requests future Renegade Racing League module with persistent opt-in/custom lead time, configurable leadership rules, race highlighting and manual race setup; recorded standings and duplicate-prevention proposals. Documentation only.
