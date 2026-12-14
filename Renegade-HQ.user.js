@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.28
+// @version      1.0.29
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,54 +17,50 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.28', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.29', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
- if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return null;
- const spans=(Array.isArray(events)?events:[]).filter(e=>Number.isSafeInteger(e.start)&&Number.isInteger(e.hours)&&e.hours>=1&&e.hours<=40).map(e=>[Math.max(start,(e.start-e.hours*3600)*1000),Math.min(end,e.start*1000)]).filter(([a,b])=>b>a).sort((a,b)=>a[0]-b[0]);
- let total=0,stop=start;for(const [a,b] of spans){total+=Math.max(0,b-Math.max(a,stop));stop=Math.max(stop,b);}
- return Math.max(0,600*(end-start-total)/86400000);
+if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return null;
+const spans=(Array.isArray(events)?events:[]).filter(e=>Number.isSafeInteger(e.start)&&Number.isInteger(e.hours)&&e.hours>=1&&e.hours<=40).map(e=>[Math.max(start,(e.start-e.hours*3600)*1000),Math.min(end,e.start*1000)]).filter(([a,b])=>b>a).sort((a,b)=>a[0]-b[0]);
+let total=0,stop=start;for(const [a,b] of spans){total+=Math.max(0,b-Math.max(a,stop));stop=Math.max(stop,b);}
+return Math.max(0,600*(end-start-total)/86400000);
 }
 function reminder(event,now,energy,drugReady,seen={}){
- if(!event||now<event.start-event.hours*3600||now>=event.start)return null;
- if(!Number.isFinite(energy)||energy<0)return null;
- if(energy>=1000)return seen.full?null:'full';
- if(drugReady===true&&!seen.ready)return 'ready';
- return seen.start?null:'start';
+if(!event||now<event.start-event.hours*3600||now>=event.start)return null;
+if(!Number.isFinite(energy)||energy<0)return null;
+if(energy>=1000)return seen.full?null:'full';
+if(drugReady===true&&!seen.ready)return 'ready';
+return seen.start?null:'start';
 }
 
 function stackingEvents(){return typeof module!=='undefined'?[]:(report&&get('stackEvents',null)?.id===report.id?get('stackEvents',null).events:[]);}
-// Credit is earned from observed energy, independently of reminder preferences.
 function stackCredit(start,end,records){
- if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return 0;
- const spans=[];
- for(const r of Array.isArray(records)?records:[]){
-  if(!Number.isSafeInteger(r.start)||!Number.isInteger(r.hours)||r.hours<1||r.hours>40||!Number.isFinite(r.at)||!Number.isFinite(r.fraction))continue;
-  const a=Math.max(start,(r.start-r.hours*3600)*1000),b=Math.min(end,r.start*1000,r.at*1000);
-  for(const seg of Array.isArray(r.segments)?r.segments:[]){if(!Array.isArray(seg)||!seg.every(Number.isFinite))continue;const lo=Math.max(a,seg[0]*1000),hi=Math.min(b,seg[1]*1000);if(hi>lo)spans.push([lo,hi,Math.max(0,Math.min(1,seg[2]))]);}
- }
- const edges=[...new Set(spans.flatMap(x=>x.slice(0,2)))].sort((a,b)=>a-b);
- let weighted=0;for(let i=1;i<edges.length;i++){const a=edges[i-1],b=edges[i];weighted+=(b-a)*Math.max(0,...spans.filter(x=>x[0]<=a&&x[1]>=b).map(x=>x[2]));}
- return Math.min(600*(end-start)/DAY,600*weighted/DAY);
+if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return 0;
+const spans=[];
+for(const r of Array.isArray(records)?records:[]){
+if(!Number.isSafeInteger(r.start)||!Number.isInteger(r.hours)||r.hours<1||r.hours>40||!Number.isFinite(r.at)||!Number.isFinite(r.fraction))continue;
+const a=Math.max(start,(r.start-r.hours*3600)*1000),b=Math.min(end,r.start*1000,r.at*1000);
+for(const seg of Array.isArray(r.segments)?r.segments:[]){if(!Array.isArray(seg)||!seg.every(Number.isFinite))continue;const lo=Math.max(a,seg[0]*1000),hi=Math.min(b,seg[1]*1000);if(hi>lo)spans.push([lo,hi,Math.max(0,Math.min(1,seg[2]))]);}
+}
+const edges=[...new Set(spans.flatMap(x=>x.slice(0,2)))].sort((a,b)=>a-b);
+let weighted=0;for(let i=1;i<edges.length;i++){const a=edges[i-1],b=edges[i];weighted+=(b-a)*Math.max(0,...spans.filter(x=>x[0]<=a&&x[1]>=b).map(x=>x[2]));}
+return Math.min(600*(end-start)/DAY,600*weighted/DAY);
 }
 function recordStack(records,event,at,energy,maximum,odTimes=[]){
- const list=(Array.isArray(records)?records:[]).filter(r=>r.start>=at-366*86400);
- if(!event||!Number.isSafeInteger(event.start)||!Number.isInteger(event.hours)||event.hours<1||event.hours>40||!Number.isFinite(at)||at<event.start-event.hours*3600||at>=event.start||number(energy)===null||!Number.isFinite(maximum)||maximum<1||maximum>=1000)return list;
- const old=list.find(r=>r.start===event.start),fraction=Math.max(0,Math.min(1,(energy-maximum)/(1000-maximum)));
- if(old&&old.at>=at)return list;
- const overdose=old&&odTimes.some(t=>Number.isFinite(t)&&t>old.at&&t<=at);
- // Confirmed overdose preserves previously observed progress, never grants unearned credit.
- const protectedFraction=Math.max(old?.protectedFraction??0,overdose?old.fraction:0);
- const segments=Array.isArray(old?.segments)?old.segments.slice():[];
- // Only credit observed intervals; a late single snapshot cannot backfill an entire window.
- // Short observation gaps are bounded; decreasing energy earns no new allowance unless an explicit OD was recorded.
- if(old&&at-old.at<=8*3600&&(energy>=old.energy||overdose)){
-  const f=overdose?old.fraction:Math.min(old.fraction,fraction);
-  if(f>0){const tail=segments.at(-1);if(tail&&tail[1]===old.at&&tail[2]===f)segments[segments.length-1]=[tail[0],at,f];else segments.push([old.at,at,f]);}
- }
- const next={start:event.start,hours:event.hours,at,fraction,protectedFraction,energy,segments};
- return [...list.filter(r=>r.start!==event.start),next];
+const list=(Array.isArray(records)?records:[]).filter(r=>r.start>=at-366*86400);
+if(!event||!Number.isSafeInteger(event.start)||!Number.isInteger(event.hours)||event.hours<1||event.hours>40||!Number.isFinite(at)||at<event.start-event.hours*3600||at>=event.start||number(energy)===null||!Number.isFinite(maximum)||maximum<1||maximum>=1000)return list;
+const old=list.find(r=>r.start===event.start),fraction=Math.max(0,Math.min(1,(energy-maximum)/(1000-maximum)));
+if(old&&old.at>=at)return list;
+const overdose=old&&odTimes.some(t=>Number.isFinite(t)&&t>old.at&&t<=at);
+const protectedFraction=Math.max(old?.protectedFraction??0,overdose?old.fraction:0);
+const segments=Array.isArray(old?.segments)?old.segments.slice():[];
+if(old&&at-old.at<=8*3600&&(energy>=old.energy||overdose)){
+const f=overdose?old.fraction:Math.min(old.fraction,fraction);
+if(f>0){const tail=segments.at(-1);if(tail&&tail[1]===old.at&&tail[2]===f)segments[segments.length-1]=[tail[0],at,f];else segments.push([old.at,at,f]);}
+}
+const next={start:event.start,hours:event.hours,at,fraction,protectedFraction,energy,segments};
+return [...list.filter(r=>r.start!==event.start),next];
 }
 function stackRecords(id){if(typeof module!=='undefined')return [];const saved=get('stackEvidence',null);return saved?.id===id&&Array.isArray(saved.records)?saved.records:[];}
 function stackEnergyPoints(e,w,adjusted){return number(adjusted)??(number(e)===null?null:40*e/4200);} // legacy reports retain baseline
@@ -74,165 +70,154 @@ function summarize(logs,start,end){let outside=0,matchedOutside=0,gym=0,nerve=0,
 function ocStatus(payload){if(!payload||payload.error)return 'pending';const field=['organizedCrime','organizedcrime','organized_crime'].find(k=>Object.prototype.hasOwnProperty.call(payload,k));if(!field)return 'pending';if(payload[field]===null)return 'not enrolled';if(payload[field]&&typeof payload[field]==='object'&&payload[field].id)return 'enrolled';return 'pending';}
 function pace(gym,days,complete){if(!Number.isInteger(days)||days<1||days>7||number(gym)===null)return {target:null,remaining:null};const target=600*days;return {target,remaining:complete?Math.max(0,target-gym):null,maximumRemaining:Math.max(0,target-gym)};}
 function weeklyPace(gym,asOf,start,end){
- if(![asOf,start,end].every(Number.isFinite)||end-start!==7*DAY||asOf<start||asOf>=end)return null;
- const elapsed=(asOf-start)/DAY,remaining=(end-asOf)/DAY;
- return {target:4200,elapsedTarget:Math.floor(600*elapsed),remainingHours:Math.ceil(remaining*24),recordedAverage:elapsed>0&&number(gym)!==null?Math.floor(gym/elapsed):null,maximumRemaining:number(gym)!==null?Math.max(0,4200-gym):null};
+if(![asOf,start,end].every(Number.isFinite)||end-start!==7*DAY||asOf<start||asOf>=end)return null;
+const elapsed=(asOf-start)/DAY,remaining=(end-asOf)/DAY;
+return {target:4200,elapsedTarget:Math.floor(600*elapsed),remainingHours:Math.ceil(remaining*24),recordedAverage:elapsed>0&&number(gym)!==null?Math.floor(gym/elapsed):null,maximumRemaining:number(gym)!==null?Math.max(0,4200-gym):null};
 }
 function energyEvidence(a,b){
- const gym=number(a?.gym),outside=number(a?.outsideExplicit),war=number(b?.war);
- const total=gym===null||outside===null?null:gym+outside;
- const valid=total!==null&&war!==null&&war<=outside;
- const denominator=valid?total-war:null;
- const chains=Array.isArray(b?.chainEvidence)?b.chainEvidence:null;
- const chainEnergy=chains?chains.reduce((n,c)=>n+c.energy,0):null;
- const chainOverlap=chains?chains.reduce((n,c)=>n+c.warOverlap,0):null;
- return {total,war,chainEnergy,chainOverlap,uniqueWarOrChain:war!==null&&chainEnergy!==null?war+chainEnergy-chainOverlap:null,gymRatio:denominator>0?gym/denominator:null};
+const gym=number(a?.gym),outside=number(a?.outsideExplicit),war=number(b?.war);
+const total=gym===null||outside===null?null:gym+outside;
+const valid=total!==null&&war!==null&&war<=outside;
+const denominator=valid?total-war:null;
+const chains=Array.isArray(b?.chainEvidence)?b.chainEvidence:null;
+const chainEnergy=chains?chains.reduce((n,c)=>n+c.energy,0):null;
+const chainOverlap=chains?chains.reduce((n,c)=>n+c.warOverlap,0):null;
+return {total,war,chainEnergy,chainOverlap,uniqueWarOrChain:war!==null&&chainEnergy!==null?war+chainEnergy-chainOverlap:null,gymRatio:denominator>0?gym/denominator:null};
 }
 function energyEvidenceText(a,b){
- const e=energyEvidence(a,b);
- return ['Recorded total E (lower bound): '+(e.total??'Pending'),'Unique ranked-war or completed-chain E: '+(e.uniqueWarOrChain??'Pending')+' (chain approval pending)'];
+const e=energyEvidence(a,b);
+return ['Recorded total E (lower bound): '+(e.total??'Pending'),'Unique ranked-war or completed-chain E: '+(e.uniqueWarOrChain??'Pending')+' (chain approval pending)'];
 }
-// Illustrative full-week targets, not verified member eligibility or historical nerve maximum.
-// Score actual recorded enrollment time; never round a non-perfect result up to 10.
 function retainOCBackfill(fresh,old,start){const valid=v=>v&&!v.error&&!v.more&&Number.isSafeInteger(v.asOf)&&v.asOf>=start/1000&&v.asOf<start/1000+604800&&number(v.current?.seconds)!==null&&v.current.missing===0&&v.current.seconds<=v.asOf-start/1000;if(valid(old)&&(!valid(fresh)||fresh.asOf<old.asOf))return {...old,retained:true};return fresh;}
-// Estimate from verified status observations only; never assign offline gaps or a lone sample.
 function observedOC(samples,start,end){
- const rows=(samples||[]).filter(x=>Number.isFinite(x.at)&&x.at>=start-18*3600000&&x.at<=end&&['enrolled','not enrolled'].includes(x.oc)).sort((a,b)=>a.at-b.at);
- let total=0,enrolled=0;
- for(let i=1;i<rows.length;i++){const a=rows[i-1],b=rows[i];if(b.at-a.at>18*3600000||a.oc!==b.oc)continue;const n=Math.max(0,Math.min(end,b.at)-Math.max(start,a.at));total+=n;if(a.oc==='enrolled')enrolled+=n;}
- return total>0?{points:enrolled===total&&!rows.some(x=>x.at>=start&&x.oc==='not enrolled')?10:Math.min(9.9,10*enrolled/total),coveredSeconds:Math.floor(total/1000)}:null;
+const rows=(samples||[]).filter(x=>Number.isFinite(x.at)&&x.at>=start-18*3600000&&x.at<=end&&['enrolled','not enrolled'].includes(x.oc)).sort((a,b)=>a.at-b.at);
+let total=0,enrolled=0;
+for(let i=1;i<rows.length;i++){const a=rows[i-1],b=rows[i];if(b.at-a.at>18*3600000||a.oc!==b.oc)continue;const n=Math.max(0,Math.min(end,b.at)-Math.max(start,a.at));total+=n;if(a.oc==='enrolled')enrolled+=n;}
+return total>0?{points:enrolled===total&&!rows.some(x=>x.at>=start&&x.oc==='not enrolled')?10:Math.min(9.9,10*enrolled/total),coveredSeconds:Math.floor(total/1000)}:null;
 }
 function provisionalOC(context){
- const elapsed=context.completed===true?604800:context.elapsedSeconds;
- const seconds=number(context.oc?.seconds);
- if(!Number.isFinite(elapsed)||elapsed<=0||elapsed>604800||seconds===null||context.oc.missing!==0||seconds>elapsed||context.ocUnavailable===true)return null;
- if(seconds===elapsed&&context.nonEnrollment===true)return null; // conflicting evidence
- return seconds===elapsed?10:Math.min(9.9,10*seconds/elapsed);
+const elapsed=context.completed===true?604800:context.elapsedSeconds;
+const seconds=number(context.oc?.seconds);
+if(!Number.isFinite(elapsed)||elapsed<=0||elapsed>604800||seconds===null||context.oc.missing!==0||seconds>elapsed||context.ocUnavailable===true)return null;
+if(seconds===elapsed&&context.nonEnrollment===true)return null; // conflicting evidence
+return seconds===elapsed?10:Math.min(9.9,10*seconds/elapsed);
 }
-// Each verified event supplies unique faction/member hit IDs. War takes priority over chains.
 function eventParticipation(events,{minChain=1000,share=0.01,weight=15}={}){
- if(!Array.isArray(events)||!events.length||!Number.isFinite(share)||share<=0)return null;
- if(events.some(e=>!e||!['war','chain'].includes(e.kind)||(e.kind==='chain'&&!Number.isSafeInteger(e.length))))return null;
- const eligible=events.filter(e=>e.kind==='war'||e.length>=minChain);
- if(eligible.some(e=>e.complete!==true||!Array.isArray(e.factionHits)||!Array.isArray(e.memberHits)))return null;
- const all=new Set(),mine=new Set();
- for(const e of eligible){const ids=new Set(e.factionHits);if(e.memberHits.some(id=>!ids.has(id)))return null;for(const id of ids){if(!Number.isSafeInteger(id)||id<=0)return null;all.add(id);}for(const id of e.memberHits)mine.add(id);}
- return all.size?{hits:mine.size,total:all.size,target:all.size*share,points:weight*mine.size/(all.size*share)}:null;
+if(!Array.isArray(events)||!events.length||!Number.isFinite(share)||share<=0)return null;
+if(events.some(e=>!e||!['war','chain'].includes(e.kind)||(e.kind==='chain'&&!Number.isSafeInteger(e.length))))return null;
+const eligible=events.filter(e=>e.kind==='war'||e.length>=minChain);
+if(eligible.some(e=>e.complete!==true||!Array.isArray(e.factionHits)||!Array.isArray(e.memberHits)))return null;
+const all=new Set(),mine=new Set();
+for(const e of eligible){const ids=new Set(e.factionHits);if(e.memberHits.some(id=>!ids.has(id)))return null;for(const id of ids){if(!Number.isSafeInteger(id)||id<=0)return null;all.add(id);}for(const id of e.memberHits)mine.add(id);}
+return all.size?{hits:mine.size,total:all.size,target:all.size*share,points:weight*mine.size/(all.size*share)}:null;
 }
 function scorePreview(a,dailyNerveTarget,donator,context={}){
- const total=energyEvidence(a,null).total;
- const energy=total===null?null:(context.energyTarget===0?40:40*total/(context.energyTarget??4200));
- const nerve=number(a?.nerve)!==null&&number(dailyNerveTarget)>0?10*a.nerve/(7*dailyNerveTarget):null;
- const donor=donator==='active'?5:donator==='inactive'?0:null;
- const playtime=number(context.playPoints);
- const calculatedOC=provisionalOC(context),oc=calculatedOC??number(context.observedOC?.points)??(!context.nonEnrollment?number(context.retainedOC):null);
- const event=context.noEvent===true?15:(number(context.verifiedEvents?.points)??eventParticipation(context.verifiedEvents)?.points??null);
- const points={energy,nerve,donator:donor,playtime,event,oc};
- const values=Object.values(points).filter(x=>x!==null);
- return {points,subtotal:values.length?values.reduce((a,b)=>a+b,0):null,resolvedWeight:Object.entries(points).reduce((n,[k,v])=>n+(v===null?0:{energy:40,nerve:10,donator:5,playtime:20,event:15,oc:10}[k]),0),final:null};
+const total=energyEvidence(a,null).total;
+const energy=total===null?null:(context.energyTarget===0?40:40*total/(context.energyTarget??4200));
+const nerve=number(a?.nerve)!==null&&number(dailyNerveTarget)>0?10*a.nerve/(7*dailyNerveTarget):null;
+const donor=donator==='active'?5:donator==='inactive'?0:null;
+const playtime=number(context.playPoints);
+const calculatedOC=provisionalOC(context),oc=calculatedOC??number(context.observedOC?.points)??(!context.nonEnrollment?number(context.retainedOC):null);
+const event=context.noEvent===true?15:(number(context.verifiedEvents?.points)??eventParticipation(context.verifiedEvents)?.points??null);
+const points={energy,nerve,donator:donor,playtime,event,oc};
+const values=Object.values(points).filter(x=>x!==null);
+return {points,subtotal:values.length?values.reduce((a,b)=>a+b,0):null,resolvedWeight:Object.entries(points).reduce((n,[k,v])=>n+(v===null?0:{energy:40,nerve:10,donator:5,playtime:20,event:15,oc:10}[k]),0),final:null};
 }
-// A missing refresh is not evidence of a zero. Retention is scoped to the same
-// account and week; explicit fresh zeroes and corrections always win.
 function retainPreview(preview,old,nonEnrollment=false){
- const points={...preview.points},retained=[];
- const weights={energy:40,nerve:10,donator:5,playtime:20,event:15,oc:10};
- for(const k of Object.keys(weights))if(number(points[k])===null&&number(old?.[k])!==null&&!(k==='oc'&&nonEnrollment)){points[k]=old[k];retained.push(k);}
- const available=Object.keys(weights).filter(k=>number(points[k])!==null);
- return {...preview,points,retained,subtotal:available.length?available.reduce((n,k)=>n+points[k],0):null,resolvedWeight:available.reduce((n,k)=>n+weights[k],0)};
+const points={...preview.points},retained=[];
+const weights={energy:40,nerve:10,donator:5,playtime:20,event:15,oc:10};
+for(const k of Object.keys(weights))if(number(points[k])===null&&number(old?.[k])!==null&&!(k==='oc'&&nonEnrollment)){points[k]=old[k];retained.push(k);}
+const available=Object.keys(weights).filter(k=>number(points[k])!==null);
+return {...preview,points,retained,subtotal:available.length?available.reduce((n,k)=>n+points[k],0):null,resolvedWeight:available.reduce((n,k)=>n+weights[k],0)};
 }
 function reportPreview(r,previous=false,retain=true){
- const w=previous?r.previousWeek:null;
- const samples=r.ocObservations??[];
- const start=Date.parse(previous?w?.start:r.start),end=Date.parse(previous?w?.cutoff:r.cutoff);
- const nonEnrollment=samples.some(x=>x.oc==='not enrolled'&&x.at>=start&&x.at<end)||(!previous&&r.oc==='not enrolled');
- const elapsedSeconds=Number.isSafeInteger(r.ocBackfill?.asOf)?Math.min(604800,Math.max(0,r.ocBackfill.asOf-Math.floor(start/1000))):null;
- const archive=typeof module==='undefined'&&r.id===report?.id?get('scoreHistory',{})?.[r.id]?.[previous?w?.cutoff:r.cutoff]:null;
- const donor=previous?(number(archive?.donator)===5?'active':archive?.donator===0?'inactive':'pending'):r.donator;
- const preview=scorePreview(previous?w?.aggregates:r.week,r.dailyNerveTarget,donor,{energyTarget:targetFor(start,end),playPoints:sharedPlayPoints(r.id,previous?w?.start:r.start),play:previous?r.playtime?.previous:r.playtime?.current,oc:previous?r.ocBackfill?.previous:r.ocBackfill?.current,completed:previous,nonEnrollment,retainedOC:typeof module==='undefined'&&r.id===report?.id?get('scoreHistory',{})?.[r.id]?.[previous?w?.cutoff:r.cutoff]?.oc:null,observedOC:previous?null:observedOC(samples.filter(x=>x.id===r.id),start,Math.min(end,Date.parse(r.ocObservedAt)||end)),elapsedSeconds,ocUnavailable:!r.ocBackfill||Boolean(r.ocBackfill.error||r.ocBackfill.more),verifiedEvents:previous?r.verifiedEvents?.previous:r.verifiedEvents?.current,noEvent:previous?r.verifiedEvents?.previousNoEvent:r.verifiedEvents?.currentNoEvent});
- return retain?retainPreview(preview,archive,nonEnrollment):preview;
+const w=previous?r.previousWeek:null;
+const samples=r.ocObservations??[];
+const start=Date.parse(previous?w?.start:r.start),end=Date.parse(previous?w?.cutoff:r.cutoff);
+const nonEnrollment=samples.some(x=>x.oc==='not enrolled'&&x.at>=start&&x.at<end)||(!previous&&r.oc==='not enrolled');
+const elapsedSeconds=Number.isSafeInteger(r.ocBackfill?.asOf)?Math.min(604800,Math.max(0,r.ocBackfill.asOf-Math.floor(start/1000))):null;
+const archive=typeof module==='undefined'&&r.id===report?.id?get('scoreHistory',{})?.[r.id]?.[previous?w?.cutoff:r.cutoff]:null;
+const donor=previous?(number(archive?.donator)===5?'active':archive?.donator===0?'inactive':'pending'):r.donator;
+const preview=scorePreview(previous?w?.aggregates:r.week,r.dailyNerveTarget,donor,{energyTarget:targetFor(start,end),playPoints:sharedPlayPoints(r.id,previous?w?.start:r.start),play:previous?r.playtime?.previous:r.playtime?.current,oc:previous?r.ocBackfill?.previous:r.ocBackfill?.current,completed:previous,nonEnrollment,retainedOC:typeof module==='undefined'&&r.id===report?.id?get('scoreHistory',{})?.[r.id]?.[previous?w?.cutoff:r.cutoff]?.oc:null,observedOC:previous?null:observedOC(samples.filter(x=>x.id===r.id),start,Math.min(end,Date.parse(r.ocObservedAt)||end)),elapsedSeconds,ocUnavailable:!r.ocBackfill||Boolean(r.ocBackfill.error||r.ocBackfill.more),verifiedEvents:previous?r.verifiedEvents?.previous:r.verifiedEvents?.current,noEvent:previous?r.verifiedEvents?.previousNoEvent:r.verifiedEvents?.currentNoEvent});
+return retain?retainPreview(preview,archive,nonEnrollment):preview;
 }
 function previewLabel(x){return x===null?'Pending':x.toFixed(1);}
 function previewLines(p){
- return ['Energy points (40 baseline): '+previewLabel(p.points.energy),'Nerve points (10 baseline): '+previewLabel(p.points.nerve),'Donator points (5 baseline, current status): '+previewLabel(p.points.donator),'Playtime points (20 baseline): '+previewLabel(p.points.playtime)+' (synced-member average; comparable snapshots)','OC points (10 baseline): '+previewLabel(p.points.oc)+' (provisional; elapsed enrollment evidence; every uncovered second counts; incomplete history remains pending)','Event points (15 baseline): '+previewLabel(p.points.event)+' (unique eligible faction hits; coverage required)','Illustrative subtotal: '+previewLabel(p.subtotal)+' / 100 + unresolved points','Assumes seven eligible days and unchanged current nerve maximum; recorded usage incomplete. Not a verified score.'];
+return ['Energy points (40 baseline): '+previewLabel(p.points.energy),'Nerve points (10 baseline): '+previewLabel(p.points.nerve),'Donator points (5 baseline, current status): '+previewLabel(p.points.donator),'Playtime points (20 baseline): '+previewLabel(p.points.playtime)+' (synced-member average; comparable snapshots)','OC points (10 baseline): '+previewLabel(p.points.oc)+' (provisional; elapsed enrollment evidence; every uncovered second counts; incomplete history remains pending)','Event points (15 baseline): '+previewLabel(p.points.event)+' (unique eligible faction hits; coverage required)','Illustrative subtotal: '+previewLabel(p.subtotal)+' / 100 + unresolved points','Assumes seven eligible days and unchanged current nerve maximum; recorded usage incomplete. Not a verified score.'];
 }
 function summary(r){const a=r.previousWeek?.aggregates;return ['RRR weekly report - '+r.name+' ['+r.id+']','Week ending '+r.previousWeek.cutoff+' TCT','Gym energy recorded: '+(a?.gym??'Pending'),'Crime nerve recorded: '+(a?.nerve??'Pending'),'Coverage: provisional, lower bounds only ('+(r.coverage?.pagination??'unknown pagination')+')','Playtime last completed week: '+playLabel(r.playtime?.previous),'Explicit non-gym energy recorded: '+(a?.outsideExplicit??'Pending')+' (partial)','OC recorded enrollment last week: '+ocHours(r.ocBackfill?.previous),'Ranked war E reconciled: '+(r.attackEvidence?.previous?.war??'Pending')+' (partial)','Completed faction-chain energy evidence: '+(r.attackEvidence?.previous?.chainEvidence?.reduce((n,c)=>n+c.energy,0)??'Pending')+' (not yet event-approved)',...energyEvidenceText(a,r.attackEvidence?.previous),...previewLines(reportPreview(r,true)),'Complete total energy, verified historical OC compliance and final score: Pending','Member-generated, not independently verified'].join('\n');}
-// Manual event context is not independently verified and cannot change scores.
 function eventContext(kind,id,target,hits){
- if(!['war','chain'].includes(kind)||!/^\d{1,12}$/.test(String(id)))return null;
- const t=number(target),h=number(hits);
- return {kind,id:String(id),targetHits:t===null?null:Math.ceil(t/100),reportedHits:h,source:'member-entered; not independently verified',scoreEffect:null};
+if(!['war','chain'].includes(kind)||!/^\d{1,12}$/.test(String(id)))return null;
+const t=number(target),h=number(hits);
+return {kind,id:String(id),targetHits:t===null?null:Math.ceil(t/100),reportedHits:h,source:'member-entered; not independently verified',scoreEffect:null};
 }
 function eligibleDates(start,end,joined){
- if(![start,end,joined].every(Number.isFinite)||end-start!==7*DAY)return null;
- const dates=[];for(let t=start;t<end;t+=DAY)if(t>=joined)dates.push(new Date(t).toISOString().slice(0,10));
- return dates;
+if(![start,end,joined].every(Number.isFinite)||end-start!==7*DAY)return null;
+const dates=[];for(let t=start;t<end;t+=DAY)if(t>=joined)dates.push(new Date(t).toISOString().slice(0,10));
+return dates;
 }
 function renderContext(panel,report){
- const box=el('details');box.append(el('summary','War / chain mode and stacking notes'));
- const kind=el('select');for(const k of ['chain','war']){const o=el('option',k);o.value=k;kind.append(o);}
- const field=(label)=>{const x=el('input');x.placeholder=label;x.setAttribute('aria-label',label);return x;};
- const id=field('Event ID'),target=field('Planned total hits'),hits=field('My recorded hits'),note=field('Stacking date YYYY-MM-DD (optional)');
- const display=el('p');const saved=get('eventContext',null);
- if(saved&&saved.member===report.id){kind.value=saved.event.kind;id.value=saved.event.id;target.value=saved.target??'';hits.value=saved.event.reportedHits??'';note.value=saved.note??'';}
- const update=()=>{const e=eventContext(kind.value,id.value,target.value.trim()?Number(target.value):null,hits.value.trim()?Number(hits.value):null);
- if(!e){display.textContent='Enter a valid event ID; no scoring change.';return;}
- set('eventContext',{member:report.id,event:e,target:target.value,note:/^\d{4}-\d{2}-\d{2}$/.test(note.value)?note.value:null});
- display.textContent='Public 1% hit target: '+(e.targetHits??'Pending')+' | Self-reported hits: '+(e.reportedHits??'Pending')+' | No scoring change.';
- };
- const save=el('button','Save event context');save.onclick=update;
- const clear=el('button','Clear event context');clear.onclick=()=>{del('eventContext');id.value=target.value=hits.value=note.value='';display.textContent='No event context saved.';};
- box.append(kind,id,target,hits,note,save,clear,display);panel.append(box);
+const box=el('details');box.append(el('summary','War / chain mode and stacking notes'));
+const kind=el('select');for(const k of ['chain','war']){const o=el('option',k);o.value=k;kind.append(o);}
+const field=(label)=>{const x=el('input');x.placeholder=label;x.setAttribute('aria-label',label);return x;};
+const id=field('Event ID'),target=field('Planned total hits'),hits=field('My recorded hits'),note=field('Stacking date YYYY-MM-DD (optional)');
+const display=el('p');const saved=get('eventContext',null);
+if(saved&&saved.member===report.id){kind.value=saved.event.kind;id.value=saved.event.id;target.value=saved.target??'';hits.value=saved.event.reportedHits??'';note.value=saved.note??'';}
+const update=()=>{const e=eventContext(kind.value,id.value,target.value.trim()?Number(target.value):null,hits.value.trim()?Number(hits.value):null);
+if(!e){display.textContent='Enter a valid event ID; no scoring change.';return;}
+set('eventContext',{member:report.id,event:e,target:target.value,note:/^\d{4}-\d{2}-\d{2}$/.test(note.value)?note.value:null});
+display.textContent='Public 1% hit target: '+(e.targetHits??'Pending')+' | Self-reported hits: '+(e.reportedHits??'Pending')+' | No scoring change.';
+};
+const save=el('button','Save event context');save.onclick=update;
+const clear=el('button','Clear event context');clear.onclick=()=>{del('eventContext');id.value=target.value=hits.value=note.value='';display.textContent='No event context saved.';};
+box.append(kind,id,target,hits,note,save,clear,display);panel.append(box);
 }
 function exportReport(r){
- const pick=(o,keys)=>Object.fromEntries(keys.filter(k=>Object.prototype.hasOwnProperty.call(o||{},k)).map(k=>[k,o[k]]));
- const aggregate=a=>a==null?null:pick(a,['gym','nerve','energy','outsideExplicit','matchedOutside','unknown','matchedGym','matchedNerve','coverage']);
- const out=pick(r,['schema','scoringVersion','version','source','id','name','faction','generated','cutoff','start','status','oc','donator','score','ocObservedAt','eligibleDays','pending','dailyNerveTarget']);
- out.playtime=r.playtime??null;out.verifiedEvents=r.verifiedEvents??null;out.ocBackfill=r.ocBackfill??null;out.attackEvidence=r.attackEvidence??null;out.today=aggregate(r.today);out.week=aggregate(r.week);
- out.previousWeek={...pick(r.previousWeek,['start','cutoff']),aggregates:aggregate(r.previousWeek?.aggregates)};
- out.coverage=pick(r.coverage,['pages','maxPages','complete','asOf','pagination']);
- out.ocObservations=(r.ocObservations||[]).map(o=>pick(o,['id','at','oc']));
- out.ocEvidence=ocEvidence(out.ocObservations,Date.parse(out.previousWeek.start),Date.parse(out.previousWeek.cutoff));
- out.eventIdentifiers=(r.eventIdentifiers||[]).filter(v=>typeof v==='string'&&/^\d{1,12}$/.test(v));
- out.eventContext=r.eventContext?pick(r.eventContext,['kind','id','targetHits','reportedHits','source','scoreEffect','stackingReference']):null;
- out.summary=summary(out);return out;
+const pick=(o,keys)=>Object.fromEntries(keys.filter(k=>Object.prototype.hasOwnProperty.call(o||{},k)).map(k=>[k,o[k]]));
+const aggregate=a=>a==null?null:pick(a,['gym','nerve','energy','outsideExplicit','matchedOutside','unknown','matchedGym','matchedNerve','coverage']);
+const out=pick(r,['schema','scoringVersion','version','source','id','name','faction','generated','cutoff','start','status','oc','donator','score','ocObservedAt','eligibleDays','pending','dailyNerveTarget']);
+out.playtime=r.playtime??null;out.verifiedEvents=r.verifiedEvents??null;out.ocBackfill=r.ocBackfill??null;out.attackEvidence=r.attackEvidence??null;out.today=aggregate(r.today);out.week=aggregate(r.week);
+out.previousWeek={...pick(r.previousWeek,['start','cutoff']),aggregates:aggregate(r.previousWeek?.aggregates)};
+out.coverage=pick(r.coverage,['pages','maxPages','complete','asOf','pagination']);
+out.ocObservations=(r.ocObservations||[]).map(o=>pick(o,['id','at','oc']));
+out.ocEvidence=ocEvidence(out.ocObservations,Date.parse(out.previousWeek.start),Date.parse(out.previousWeek.cutoff));
+out.eventIdentifiers=(r.eventIdentifiers||[]).filter(v=>typeof v==='string'&&/^\d{1,12}$/.test(v));
+out.eventContext=r.eventContext?pick(r.eventContext,['kind','id','targetHits','reportedHits','source','scoreEffect','stackingReference']):null;
+out.summary=summary(out);return out;
 }
 function currentObservation(report,oc,at){return {...report,oc,ocObservedAt:new Date(at).toISOString()};}
 function retainEventScores(fresh,saved,id,start){
- const out={...fresh},old=saved?.id===id?saved.verifiedEvents:null;if(!old)return out;
- const oldStart=Date.parse(saved.start);
- for(const [k,from] of [['current',start],['previous',start-7*DAY]]){
- const priorKey=from===oldStart?'current':from===oldStart-7*DAY?'previous':null;
- if(!priorKey||number(out[k]?.points)!==null||out[k+'NoEvent']===true)continue;
- if(number(old[priorKey]?.points)!==null){out[k]={...old[priorKey],retained:true,asOf:old[priorKey].asOf??saved.coverage?.asOf};}
- }
- return out;
+const out={...fresh},old=saved?.id===id?saved.verifiedEvents:null;if(!old)return out;
+const oldStart=Date.parse(saved.start);
+for(const [k,from] of [['current',start],['previous',start-7*DAY]]){
+const priorKey=from===oldStart?'current':from===oldStart-7*DAY?'previous':null;
+if(!priorKey||number(out[k]?.points)!==null||out[k+'NoEvent']===true)continue;
+if(number(old[priorKey]?.points)!==null){out[k]={...old[priorKey],retained:true,asOf:old[priorKey].asOf??saved.coverage?.asOf};}
+}
+return out;
 }
 function needsReconciliation(saved,id,start,now,manual){return manual||saved?.id!==id||saved?.start!==new Date(start).toISOString()||!Number.isFinite(saved?.reconciledAt)||saved.reconciledAt>now||now-saved.reconciledAt>=900000;}
 function canFullPoll(last,now){return !Number.isFinite(last)||last>now||now-last>=SYNC_MS;}
 function remember(history,r){const p=r.previousWeek;const key=r.id+'|'+p.cutoff;return [...history.filter(x=>x.key!==key),{key,id:r.id,cutoff:p.cutoff,gym:p.aggregates?.gym??null,nerve:p.aggregates?.nerve??null,aggregates:p.aggregates??null,playtime:r.playtime?.previous??null,ocBackfill:r.ocBackfill?.previous??null,attackEvidence:r.attackEvidence?.previous??null,coverage:r.coverage?.complete===true?'verified':'provisional'}].sort((a,b)=>b.cutoff.localeCompare(a.cutoff));}
-// Only independently verified inputs may be passed into this scorer.
 function scoreVerified(v){
- const valid=x=>number(x)!==null;
- const ratio=(a,b,w)=>valid(a)&&valid(b)&&b>0?w*a/b:null;
- const days=Number.isInteger(v.days)&&v.days>0&&v.days<=7?v.days:null;
- const points={energy:days?ratio(v.energy,600*days,40):null,playtime:ratio(v.hoursPerDay,valid(v.medianHoursPerDay)?v.medianHoursPerDay:null,20),event:v.noEvent===true?15:ratio(v.creditsPerHour,v.medianCreditsPerHour,15),nerve:ratio(v.nerve,v.nerveTarget,10),oc:v.verifiedNonEnrollment===true?0:v.verifiedSustainedEnrollment===true?10:null,donator:v.donator===true?5:v.donator===false?0:null};
- const known=Object.values(points).filter(x=>x!==null).reduce((a,b)=>a+b,0);
- return {points,known,total:Object.values(points).includes(null)?null:known};
+const valid=x=>number(x)!==null;
+const ratio=(a,b,w)=>valid(a)&&valid(b)&&b>0?w*a/b:null;
+const days=Number.isInteger(v.days)&&v.days>0&&v.days<=7?v.days:null;
+const points={energy:days?ratio(v.energy,600*days,40):null,playtime:ratio(v.hoursPerDay,valid(v.medianHoursPerDay)?v.medianHoursPerDay:null,20),event:v.noEvent===true?15:ratio(v.creditsPerHour,v.medianCreditsPerHour,15),nerve:ratio(v.nerve,v.nerveTarget,10),oc:v.verifiedNonEnrollment===true?0:v.verifiedSustainedEnrollment===true?10:null,donator:v.donator===true?5:v.donator===false?0:null};
+const known=Object.values(points).filter(x=>x!==null).reduce((a,b)=>a+b,0);
+return {points,known,total:Object.values(points).includes(null)?null:known};
 }
-// Preserve observations throughout a reporting fortnight without storing every poll.
 function rememberOC(history,entry){
- if(!['enrolled','not enrolled'].includes(entry.oc)||!Number.isSafeInteger(entry.id)||entry.id<=0||!Number.isFinite(entry.at))return history;
- const bucket=Math.floor(entry.at/900000);
- const valid=history.filter(x=>x.id===entry.id&&x.at>=entry.at-14*DAY&&x.at<=entry.at&&['enrolled','not enrolled'].includes(x.oc));
- // Keep the first observation of each status in each 15-minute bucket;
- // contradictory observations are retained, never silently overwritten.
- if(valid.some(x=>Math.floor(x.at/900000)===bucket&&x.oc===entry.oc))return valid;
- return [...valid,{id:entry.id,at:entry.at,oc:entry.oc}].slice(-2700);
+if(!['enrolled','not enrolled'].includes(entry.oc)||!Number.isSafeInteger(entry.id)||entry.id<=0||!Number.isFinite(entry.at))return history;
+const bucket=Math.floor(entry.at/900000);
+const valid=history.filter(x=>x.id===entry.id&&x.at>=entry.at-14*DAY&&x.at<=entry.at&&['enrolled','not enrolled'].includes(x.oc));
+if(valid.some(x=>Math.floor(x.at/900000)===bucket&&x.oc===entry.oc))return valid;
+return [...valid,{id:entry.id,at:entry.at,oc:entry.oc}].slice(-2700);
 }
 function ocEvidence(observations,start,end){
- const valid=observations.filter(x=>Number.isFinite(x.at)&&x.at>=start&&x.at<end&&['enrolled','not enrolled'].includes(x.oc));
- const enrolled=valid.filter(x=>x.oc==='enrolled').length,notEnrolled=valid.length-enrolled;
- return {enrolled,notEnrolled,first:valid.length?new Date(Math.min(...valid.map(x=>x.at))).toISOString():null,last:valid.length?new Date(Math.max(...valid.map(x=>x.at))).toISOString():null,compliance:'Pending independent verification'};
+const valid=observations.filter(x=>Number.isFinite(x.at)&&x.at>=start&&x.at<end&&['enrolled','not enrolled'].includes(x.oc));
+const enrolled=valid.filter(x=>x.oc==='enrolled').length,notEnrolled=valid.length-enrolled;
+return {enrolled,notEnrolled,first:valid.length?new Date(Math.min(...valid.map(x=>x.at))).toISOString():null,last:valid.length?new Date(Math.max(...valid.map(x=>x.at))).toISOString():null,compliance:'Pending independent verification'};
 }
 function ocPageLocation(path,search,hash){return /\/factions\.php$/i.test(path)&&/(?:[?#/&]|^)tab=crimes(?:[&#/]|$)/i.test(search+'#'+hash);}
 function safeBadgeLocation(path,search){return !(/attack/i.test(path)||(/loader\.php$/i.test(path)&&/sid=attack/i.test(search)));}
@@ -248,261 +233,261 @@ const del=k=>{if(native){delete nativeCache[k];enqueueNative(()=>native.delete('
 const el=(tag,txt)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;return e;};
 function nerveTarget(payload){const n=payload?.nerve?.maximum??payload?.bars?.nerve?.maximum;return Number.isSafeInteger(n)&&n>0&&n<=10000?3*n:null;}
 function playSample(payload,requested){
- const a=payload?.personalstats;
- if(!Array.isArray(a))return null;
- const x=a.find(v=>['timeplayed','time_played'].includes(v?.name));
- if(!x||!Number.isSafeInteger(x.value)||x.value<0||!Number.isSafeInteger(x.timestamp)||Math.abs(x.timestamp-requested)>86400)return null;
- return {value:x.value,at:x.timestamp,requested};
+const a=payload?.personalstats;
+if(!Array.isArray(a))return null;
+const x=a.find(v=>['timeplayed','time_played'].includes(v?.name));
+if(!x||!Number.isSafeInteger(x.value)||x.value<0||!Number.isSafeInteger(x.timestamp)||Math.abs(x.timestamp-requested)>86400)return null;
+return {value:x.value,at:x.timestamp,requested};
 }
 function livePlaySample(payload,observed){
- const a=payload?.personalstats;
- const x=Array.isArray(a)?a.find(v=>['timeplayed','time_played'].includes(v?.name)):null;
- const value=x?.value??a?.other?.time_played??a?.other?.timeplayed??a?.timeplayed??a?.time_played;
- const at=x?.timestamp??observed;
- if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(at)||at>observed||at<observed-900)return null;
- return {value,at,requested:observed};
+const a=payload?.personalstats;
+const x=Array.isArray(a)?a.find(v=>['timeplayed','time_played'].includes(v?.name)):null;
+const value=x?.value??a?.other?.time_played??a?.other?.timeplayed??a?.timeplayed??a?.time_played;
+const at=x?.timestamp??observed;
+if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(at)||at>observed||at<observed-900)return null;
+return {value,at,requested:observed};
 }
 function playDelta(a,b){
- if(!a||!b||b.at<=a.at||b.value<a.value||b.value-a.value>b.at-a.at)return null;
- return {seconds:b.value-a.value,from:a.at,to:b.at,exact:a.at===a.requested&&b.at===b.requested};
+if(!a||!b||b.at<=a.at||b.value<a.value||b.value-a.value>b.at-a.at)return null;
+return {seconds:b.value-a.value,from:a.at,to:b.at,exact:a.at===a.requested&&b.at===b.requested};
 }
 function validPlayWindow(v,from){return v&&v.from===from&&Number.isSafeInteger(v.to)&&v.to>from&&v.to<=from+604800&&number(v.seconds)!==null&&v.seconds<=v.to-from;}
 function mergePlayWindows(fresh,saved,id,start){
- const old=saved?.id===id?saved.playtime:null,from=start/1000;
- const diagnostics=new Map();for(const x of [...(old?.diagnostic||[]),...(fresh?.diagnostic||[])])if(x&&x.at===x.requested&&Number.isSafeInteger(x.value)&&x.value>=0&&x.at>=from-604800&&x.at<=from+604800)diagnostics.set(x.at,x);
- const result={...fresh,diagnostic:[...diagnostics.values()]};
- for(const [k,week] of [['current',from],['previous',from-604800],['live',from]]){
-  const candidates=[fresh?.[k],old?.[k],...(k==='previous'?[old?.current]:[])].filter(v=>validPlayWindow(v,week));
-  const best=candidates.sort((a,b)=>b.to-a.to||Number(b.exact===true)-Number(a.exact===true))[0];
-  result[k]=best?(best===fresh?.[k]?best:{...best,retained:true}):null;
- }
- return result;
+const old=saved?.id===id?saved.playtime:null,from=start/1000;
+const diagnostics=new Map();for(const x of [...(old?.diagnostic||[]),...(fresh?.diagnostic||[])])if(x&&x.at===x.requested&&Number.isSafeInteger(x.value)&&x.value>=0&&x.at>=from-604800&&x.at<=from+604800)diagnostics.set(x.at,x);
+const result={...fresh,diagnostic:[...diagnostics.values()]};
+for(const [k,week] of [['current',from],['previous',from-604800],['live',from]]){
+const candidates=[fresh?.[k],old?.[k],...(k==='previous'?[old?.current]:[])].filter(v=>validPlayWindow(v,week));
+const best=candidates.sort((a,b)=>b.to-a.to||Number(b.exact===true)-Number(a.exact===true))[0];
+result[k]=best?(best===fresh?.[k]?best:{...best,retained:true}):null;
+}
+return result;
 }
 function keepPlaytime(fresh,saved,id,start){return mergePlayWindows(fresh,saved,id,start);}
 function playLabel(v){return v?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seconds%3600/60)+'m (through '+new Date(v.to*1000).toISOString().slice(0,10)+' TCT; snapshot estimate'+(v.retained?'; retained after unavailable refresh':'')+')':'Pending';}
 async function readPlaytime(id,prev,w,key,cached=null){
- const samples=[];
- for(const ms of [prev.start,w.start,w.day]){
-  const t=Math.floor(ms/1000);
-  const prior=cached?.diagnostic?.find(x=>x&&x.at===t&&x.requested===t&&Number.isSafeInteger(x.value)&&x.value>=0);
-  if(prior&&t<w.day/1000){samples.push(prior);continue;}
-  const duplicate=samples.find(x=>x?.requested===t);if(duplicate){samples.push(duplicate);continue;}
-  try{samples.push(playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t));}catch{samples.push(null);}
- }
- let current=playDelta(samples[1],samples[2]);let fallback=null;if(!current&&w.day>w.start){const t=Math.floor((w.day-DAY)/1000);try{fallback=playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t);current=playDelta(samples[1],fallback);if(current)current.retained=true;}catch{}}let live=null;try{const payload=await api('/v2/user/'+id+'/personalstats?stat=timeplayed',key);const observed=Math.floor(Date.now()/1000);const candidate=playDelta(samples[1],livePlaySample(payload,observed));if(candidate&&candidate.from===Math.floor(w.start/1000)&&candidate.to<Math.floor(w.end/1000)&&(!current||candidate.to>=current.to))live={...candidate,exact:false};}catch{}return {previous:playDelta(samples[0],samples[1]),current,live,diagnostic:samples.map(x=>x?{at:x.at,requested:x.requested,value:x.value}:null),fallback:fallback?{at:fallback.at,requested:fallback.requested,value:fallback.value}:null};
+const samples=[];
+for(const ms of [prev.start,w.start,w.day]){
+const t=Math.floor(ms/1000);
+const prior=cached?.diagnostic?.find(x=>x&&x.at===t&&x.requested===t&&Number.isSafeInteger(x.value)&&x.value>=0);
+if(prior&&t<w.day/1000){samples.push(prior);continue;}
+const duplicate=samples.find(x=>x?.requested===t);if(duplicate){samples.push(duplicate);continue;}
+try{samples.push(playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t));}catch{samples.push(null);}
+}
+let current=playDelta(samples[1],samples[2]);let fallback=null;if(!current&&w.day>w.start){const t=Math.floor((w.day-DAY)/1000);try{fallback=playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t);current=playDelta(samples[1],fallback);if(current)current.retained=true;}catch{}}let live=null;try{const payload=await api('/v2/user/'+id+'/personalstats?stat=timeplayed',key);const observed=Math.floor(Date.now()/1000);const candidate=playDelta(samples[1],livePlaySample(payload,observed));if(candidate&&candidate.from===Math.floor(w.start/1000)&&candidate.to<Math.floor(w.end/1000)&&(!current||candidate.to>=current.to))live={...candidate,exact:false};}catch{}return {previous:playDelta(samples[0],samples[1]),current,live,diagnostic:samples.map(x=>x?{at:x.at,requested:x.requested,value:x.value}:null),fallback:fallback?{at:fallback.at,requested:fallback.requested,value:fallback.value}:null};
 }
 let playBusy=false,playAttempt=0;
 function savedPlay(id,start,existing=null){
- const c=get('playCache',null),iso=new Date(start).toISOString();
- if(c?.id!==id)return existing;
- const cached=mergePlayWindows(c.start===iso?c.playtime:{diagnostic:c.playtime?.diagnostic},{id,start:c.start,playtime:c.playtime},id,start);
- return mergePlayWindows(cached,{id,start:iso,playtime:existing},id,start);
+const c=get('playCache',null),iso=new Date(start).toISOString();
+if(c?.id!==id)return existing;
+const cached=mergePlayWindows(c.start===iso?c.playtime:{diagnostic:c.playtime?.diagnostic},{id,start:c.start,playtime:c.playtime},id,start);
+return mergePlayWindows(cached,{id,start:iso,playtime:existing},id,start);
 }
 async function refreshPlaytime(force=false){
- const r=report,key=get('key',''),epoch=generation,now=Date.now(),w=windowFor(now);
- if(!r||!key||reportKey!==key||Date.parse(r.start)!==w.start||playBusy||document.hidden)return;
- const old=get('playCache',null),same=old?.id===r.id&&old.start===r.start;
- if(!force&&(now-playAttempt<900000||(same&&now-old.at<900000)))return;
- playBusy=true;playAttempt=now;
- try{
- const fresh=await readPlaytime(r.id,priorWindow(now),w,key,old?.id===r.id?old.playtime:null);
- if(epoch!==generation||key!==get('key','')||report?.id!==r.id||report.start!==r.start)return;
- const merged=keepPlaytime(fresh,{id:r.id,start:r.start,playtime:savedPlay(r.id,w.start,report.playtime)},r.id,w.start);
- set('playCache',{id:r.id,start:r.start,at:Date.now(),playtime:merged});
- report={...report,playtime:merged};set('savedReport',report);archiveScores(report);
- if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();
- if(!busy)void syncHQ(report);
- }finally{playBusy=false;}
+const r=report,key=get('key',''),epoch=generation,now=Date.now(),w=windowFor(now);
+if(!r||!key||reportKey!==key||Date.parse(r.start)!==w.start||playBusy||document.hidden)return;
+const old=get('playCache',null),same=old?.id===r.id&&old.start===r.start;
+if(!force&&(now-playAttempt<900000||(same&&now-old.at<900000)))return;
+playBusy=true;playAttempt=now;
+try{
+const fresh=await readPlaytime(r.id,priorWindow(now),w,key,old?.id===r.id?old.playtime:null);
+if(epoch!==generation||key!==get('key','')||report?.id!==r.id||report.start!==r.start)return;
+const merged=keepPlaytime(fresh,{id:r.id,start:r.start,playtime:savedPlay(r.id,w.start,report.playtime)},r.id,w.start);
+set('playCache',{id:r.id,start:r.start,at:Date.now(),playtime:merged});
+report={...report,playtime:merged};set('savedReport',report);archiveScores(report);
+if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();
+if(!busy)void syncHQ(report);
+}finally{playBusy=false;}
 }
 function ocIntervals(crimes,id,start,end,now){
- const intervals=[];let matched=0,missing=0;
- for(const c of crimes){
-  for(const slot of Array.isArray(c?.slots)?c.slots:[]){
-   const u=slot?.user;if(Number(u?.id)!==id)continue;matched++;
-   const a=u.joined_at,b=c.executed_at;
-   const active=/^(recruiting|planning)$/i.test(c.status||'');
-   const stop=Number.isSafeInteger(b)&&b>0?b:active?now:null;
-   if(!Number.isSafeInteger(a)||a<=0||!Number.isSafeInteger(stop)||stop<a){missing++;continue;}
-   const lo=Math.max(a,start),hi=Math.min(stop,end);
-   if(hi>lo)intervals.push([lo,hi]);
-  }
- }
- intervals.sort((a,b)=>a[0]-b[0]);const merged=[];
- for(const i of intervals){const last=merged[merged.length-1];if(last&&last[1]>=i[0])last[1]=Math.max(last[1],i[1]);else merged.push(i);}
- return {matched,missing,seconds:merged.reduce((n,i)=>n+i[1]-i[0],0),intervals:merged};
+const intervals=[];let matched=0,missing=0;
+for(const c of crimes){
+for(const slot of Array.isArray(c?.slots)?c.slots:[]){
+const u=slot?.user;if(Number(u?.id)!==id)continue;matched++;
+const a=u.joined_at,b=c.executed_at;
+const active=/^(recruiting|planning)$/i.test(c.status||'');
+const stop=Number.isSafeInteger(b)&&b>0?b:active?now:null;
+if(!Number.isSafeInteger(a)||a<=0||!Number.isSafeInteger(stop)||stop<a){missing++;continue;}
+const lo=Math.max(a,start),hi=Math.min(stop,end);
+if(hi>lo)intervals.push([lo,hi]);
+}
+}
+intervals.sort((a,b)=>a[0]-b[0]);const merged=[];
+for(const i of intervals){const last=merged[merged.length-1];if(last&&last[1]>=i[0])last[1]=Math.max(last[1],i[1]);else merged.push(i);}
+return {matched,missing,seconds:merged.reduce((n,i)=>n+i[1]-i[0],0),intervals:merged};
 }
 async function readOCHistory(id,prev,w,key){
- const all=new Map();let pages=0,more=false,error=null;const now=Math.floor(Date.now()/1000);
- try{
-  for(let offset=0;offset<2000;offset+=100){
-   if(offset)await new Promise(r=>setTimeout(r,1500));
-   showProgress('Checking organized crime history page '+(offset/100+1)+' of up to 20...');
-   const j=await api('/v2/faction/crimes?cat=all&limit=100&offset='+offset+'&sort=DESC',key);
-   if(!Array.isArray(j.crimes))throw Error('Unknown log response');
-   pages++;let added=0;for(const c of j.crimes){if(Number.isSafeInteger(c?.id)&&!all.has(c.id)){all.set(c.id,c);added++;}}
-   more=j.crimes.length===100;
-   if(!added&&j.crimes.length){more=true;break;}if(!more)break;
-  }
- }catch(e){error=safeError(e);}
- const crimes=[...all.values()];
- const previous=ocIntervals(crimes,id,prev.start/1000,prev.end/1000,now);
- const current=ocIntervals(crimes,id,w.start/1000,now,now);
- return {previous,current,asOf:now,pages,more,error,records:crimes.length,coverage:'slot evidence only; departures and gaps unverified'};
+const all=new Map();let pages=0,more=false,error=null;const now=Math.floor(Date.now()/1000);
+try{
+for(let offset=0;offset<2000;offset+=100){
+if(offset)await new Promise(r=>setTimeout(r,1500));
+showProgress('Checking organized crime history page '+(offset/100+1)+' of up to 20...');
+const j=await api('/v2/faction/crimes?cat=all&limit=100&offset='+offset+'&sort=DESC',key);
+if(!Array.isArray(j.crimes))throw Error('Unknown log response');
+pages++;let added=0;for(const c of j.crimes){if(Number.isSafeInteger(c?.id)&&!all.has(c.id)){all.set(c.id,c);added++;}}
+more=j.crimes.length===100;
+if(!added&&j.crimes.length){more=true;break;}if(!more)break;
+}
+}catch(e){error=safeError(e);}
+const crimes=[...all.values()];
+const previous=ocIntervals(crimes,id,prev.start/1000,prev.end/1000,now);
+const current=ocIntervals(crimes,id,w.start/1000,now,now);
+return {previous,current,asOf:now,pages,more,error,records:crimes.length,coverage:'slot evidence only; departures and gaps unverified'};
 }
 function ocHours(v){return v&&v.matched>0?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seconds%3600/60)+'m (recorded slots; provisional)':'Pending';}
 function attackCode(v){
- if(typeof v!=='string')return null;
- if(/^[a-f0-9]{32}$/i.test(v))return v.toLowerCase();
- const m=v.match(/(?:[?&]ID=|[?&]code=)([a-f0-9]{32})(?:&|$)/i);return m?m[1].toLowerCase():null;
+if(typeof v!=='string')return null;
+if(/^[a-f0-9]{32}$/i.test(v))return v.toLowerCase();
+const m=v.match(/(?:[?&]ID=|[?&]code=)([a-f0-9]{32})(?:&|$)/i);return m?m[1].toLowerCase():null;
 }
 function positiveId(v){
- const n=typeof v==='number'?v:typeof v==='string'&&/^\d{1,15}$/.test(v)?Number(v):null;
- return Number.isSafeInteger(n)&&n>0?n:null;
+const n=typeof v==='number'?v:typeof v==='string'&&/^\d{1,15}$/.test(v)?Number(v):null;
+return Number.isSafeInteger(n)&&n>0?n:null;
 }
 function reconcileAttacks(logs,attacks,id,start,end,chains=[]){
- const byId=new Map(attacks.filter(a=>Number(a.attacker?.id)===id&&positiveId(a.id)).map(a=>[positiveId(a.id),a]));
- const byCode=new Map([...byId.values()].filter(a=>attackCode(a.code)).map(a=>[attackCode(a.code),a]));
- const rows=(logs||[]).filter(l=>l.details?.title==='Other energy: attack'&&number(l.data?.energy_used)!==null);
- const candidates=new Map(),reverse=new Map();
- for(const l of rows){
-  const target=positiveId(l.data?.defender_id);
-  const direct=byId.get(positiveId(l.data?.attack_id)),code=attackCode(l.data?.attack_code),fromCode=code?byCode.get(code):null;
-  const valid=a=>Number.isFinite(a.started)&&Number.isFinite(a.ended)&&l.timestamp>=a.started-60&&l.timestamp<=a.ended+60;
-  let list=[];
-  if(direct||fromCode){if(!(direct&&fromCode&&direct.id!==fromCode.id)){const a=direct||fromCode;if(valid(a))list=[{a,method:direct?'id':'code'}];}}
-  else if(target){list=[...byId.values()].filter(a=>positiveId(a.defender?.id)===target&&Number.isFinite(a.started)&&Number.isFinite(a.ended)&&l.timestamp>=a.started-2&&l.timestamp<=a.ended+2).map(a=>({a,method:'defenderTime'}));}
-  candidates.set(l,list);for(const {a} of list)reverse.set(a.id,(reverse.get(a.id)||0)+1);
- }
- const chainEvidence={};let recorded=0,matched=0,war=0,chainCandidate=0,overlap=0,unmatched=0,codeMatches=0,idMatches=0,logCodes=0,defenderTimeMatches=0,logDefenders=0,ambiguous=0,noCandidate=0;
- for(const l of rows){
-  if(l.timestamp<start||l.timestamp>=end)continue;
-  const e=l.data.energy_used;recorded+=e;if(attackCode(l.data.attack_code))logCodes++;if(positiveId(l.data.defender_id))logDefenders++;
-  const list=candidates.get(l);if(list.length!==1||reverse.get(list[0].a.id)!==1){unmatched+=e;if(list.length)ambiguous++;else noCandidate++;continue;}
-  const {a,method}=list[0];matched+=e;if(method==='id')idMatches++;else if(method==='code')codeMatches++;else defenderTimeMatches++;
-  if(a.is_ranked_war===true)war+=e;
-  if(Number(a.chain)>0){chainCandidate+=e;if(a.is_ranked_war===true)overlap+=e;
-   const possible=chains.filter(c=>a.ended>=c.start&&a.ended<=c.end+1&&Number(a.chain)<=c.length);
-   if(possible.length===1){const c=possible[0];const v=chainEvidence[c.id]??={id:c.id,length:c.length,hits:0,energy:0,warOverlap:0};v.hits++;v.energy+=e;if(a.is_ranked_war===true)v.warOverlap+=e;}
-  }
- }
- return {recorded,matched,war,chainCandidate,overlap,unmatched,codeMatches,idMatches,logCodes,defenderTimeMatches,logDefenders,ambiguous,noCandidate,chainEvidence:Object.values(chainEvidence)};
+const byId=new Map(attacks.filter(a=>Number(a.attacker?.id)===id&&positiveId(a.id)).map(a=>[positiveId(a.id),a]));
+const byCode=new Map([...byId.values()].filter(a=>attackCode(a.code)).map(a=>[attackCode(a.code),a]));
+const rows=(logs||[]).filter(l=>l.details?.title==='Other energy: attack'&&number(l.data?.energy_used)!==null);
+const candidates=new Map(),reverse=new Map();
+for(const l of rows){
+const target=positiveId(l.data?.defender_id);
+const direct=byId.get(positiveId(l.data?.attack_id)),code=attackCode(l.data?.attack_code),fromCode=code?byCode.get(code):null;
+const valid=a=>Number.isFinite(a.started)&&Number.isFinite(a.ended)&&l.timestamp>=a.started-60&&l.timestamp<=a.ended+60;
+let list=[];
+if(direct||fromCode){if(!(direct&&fromCode&&direct.id!==fromCode.id)){const a=direct||fromCode;if(valid(a))list=[{a,method:direct?'id':'code'}];}}
+else if(target){list=[...byId.values()].filter(a=>positiveId(a.defender?.id)===target&&Number.isFinite(a.started)&&Number.isFinite(a.ended)&&l.timestamp>=a.started-2&&l.timestamp<=a.ended+2).map(a=>({a,method:'defenderTime'}));}
+candidates.set(l,list);for(const {a} of list)reverse.set(a.id,(reverse.get(a.id)||0)+1);
+}
+const chainEvidence={};let recorded=0,matched=0,war=0,chainCandidate=0,overlap=0,unmatched=0,codeMatches=0,idMatches=0,logCodes=0,defenderTimeMatches=0,logDefenders=0,ambiguous=0,noCandidate=0;
+for(const l of rows){
+if(l.timestamp<start||l.timestamp>=end)continue;
+const e=l.data.energy_used;recorded+=e;if(attackCode(l.data.attack_code))logCodes++;if(positiveId(l.data.defender_id))logDefenders++;
+const list=candidates.get(l);if(list.length!==1||reverse.get(list[0].a.id)!==1){unmatched+=e;if(list.length)ambiguous++;else noCandidate++;continue;}
+const {a,method}=list[0];matched+=e;if(method==='id')idMatches++;else if(method==='code')codeMatches++;else defenderTimeMatches++;
+if(a.is_ranked_war===true)war+=e;
+if(Number(a.chain)>0){chainCandidate+=e;if(a.is_ranked_war===true)overlap+=e;
+const possible=chains.filter(c=>a.ended>=c.start&&a.ended<=c.end+1&&Number(a.chain)<=c.length);
+if(possible.length===1){const c=possible[0];const v=chainEvidence[c.id]??={id:c.id,length:c.length,hits:0,energy:0,warOverlap:0};v.hits++;v.energy+=e;if(a.is_ranked_war===true)v.warOverlap+=e;}
+}
+}
+return {recorded,matched,war,chainCandidate,overlap,unmatched,codeMatches,idMatches,logCodes,defenderTimeMatches,logDefenders,ambiguous,noCandidate,chainEvidence:Object.values(chainEvidence)};
 }
 async function readChainEvidence(key,prev){
- try{
-  const j=await api('/v2/faction/'+FACTION+'/chains?limit=100&sort=DESC',key);
-  if(!Array.isArray(j.chains))throw Error('Unknown log response');
-  const parsed=j.chains.map(c=>({id:positiveId(c.id),start:c.start,end:c.end,length:c.chain??c.length}));
-  const valid=parsed.filter(c=>c.id&&Number.isSafeInteger(c.start)&&Number.isSafeInteger(c.end)&&c.end>=c.start&&Number.isSafeInteger(c.length)&&c.length>0);
-  const chains=valid.filter(c=>c.end>=prev.start/1000);
-  const oldest=valid.length?Math.min(...valid.map(c=>c.end)):null;
-  return {chains,records:j.chains.length,valid:chains.length,fields:Object.keys(j.chains[0]||{}).sort(),oldest,more:valid.length!==parsed.length||(j.chains.length===100&&(oldest===null||oldest>=prev.start/1000||valid.some((x,i)=>i>0&&x.end>valid[i-1].end))),error:null};
- }catch(e){return {chains:[],records:0,valid:0,error:safeError(e)};}
+try{
+const j=await api('/v2/faction/'+FACTION+'/chains?limit=100&sort=DESC',key);
+if(!Array.isArray(j.chains))throw Error('Unknown log response');
+const parsed=j.chains.map(c=>({id:positiveId(c.id),start:c.start,end:c.end,length:c.chain??c.length}));
+const valid=parsed.filter(c=>c.id&&Number.isSafeInteger(c.start)&&Number.isSafeInteger(c.end)&&c.end>=c.start&&Number.isSafeInteger(c.length)&&c.length>0);
+const chains=valid.filter(c=>c.end>=prev.start/1000);
+const oldest=valid.length?Math.min(...valid.map(c=>c.end)):null;
+return {chains,records:j.chains.length,valid:chains.length,fields:Object.keys(j.chains[0]||{}).sort(),oldest,more:valid.length!==parsed.length||(j.chains.length===100&&(oldest===null||oldest>=prev.start/1000||valid.some((x,i)=>i>0&&x.end>valid[i-1].end))),error:null};
+}catch(e){return {chains:[],records:0,valid:0,error:safeError(e)};}
 }
 async function readAttackEvidence(logs,id,prev,w,key){
- const all=new Map();let pages=0,error=null,more=true;let to=Math.floor(Date.now()/1000);
- try{
- for(let i=0;i<5;i++){
-  if(i)await new Promise(r=>setTimeout(r,1500));
-  const j=await api('/v2/user/attacks?limit=100&sort=DESC&from='+Math.floor(prev.start/1000)+'&to='+to,key);
-  if(!Array.isArray(j.attacks))throw Error('Unknown log response');
-  pages++;for(const a of j.attacks)if(Number.isSafeInteger(a.id))all.set(a.id,a);
-  more=j.attacks.length===100||Boolean(j._metadata?.links?.prev||j._metadata?.links?.next);
-  if(!j.attacks.length||!more)break;
-  const next=Math.min(...j.attacks.map(a=>a.ended).filter(Number.isFinite));
-  if(!Number.isFinite(next)||next>=to)break;to=next;
- }
- }catch(e){error=safeError(e);}
- const attacks=[...all.values()];const chainList=await readChainEvidence(key,prev);return {pages,more,error,chainList,records:attacks.length,ownRecords:attacks.filter(a=>Number(a.attacker?.id)===id).length,recordsWithCode:attacks.filter(a=>attackCode(a.code)).length,previous:reconcileAttacks(logs,attacks,id,prev.start/1000,prev.end/1000,chainList.chains),current:reconcileAttacks(logs,attacks,id,w.start/1000,Math.floor(Date.now()/1000),chainList.chains),coverage:'unique ID/code or defender + overlapping attack time; chain candidates not approved events'};
+const all=new Map();let pages=0,error=null,more=true;let to=Math.floor(Date.now()/1000);
+try{
+for(let i=0;i<5;i++){
+if(i)await new Promise(r=>setTimeout(r,1500));
+const j=await api('/v2/user/attacks?limit=100&sort=DESC&from='+Math.floor(prev.start/1000)+'&to='+to,key);
+if(!Array.isArray(j.attacks))throw Error('Unknown log response');
+pages++;for(const a of j.attacks)if(Number.isSafeInteger(a.id))all.set(a.id,a);
+more=j.attacks.length===100||Boolean(j._metadata?.links?.prev||j._metadata?.links?.next);
+if(!j.attacks.length||!more)break;
+const next=Math.min(...j.attacks.map(a=>a.ended).filter(Number.isFinite));
+if(!Number.isFinite(next)||next>=to)break;to=next;
+}
+}catch(e){error=safeError(e);}
+const attacks=[...all.values()];const chainList=await readChainEvidence(key,prev);return {pages,more,error,chainList,records:attacks.length,ownRecords:attacks.filter(a=>Number(a.attacker?.id)===id).length,recordsWithCode:attacks.filter(a=>attackCode(a.code)).length,previous:reconcileAttacks(logs,attacks,id,prev.start/1000,prev.end/1000,chainList.chains),current:reconcileAttacks(logs,attacks,id,w.start/1000,Math.floor(Date.now()/1000),chainList.chains),coverage:'unique ID/code or defender + overlapping attack time; chain candidates not approved events'};
 }
 
 function collectEventHits(attacks,chains,id,start,end,wars=[]){
- const eligible=chains.filter(c=>c.length>=1000&&c.end>=start&&c.start<end);
- const war={kind:'war',complete:true,factionHits:[],memberHits:[]};
- const events=[war,...eligible.map(c=>({kind:'chain',length:c.length,complete:true,factionHits:[],memberHits:[],chain:c}))];
- for(const a of attacks){
-  if(!Number.isSafeInteger(a.ended)||a.ended<start||a.ended>=end)continue;
-  if(!a.attacker){if(a.is_ranked_war===true||Number(a.chain)>0)return null;continue;}
-  if(!a.attacker.faction?.id&&(a.is_ranked_war===true||Number(a.chain)>0))return null;
-  if(Number(a.attacker.faction?.id)!==FACTION)continue;
-  if(!positiveId(a.id)||!positiveId(a.attacker.id))return null;
-  const targets=[];
-  if(a.is_ranked_war===true&&number(a.respect_gain)>0&&wars.some(v=>a.ended>=v.start&&a.ended<=v.end&&Number(a.defender?.faction?.id)===v.opponent))targets.push(war);
-  if(Number(a.chain)>0)for(const e of events.slice(1))if(a.ended>=e.chain.start&&a.ended<=e.chain.end&&Number(a.chain)<=e.length)targets.push(e);
-  for(const e of targets){e.factionHits.push(a.id);if(Number(a.attacker.id)===id)e.memberHits.push(a.id);}
- }
- return events.filter(e=>e.factionHits.length||e.kind==='chain').map(({chain,...e})=>e);
+const eligible=chains.filter(c=>c.length>=1000&&c.end>=start&&c.start<end);
+const war={kind:'war',complete:true,factionHits:[],memberHits:[]};
+const events=[war,...eligible.map(c=>({kind:'chain',length:c.length,complete:true,factionHits:[],memberHits:[],chain:c}))];
+for(const a of attacks){
+if(!Number.isSafeInteger(a.ended)||a.ended<start||a.ended>=end)continue;
+if(!a.attacker){if(a.is_ranked_war===true||Number(a.chain)>0)return null;continue;}
+if(!a.attacker.faction?.id&&(a.is_ranked_war===true||Number(a.chain)>0))return null;
+if(Number(a.attacker.faction?.id)!==FACTION)continue;
+if(!positiveId(a.id)||!positiveId(a.attacker.id))return null;
+const targets=[];
+if(a.is_ranked_war===true&&number(a.respect_gain)>0&&wars.some(v=>a.ended>=v.start&&a.ended<=v.end&&Number(a.defender?.faction?.id)===v.opponent))targets.push(war);
+if(Number(a.chain)>0)for(const e of events.slice(1))if(a.ended>=e.chain.start&&a.ended<=e.chain.end&&Number(a.chain)<=e.length)targets.push(e);
+for(const e of targets){e.factionHits.push(a.id);if(Number(a.attacker.id)===id)e.memberHits.push(a.id);}
+}
+return events.filter(e=>e.factionHits.length||e.kind==='chain').map(({chain,...e})=>e);
 }
 async function readVerifiedEvents(id,prev,w,key,chainList,cached){
- if(!positiveId(id))return {error:'Beta access unavailable'};
- if(!chainList||chainList.error||chainList.more)return {error:'Chain history incomplete'};
- const all=new Map(),end=Math.floor(Date.now()/1000),start=prev.start/1000,week=w.start/1000;
- let wars=[];try{const j=await api('/v2/faction/'+FACTION+'/rankedwars?limit=100',key);if(!Array.isArray(j.rankedwars))throw Error('Unknown log response');for(const v of j.rankedwars){if(!Number.isSafeInteger(v.start)||!Number.isSafeInteger(v.end)||!Array.isArray(v.factions))throw Error('Unknown log response');if(v.start>=end||v.end>0&&v.end<start)continue;const opponent=v.factions.find(f=>Number(f.id)!==FACTION);if(!positiveId(opponent?.id))throw Error('Unknown log response');wars.push({id:v.id,start:v.start,end:v.end||end,finished:v.end>0,opponent:opponent.id});}if(j.rankedwars.length>=100&&Math.min(...j.rankedwars.map(v=>v.start))>start)throw Error('War history incomplete');}catch(e){return {error:'Ranked war history: '+safeError(e)};}
- const official=[];for(const v of wars.filter(x=>x.finished)){const old=cached?.official?.find(x=>x.id===v.id&&x.start===v.start&&x.end===v.end&&!x.error&&Number.isSafeInteger(x.total)&&Number.isSafeInteger(x.hits));if(old){official.push(old);continue;}try{const j=await api('/torn/'+v.id+'?selections=rankedwarreport',key);const p=j.rankedwarreport;const f=p?.factions?.[FACTION];const mine=f?.members?.[id];if(!Number.isSafeInteger(f?.attacks)||f.attacks<0||!Number.isSafeInteger(mine?.attacks)||mine.attacks<0||mine.attacks>f.attacks||p.war?.start!==v.start||p.war?.end!==v.end)throw Error('Unknown log response');official.push({...v,total:f.attacks,hits:mine.attacks});}catch(e){official.push({...v,error:safeError(e)});}}
- const officialScore=(lo,hi)=>{if(chainList.chains.some(c=>c.length>=1000&&c.end>=lo&&c.start<hi))return null;const relevant=wars.filter(v=>v.start<hi&&v.end>=lo);if(!relevant.length||relevant.some(v=>!v.finished||v.start<lo||v.end>=hi))return null;const rows=official.filter(v=>relevant.some(x=>x.id===v.id));if(rows.length!==relevant.length||rows.some(v=>v.error))return null;const total=rows.reduce((n,v)=>n+v.total,0),hits=rows.reduce((n,v)=>n+v.hits,0);return total?{total,hits,target:total*.01,points:15*hits/(total*.01),source:'official ranked war report'}:null;};
- const currentOfficial=officialScore(week,end),previousOfficial=officialScore(start,prev.end/1000);
- const noEligible=(lo,hi)=>!wars.some(v=>v.start<hi&&v.end>=lo)&&!chainList.chains.some(c=>c.length>=1000&&c.end>=lo&&c.start<hi);
- if((currentOfficial||noEligible(week,end))&&(previousOfficial||noEligible(start,prev.end/1000)))return {current:currentOfficial,previous:previousOfficial,pages:0,wars,official,currentNoEvent:false,previousNoEvent:false,error:null};
- let to=end,complete=false,currentComplete=false,pages=0,error=null,oldest=null;
- try{
- for(let i=0;i<50;i++){
-  if(i)await new Promise(r=>setTimeout(r,1600));
-  showProgress('Checking faction event hits page '+(i+1)+' of up to 50...');
-  const j=await api('/v2/faction/attacks?filters=outgoing&limit=100&sort=DESC&from='+(start-1)+'&to='+to,key);
-  if(!Array.isArray(j.attacks))throw Error('Unknown log response');
-  pages++;
-  for(const a of j.attacks){if(!positiveId(a.id)||!Number.isSafeInteger(a.ended)||!Object.prototype.hasOwnProperty.call(a,'attacker')||typeof a.is_ranked_war!=='boolean')throw Error('Unknown log response');}
-  const next=Math.min(...j.attacks.map(a=>a.ended));
-  if(j.attacks.some((a,k)=>k>0&&a.ended>j.attacks[k-1].ended)||j.attacks.some(a=>a.ended>to))throw Error('Unknown log response');
-  for(const a of j.attacks)all.set(a.id,a);
-  if(Number.isFinite(next)){oldest=next;if(next<week)currentComplete=true;}
-  if(j.attacks.length<100&&!j._metadata?.links?.prev){complete=true;currentComplete=true;break;}
-  if(!Number.isFinite(next)||next>=to)break;to=next;
- }
- }catch(e){error=safeError(e);}
- const attacks=[...all.values()];
- const current=currentComplete?collectEventHits(attacks,chainList.chains,id,week,end,wars):null;
- const previous=complete?collectEventHits(attacks,chainList.chains,id,start,prev.end/1000,wars):null;
- const coverage='Current week '+(currentComplete?'covered':'incomplete')+'; previous week '+(complete?'covered':'incomplete')+'; oldest '+(oldest===null?'unknown':new Date(oldest*1000).toISOString());
- return {current:officialScore(week,end)??eventParticipation(current),previous:officialScore(start,prev.end/1000)??eventParticipation(previous),pages,wars,official,currentNoEvent:false,previousNoEvent:false,error:error||(!current||!previous?coverage:null)};
+if(!positiveId(id))return {error:'Beta access unavailable'};
+if(!chainList||chainList.error||chainList.more)return {error:'Chain history incomplete'};
+const all=new Map(),end=Math.floor(Date.now()/1000),start=prev.start/1000,week=w.start/1000;
+let wars=[];try{const j=await api('/v2/faction/'+FACTION+'/rankedwars?limit=100',key);if(!Array.isArray(j.rankedwars))throw Error('Unknown log response');for(const v of j.rankedwars){if(!Number.isSafeInteger(v.start)||!Number.isSafeInteger(v.end)||!Array.isArray(v.factions))throw Error('Unknown log response');if(v.start>=end||v.end>0&&v.end<start)continue;const opponent=v.factions.find(f=>Number(f.id)!==FACTION);if(!positiveId(opponent?.id))throw Error('Unknown log response');wars.push({id:v.id,start:v.start,end:v.end||end,finished:v.end>0,opponent:opponent.id});}if(j.rankedwars.length>=100&&Math.min(...j.rankedwars.map(v=>v.start))>start)throw Error('War history incomplete');}catch(e){return {error:'Ranked war history: '+safeError(e)};}
+const official=[];for(const v of wars.filter(x=>x.finished)){const old=cached?.official?.find(x=>x.id===v.id&&x.start===v.start&&x.end===v.end&&!x.error&&Number.isSafeInteger(x.total)&&Number.isSafeInteger(x.hits));if(old){official.push(old);continue;}try{const j=await api('/torn/'+v.id+'?selections=rankedwarreport',key);const p=j.rankedwarreport;const f=p?.factions?.[FACTION];const mine=f?.members?.[id];if(!Number.isSafeInteger(f?.attacks)||f.attacks<0||!Number.isSafeInteger(mine?.attacks)||mine.attacks<0||mine.attacks>f.attacks||p.war?.start!==v.start||p.war?.end!==v.end)throw Error('Unknown log response');official.push({...v,total:f.attacks,hits:mine.attacks});}catch(e){official.push({...v,error:safeError(e)});}}
+const officialScore=(lo,hi)=>{if(chainList.chains.some(c=>c.length>=1000&&c.end>=lo&&c.start<hi))return null;const relevant=wars.filter(v=>v.start<hi&&v.end>=lo);if(!relevant.length||relevant.some(v=>!v.finished||v.start<lo||v.end>=hi))return null;const rows=official.filter(v=>relevant.some(x=>x.id===v.id));if(rows.length!==relevant.length||rows.some(v=>v.error))return null;const total=rows.reduce((n,v)=>n+v.total,0),hits=rows.reduce((n,v)=>n+v.hits,0);return total?{total,hits,target:total*.01,points:15*hits/(total*.01),source:'official ranked war report'}:null;};
+const currentOfficial=officialScore(week,end),previousOfficial=officialScore(start,prev.end/1000);
+const noEligible=(lo,hi)=>!wars.some(v=>v.start<hi&&v.end>=lo)&&!chainList.chains.some(c=>c.length>=1000&&c.end>=lo&&c.start<hi);
+if((currentOfficial||noEligible(week,end))&&(previousOfficial||noEligible(start,prev.end/1000)))return {current:currentOfficial,previous:previousOfficial,pages:0,wars,official,currentNoEvent:false,previousNoEvent:false,error:null};
+let to=end,complete=false,currentComplete=false,pages=0,error=null,oldest=null;
+try{
+for(let i=0;i<50;i++){
+if(i)await new Promise(r=>setTimeout(r,1600));
+showProgress('Checking faction event hits page '+(i+1)+' of up to 50...');
+const j=await api('/v2/faction/attacks?filters=outgoing&limit=100&sort=DESC&from='+(start-1)+'&to='+to,key);
+if(!Array.isArray(j.attacks))throw Error('Unknown log response');
+pages++;
+for(const a of j.attacks){if(!positiveId(a.id)||!Number.isSafeInteger(a.ended)||!Object.prototype.hasOwnProperty.call(a,'attacker')||typeof a.is_ranked_war!=='boolean')throw Error('Unknown log response');}
+const next=Math.min(...j.attacks.map(a=>a.ended));
+if(j.attacks.some((a,k)=>k>0&&a.ended>j.attacks[k-1].ended)||j.attacks.some(a=>a.ended>to))throw Error('Unknown log response');
+for(const a of j.attacks)all.set(a.id,a);
+if(Number.isFinite(next)){oldest=next;if(next<week)currentComplete=true;}
+if(j.attacks.length<100&&!j._metadata?.links?.prev){complete=true;currentComplete=true;break;}
+if(!Number.isFinite(next)||next>=to)break;to=next;
+}
+}catch(e){error=safeError(e);}
+const attacks=[...all.values()];
+const current=currentComplete?collectEventHits(attacks,chainList.chains,id,week,end,wars):null;
+const previous=complete?collectEventHits(attacks,chainList.chains,id,start,prev.end/1000,wars):null;
+const coverage='Current week '+(currentComplete?'covered':'incomplete')+'; previous week '+(complete?'covered':'incomplete')+'; oldest '+(oldest===null?'unknown':new Date(oldest*1000).toISOString());
+return {current:officialScore(week,end)??eventParticipation(current),previous:officialScore(start,prev.end/1000)??eventParticipation(previous),pages,wars,official,currentNoEvent:false,previousNoEvent:false,error:error||(!current||!previous?coverage:null)};
 }
 
 function leaderRoster(profile,basic,members){
-  if(profile?.faction?.faction_id!=FACTION||!Number.isSafeInteger(profile?.player_id)||basic?.basic?.id!==FACTION||!isHQLeader(profile.player_id))return null;
-  if(!Array.isArray(members?.members))throw Error('Unknown log response');
-  const rows=new Map();for(const m of members.members){if(Number.isSafeInteger(m?.id)&&m.id>0&&typeof m.name==='string'&&m.name.trim())rows.set(m.id,{id:m.id,name:m.name});}
-  if(!rows.has(profile.player_id)||rows.size!==members.members.length)throw Error('Unknown log response');
-  return [...rows.values()].sort((a,b)=>a.name.localeCompare(b.name));
- }
- function leaderHistory(data,now){
- const week=windowFor(now).start/1000, rows=Array.isArray(data?.reports)?data.reports:[];
- const unique=new Map();
- for(const row of rows){const x=row?.report;
- if(!positiveId(x?.id)||x.faction!==FACTION||!Number.isSafeInteger(x.weekStart)||x.weekStart>week||x.weekStart<week-11*604800||(week-x.weekStart)%604800!==0||!Number.isSafeInteger(x.asOf)||x.asOf<x.weekStart||x.asOf>Math.min(now/1000+60,x.weekStart+604800)||(x.subtotal!==null&&number(x.subtotal)===null))continue;
- const k=x.id+':'+x.weekStart;if(!unique.has(k)||unique.get(k).asOf<x.asOf)unique.set(k,x);
- }
- return [...unique.values()].sort((a,b)=>b.weekStart-a.weekStart);
+if(profile?.faction?.faction_id!=FACTION||!Number.isSafeInteger(profile?.player_id)||basic?.basic?.id!==FACTION||!isHQLeader(profile.player_id))return null;
+if(!Array.isArray(members?.members))throw Error('Unknown log response');
+const rows=new Map();for(const m of members.members){if(Number.isSafeInteger(m?.id)&&m.id>0&&typeof m.name==='string'&&m.name.trim())rows.set(m.id,{id:m.id,name:m.name});}
+if(!rows.has(profile.player_id)||rows.size!==members.members.length)throw Error('Unknown log response');
+return [...rows.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
+function leaderHistory(data,now){
+const week=windowFor(now).start/1000, rows=Array.isArray(data?.reports)?data.reports:[];
+const unique=new Map();
+for(const row of rows){const x=row?.report;
+if(!positiveId(x?.id)||x.faction!==FACTION||!Number.isSafeInteger(x.weekStart)||x.weekStart>week||x.weekStart<week-11*604800||(week-x.weekStart)%604800!==0||!Number.isSafeInteger(x.asOf)||x.asOf<x.weekStart||x.asOf>Math.min(now/1000+60,x.weekStart+604800)||(x.subtotal!==null&&number(x.subtotal)===null))continue;
+const k=x.id+':'+x.weekStart;if(!unique.has(k)||unique.get(k).asOf<x.asOf)unique.set(k,x);
+}
+return [...unique.values()].sort((a,b)=>b.weekStart-a.weekStart);
 }
 function mergeLeaderHistory(old,fresh,now){
- const current=windowFor(now).start/1000, map=new Map();
- for(const x of [...old,...fresh].sort((a,b)=>a.asOf-b.asOf)){
- if(x.weekStart>current||x.weekStart<current-53*604800)continue;
- const k=x.id+':'+x.weekStart, prior=map.get(k);
- const next={...x,fieldAsOf:{...prior?.fieldAsOf}};
- for(const f of ['gym','nerve','energy','warEnergy','chainEnergy','ocSeconds','donator','subtotal','energyPoints','nervePoints','ocPoints','eventPoints']){
- if(x[f]==null||x[f]==='pending'){if(prior?.[f]!=null&&prior[f]!=='pending'){next[f]=prior[f];next.fieldAsOf[f]=prior.fieldAsOf?.[f]??prior.asOf;}}
- else if(prior?.[f]!=null&&prior[f]!=='pending'&&(prior.fieldAsOf?.[f]??prior.asOf)>(x.fieldAsOf?.[f]??x.asOf)){next[f]=prior[f];next.fieldAsOf[f]=prior.fieldAsOf?.[f]??prior.asOf;}else next.fieldAsOf[f]=x.fieldAsOf?.[f]??x.asOf;
- }
- const valid=p=>p&&p.playFrom===p.weekStart&&Number.isSafeInteger(p.playTo)&&p.playTo>p.playFrom&&p.playTo<=p.weekStart+604800&&number(p.playSeconds)!==null&&p.playSeconds<=p.playTo-p.playFrom;
- const sample=valid(x)&&(!valid(prior)||x.playTo>=prior.playTo)?x:valid(prior)?prior:null;
- for(const f of ['playSeconds','playFrom','playTo']){next[f]=sample?.[f]??null;if(sample)next.fieldAsOf[f]=sample.fieldAsOf?.[f]??sample.asOf;}
- map.set(k,next);
- }return [...map.values()].sort((a,b)=>b.weekStart-a.weekStart||b.asOf-a.asOf);
+const current=windowFor(now).start/1000, map=new Map();
+for(const x of [...old,...fresh].sort((a,b)=>a.asOf-b.asOf)){
+if(x.weekStart>current||x.weekStart<current-53*604800)continue;
+const k=x.id+':'+x.weekStart, prior=map.get(k);
+const next={...x,fieldAsOf:{...prior?.fieldAsOf}};
+for(const f of ['gym','nerve','energy','warEnergy','chainEnergy','ocSeconds','donator','subtotal','energyPoints','nervePoints','ocPoints','eventPoints']){
+if(x[f]==null||x[f]==='pending'){if(prior?.[f]!=null&&prior[f]!=='pending'){next[f]=prior[f];next.fieldAsOf[f]=prior.fieldAsOf?.[f]??prior.asOf;}}
+else if(prior?.[f]!=null&&prior[f]!=='pending'&&(prior.fieldAsOf?.[f]??prior.asOf)>(x.fieldAsOf?.[f]??x.asOf)){next[f]=prior[f];next.fieldAsOf[f]=prior.fieldAsOf?.[f]??prior.asOf;}else next.fieldAsOf[f]=x.fieldAsOf?.[f]??x.asOf;
+}
+const valid=p=>p&&p.playFrom===p.weekStart&&Number.isSafeInteger(p.playTo)&&p.playTo>p.playFrom&&p.playTo<=p.weekStart+604800&&number(p.playSeconds)!==null&&p.playSeconds<=p.playTo-p.playFrom;
+const sample=valid(x)&&(!valid(prior)||x.playTo>=prior.playTo)?x:valid(prior)?prior:null;
+for(const f of ['playSeconds','playFrom','playTo']){next[f]=sample?.[f]??null;if(sample)next.fieldAsOf[f]=sample.fieldAsOf?.[f]??sample.asOf;}
+map.set(k,next);
+}return [...map.values()].sort((a,b)=>b.weekStart-a.weekStart||b.asOf-a.asOf);
 }
 function latestMemberReports(history){const m=new Map();for(const x of history){const y=m.get(x.id);if(!y||x.weekStart>y.weekStart||(x.weekStart===y.weekStart&&x.asOf>y.asOf))m.set(x.id,x);}return m;}
 function leaderSnapshot(data,now){return leaderHistory(data,now).find(x=>x.weekStart===windowFor(now).start/1000)??null;}
 function leaderOrder(roster,saved,query='',mode='score'){
- const q=query.trim().toLowerCase(), score=m=>{const x=saved?.get(m.id);return x?leaderTotal(x):null;};
- return roster.filter(m=>!q||m.name.toLowerCase().includes(q)||String(m.id).includes(q)).sort((a,b)=>mode==='name'?a.name.localeCompare(b.name):(Number(score(b)!=null)-Number(score(a)!=null)||(score(b)??0)-(score(a)??0)||a.name.localeCompare(b.name)));
+const q=query.trim().toLowerCase(), score=m=>{const x=saved?.get(m.id);return x?leaderTotal(x):null;};
+return roster.filter(m=>!q||m.name.toLowerCase().includes(q)||String(m.id).includes(q)).sort((a,b)=>mode==='name'?a.name.localeCompare(b.name):(Number(score(b)!=null)-Number(score(a)!=null)||(score(b)??0)-(score(a)??0)||a.name.localeCompare(b.name)));
 }
 function leaderDate(sec){return new Date(sec*1000).toISOString().slice(0,16).replace('T',' ')+' TCT';}
 function leaderDuration(v){return number(v)===null?'Pending':Math.floor(v/3600)+'h '+Math.floor(v%3600/60)+'m';}
@@ -511,217 +496,211 @@ const SCORE_BARS=[['energy','Energy usage',40],['nerve','Crime nerve',10],['play
 function bars(parent,points){for(const [k,label,target] of SCORE_BARS)parent.append(hqMetric(label,number(points[k])===null?null:Number(points[k].toFixed(1)),target));}
 function reportPlayCohort(history,week,ids){const allowed=new Set(ids),groups=new Map();for(const x of history||[]){if(!allowed.has(x.id)||x.weekStart!==week||x.playFrom!==week||!Number.isSafeInteger(x.playTo)||x.playTo<=week||x.playTo>week+604800||number(x.playSeconds)===null||x.playSeconds>x.playTo-week)continue;const values=groups.get(x.playTo)||{};values[x.id]=x.playSeconds;groups.set(x.playTo,values);}const candidates=[...groups].filter(([,v])=>Object.keys(v).length>=2).sort((a,b)=>b[0]-a[0]);if(!candidates.length)return null;const [to,values]=candidates[0];return {from:week,to,values,live:false};}
 function mergeCohorts(old,fresh,week){
- const result=new Map();
- for(const x of [...(old||[]),...(fresh||[])]){
- if(!Number.isSafeInteger(x.weekStart)||x.weekStart<week-53*604800||x.weekStart>week||x.from!==x.weekStart||!Number.isSafeInteger(x.to)||x.to<=x.from||x.to>x.from+604800||!Number.isInteger(x.count)||x.count<2||!Number.isFinite(x.mean)||x.mean<0)continue;
- const key=x.weekStart+':'+x.to,prior=result.get(key);const own=number(x.ownSeconds)??number(prior?.ownSeconds);result.set(key,own===null?x:{...x,ownSeconds:own});
- }
- return [...result.values()].sort((a,b)=>b.to-a.to).slice(0,400);
+const result=new Map();
+for(const x of [...(old||[]),...(fresh||[])]){
+if(!Number.isSafeInteger(x.weekStart)||x.weekStart<week-53*604800||x.weekStart>week||x.from!==x.weekStart||!Number.isSafeInteger(x.to)||x.to<=x.from||x.to>x.from+604800||!Number.isInteger(x.count)||x.count<2||!Number.isFinite(x.mean)||x.mean<0)continue;
+const key=x.weekStart+':'+x.to,prior=result.get(key);const own=number(x.ownSeconds)??number(prior?.ownSeconds);result.set(key,own===null?x:{...x,ownSeconds:own});
+}
+return [...result.values()].sort((a,b)=>b.to-a.to).slice(0,400);
 }
 function choosePlayPoints(id,week,cohorts,choices,shared,saved){
- const candidates=[];
- for(const c of cohorts||[]){
-  if(c.weekStart!==week||c.from!==week||c.count<2||!(c.mean>0))continue;
-  const sample=(choices||[]).find(x=>validPlayWindow(x,week)&&x.to===c.to);
-  const seconds=sample?.seconds??c.ownSeconds;
-  if(number(seconds)!==null&&Number.isSafeInteger(c.to)&&c.to>week&&c.to<=week+604800&&seconds<=c.to-week)candidates.push({to:c.to,count:c.count,points:20*seconds/c.mean,live:false});
- }
- if(shared&&shared.from===week&&Number.isSafeInteger(shared.to)&&shared.to>week&&shared.to<=week+604800&&Object.prototype.hasOwnProperty.call(shared.values||{},id)){
-  const values=Object.values(shared.values),mean=values.reduce((a,b)=>a+b,0)/values.length;
-  if(values.length>=2&&values.every(v=>number(v)!==null&&v<=shared.to-week)&&mean>0)candidates.push({to:shared.to,count:values.length,points:20*shared.values[id]/mean,live:!!shared.live});
- }
- if(saved&&number(saved.points)!==null&&saved.to>week&&saved.to<=week+604800)candidates.push(saved);
- return candidates.sort((a,b)=>Number(a.live)-Number(b.live)||b.to-a.to||b.count-a.count)[0]??null;
+const candidates=[];
+for(const c of cohorts||[]){
+if(c.weekStart!==week||c.from!==week||c.count<2||!(c.mean>0))continue;
+const sample=(choices||[]).find(x=>validPlayWindow(x,week)&&x.to===c.to);
+const seconds=sample?.seconds??c.ownSeconds;
+if(number(seconds)!==null&&Number.isSafeInteger(c.to)&&c.to>week&&c.to<=week+604800&&seconds<=c.to-week)candidates.push({to:c.to,count:c.count,points:20*seconds/c.mean,live:false});
 }
-// Retain each matched score even if a later cohort doesn't include that member.
+if(shared&&shared.from===week&&Number.isSafeInteger(shared.to)&&shared.to>week&&shared.to<=week+604800&&Object.prototype.hasOwnProperty.call(shared.values||{},id)){
+const values=Object.values(shared.values),mean=values.reduce((a,b)=>a+b,0)/values.length;
+if(values.length>=2&&values.every(v=>number(v)!==null&&v<=shared.to-week)&&mean>0)candidates.push({to:shared.to,count:values.length,points:20*shared.values[id]/mean,live:!!shared.live});
+}
+if(saved&&number(saved.points)!==null&&saved.to>week&&saved.to<=week+604800)candidates.push(saved);
+return candidates.sort((a,b)=>Number(a.live)-Number(b.live)||b.to-a.to||b.count-a.count)[0]??null;
+}
 function retainPlayScores(old,play,history,current){
- const result={};for(const [week,values] of Object.entries(old||{}))if(+week>=current-53*604800&&+week<=current)result[week]={...values};
- for(const [week,c] of Object.entries(play||{})){
-  if(+week<current-53*604800||+week>current)continue;
-  const values=result[week]??={};
-  for(const id of Object.keys(c.values||{})){const next=choosePlayPoints(id,+week,[],[],c,values[id]);if(next)values[id]=next;}
- }
- return result;
+const result={};for(const [week,values] of Object.entries(old||{}))if(+week>=current-53*604800&&+week<=current)result[week]={...values};
+for(const [week,c] of Object.entries(play||{})){
+if(+week<current-53*604800||+week>current)continue;
+const values=result[week]??={};
+for(const id of Object.keys(c.values||{})){const next=choosePlayPoints(id,+week,[],[],c,values[id]);if(next)values[id]=next;}
+}
+return result;
 }
 function sharedPlayPoints(id,start){
- if(typeof module!=='undefined'&&module.exports)return null;
- if(!get('hqToken',''))return null;
- const week=Date.parse(start)/1000,c=get('sharedHQ',null),own=get('hqCohorts',null);
- const authorized=c?.owner===report?.id&&isHQLeader(report?.id),personal=own?.id===id&&id===report?.id;
- const sample=Date.parse(start)===Date.parse(report?.start)?report?.playtime?.current:report?.playtime?.previous;
- const serverSample=personal?own.ownReports?.find(x=>x.weekStart===week):null;
- const choices=[sample,serverSample&&{from:serverSample.playFrom,to:serverSample.playTo,seconds:serverSample.playSeconds}];
- return choosePlayPoints(id,week,personal?own.cohorts:[],choices,authorized?c.play?.[week]:null,authorized?c.playScores?.[week]?.[id]:null)?.points??null;
+if(typeof module!=='undefined'&&module.exports)return null;
+if(!get('hqToken',''))return null;
+const week=Date.parse(start)/1000,c=get('sharedHQ',null),own=get('hqCohorts',null);
+const authorized=c?.owner===report?.id&&isHQLeader(report?.id),personal=own?.id===id&&id===report?.id;
+const sample=Date.parse(start)===Date.parse(report?.start)?report?.playtime?.current:report?.playtime?.previous;
+const serverSample=personal?own.ownReports?.find(x=>x.weekStart===week):null;
+const choices=[sample,serverSample&&{from:serverSample.playFrom,to:serverSample.playTo,seconds:serverSample.playSeconds}];
+return choosePlayPoints(id,week,personal?own.cohorts:[],choices,authorized?c.play?.[week]:null,authorized?c.playScores?.[week]?.[id]:null)?.points??null;
 }
 let sharedBusy=false,sharedAttempt=0;
 async function refreshShared(force=false){
- const r=report,key=get('key',''),token=get('hqToken',''),epoch=generation;
- if(!r||!positiveId(r.id)||!key||!token||sharedBusy||document.hidden||(!force&&Date.now()-sharedAttempt<(isHQLeader(r.id)?60000:900000)))return;
- sharedBusy=true;sharedAttempt=Date.now();
- const active=()=>epoch===generation&&key===get('key','')&&token===get('hqToken','')&&report?.id===r.id;
- try{
- const data=await hqRequest('GET',token);if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');render();return;}set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||Date.now()/1000+900,checkedAt:Date.now()});if(data.role!=='leader'){del('sharedHQ');render();return;}
- const old=get('sharedHQ',null),history=mergeLeaderHistory(old?.owner===r.id?old.history:[],leaderHistory(data,Date.now()),Date.now());
- let roster=old?.owner===r.id&&Date.now()-(old.rosterAt??0)<900000?old.roster:null,rosterAt=old?.rosterAt??0;
- if(!roster){const [basic,members]=await Promise.all([api('/v2/faction/'+FACTION+'/basic',key),api('/v2/faction/'+FACTION+'/members',key)]);if(!active())return;roster=leaderRoster({player_id:r.id,faction:{faction_id:r.faction}},basic,members);if(!roster)return;rosterAt=Date.now();}
- let enrolled=Array.isArray(data.members)?data.members:null;
- if(!enrolled&&r.id===HQ_OWNER){try{const roles=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(!active())return;if(Array.isArray(roles.members))enrolled=roles.members;}catch{if(!active())return;}}
- const connected=enrolled?enrolled.filter(x=>positiveId(x.id)&&Number(x.expiresAt)>Date.now()/1000).map(x=>x.id):null;
- const priorPlay=old?.owner===r.id?old.play:{};const priorScores=retainPlayScores(old?.owner===r.id?old.playScores:null,priorPlay,history,windowFor(Date.now()).start/1000);const syncedPlay={...priorPlay};for(const k of [windowFor(Date.now()).start/1000,priorWindow(Date.now()).start/1000]){const next=reportPlayCohort(leaderHistory(data,Date.now()),k,roster.map(m=>m.id));if(next&&(!syncedPlay[k]||syncedPlay[k].live||next.to>=syncedPlay[k].to))syncedPlay[k]=next;}set('sharedHQ',{owner:r.id,roster,rosterAt,history,play:syncedPlay,playScores:retainPlayScores(priorScores,syncedPlay,history,windowFor(Date.now()).start/1000),connected,at:Date.now(),playAt:old?.playAt??0,playSamples:old?.owner===r.id?old.playSamples:null});archiveScores(report);render();
- if(Date.now()-(old?.playAt??0)<900000)return;
- const w=windowFor(Date.now()),prev=priorWindow(Date.now()),play={...syncedPlay};
- const ids=[...new Set(history.filter(x=>x.weekStart>=prev.start/1000&&roster.some(m=>m.id===x.id)).map(x=>x.id))];
- const day=w.day/1000,previousCache=old?.owner===r.id&&old?.playSamples?.day===day?old.playSamples.values:{},samples={...previousCache};
- const wanted=ids.filter(id=>!samples[id]||!samples[id].current||samples[id].current.to<day||samples[id].previous?.to!==w.start/1000);
- const batch=wanted.sort((a,b)=>(samples[a]?.attempt??0)-(samples[b]?.attempt??0)).slice(0,4);
- for(const id of batch){if(!active())return;const own=id===r.id?savedPlay(id,w.start,report?.playtime):null;const next=own?.current?.to===day?own:await readPlaytime(id,prev,w,key,samples[id]);samples[id]={...mergePlayWindows(next,{id,playtime:samples[id]},id,w.start),attempt:Date.now()};}
- if(!active())return;
- for(const [kind,start] of [['current',w.start],['previous',prev.start]]){
- const k=start/1000,groups=new Map();
- for(const id of ids){const v=samples[id]?.[kind];if(!v||v.from!==k||v.to<=k||v.to>k+604800||number(v.seconds)===null||v.seconds>v.to-k)continue;const values=groups.get(v.to)||{};values[id]=v.seconds;groups.set(v.to,values);}
- const candidate=[...groups].filter(([,v])=>Object.keys(v).length>=2).sort((a,b)=>b[0]-a[0]||Object.keys(b[1]).length-Object.keys(a[1]).length)[0];
- if(candidate){const [to,values]=candidate;if(!play[k]||play[k].live||to>play[k].to||to===play[k].to&&Object.keys(values).length>=Object.keys(play[k].values).length)play[k]={values,from:k,to,live:false};}
- // Sunday: use only live samples taken together, never combine dissimilar time windows.
- if(kind==='current'&&(!play[k]||play[k].live)){const live=batch.map(id=>[id,samples[id]?.live]).filter(([,v])=>v&&v.from===k&&v.to>k&&v.to<=k+604800);
- if(live.length>=2){const to=Math.max(...live.map(([,v])=>v.to)),values={};for(const [id,v] of live)if(to-v.to<=120&&number(v.seconds)!==null&&v.seconds<=v.to-k)values[id]=v.seconds;if(Object.keys(values).length>=2&&(!play[k]||Object.keys(values).length>=Object.keys(play[k].values).length))play[k]={values,from:k,to,live:true};}}
- }
- for(const k of Object.keys(play))if(+k<w.start/1000-53*604800)delete play[k];
- set('sharedHQ',{owner:r.id,roster,rosterAt,history,play,playScores:retainPlayScores(priorScores,play,history,w.start/1000),connected,at:Date.now(),playAt:Date.now(),playSamples:{day,values:samples}});archiveScores(report);render();
- }catch(e){if(active()&&/HTTP (401|403)/.test(e?.message||'')){del('hqRole');del('sharedHQ');del('hqCohorts');render();}}finally{sharedBusy=false;}
+const r=report,key=get('key',''),token=get('hqToken',''),epoch=generation;
+if(!r||!positiveId(r.id)||!key||!token||sharedBusy||document.hidden||(!force&&Date.now()-sharedAttempt<(isHQLeader(r.id)?60000:900000)))return;
+sharedBusy=true;sharedAttempt=Date.now();
+const active=()=>epoch===generation&&key===get('key','')&&token===get('hqToken','')&&report?.id===r.id;
+try{
+const data=await hqRequest('GET',token);if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');render();return;}set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||Date.now()/1000+900,checkedAt:Date.now()});if(data.role!=='leader'){del('sharedHQ');render();return;}
+const old=get('sharedHQ',null),history=mergeLeaderHistory(old?.owner===r.id?old.history:[],leaderHistory(data,Date.now()),Date.now());
+let roster=old?.owner===r.id&&Date.now()-(old.rosterAt??0)<900000?old.roster:null,rosterAt=old?.rosterAt??0;
+if(!roster){const [basic,members]=await Promise.all([api('/v2/faction/'+FACTION+'/basic',key),api('/v2/faction/'+FACTION+'/members',key)]);if(!active())return;roster=leaderRoster({player_id:r.id,faction:{faction_id:r.faction}},basic,members);if(!roster)return;rosterAt=Date.now();}
+let enrolled=Array.isArray(data.members)?data.members:null;
+if(!enrolled&&r.id===HQ_OWNER){try{const roles=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(!active())return;if(Array.isArray(roles.members))enrolled=roles.members;}catch{if(!active())return;}}
+const connected=enrolled?enrolled.filter(x=>positiveId(x.id)&&Number(x.expiresAt)>Date.now()/1000).map(x=>x.id):null;
+const priorPlay=old?.owner===r.id?old.play:{};const priorScores=retainPlayScores(old?.owner===r.id?old.playScores:null,priorPlay,history,windowFor(Date.now()).start/1000);const syncedPlay={...priorPlay};for(const k of [windowFor(Date.now()).start/1000,priorWindow(Date.now()).start/1000]){const next=reportPlayCohort(leaderHistory(data,Date.now()),k,roster.map(m=>m.id));if(next&&(!syncedPlay[k]||syncedPlay[k].live||next.to>=syncedPlay[k].to))syncedPlay[k]=next;}set('sharedHQ',{owner:r.id,roster,rosterAt,history,play:syncedPlay,playScores:retainPlayScores(priorScores,syncedPlay,history,windowFor(Date.now()).start/1000),connected,at:Date.now(),playAt:old?.playAt??0,playSamples:old?.owner===r.id?old.playSamples:null});archiveScores(report);render();
+if(Date.now()-(old?.playAt??0)<900000)return;
+const w=windowFor(Date.now()),prev=priorWindow(Date.now()),play={...syncedPlay};
+const ids=[...new Set(history.filter(x=>x.weekStart>=prev.start/1000&&roster.some(m=>m.id===x.id)).map(x=>x.id))];
+const day=w.day/1000,previousCache=old?.owner===r.id&&old?.playSamples?.day===day?old.playSamples.values:{},samples={...previousCache};
+const wanted=ids.filter(id=>!samples[id]||!samples[id].current||samples[id].current.to<day||samples[id].previous?.to!==w.start/1000);
+const batch=wanted.sort((a,b)=>(samples[a]?.attempt??0)-(samples[b]?.attempt??0)).slice(0,4);
+for(const id of batch){if(!active())return;const own=id===r.id?savedPlay(id,w.start,report?.playtime):null;const next=own?.current?.to===day?own:await readPlaytime(id,prev,w,key,samples[id]);samples[id]={...mergePlayWindows(next,{id,playtime:samples[id]},id,w.start),attempt:Date.now()};}
+if(!active())return;
+for(const [kind,start] of [['current',w.start],['previous',prev.start]]){
+const k=start/1000,groups=new Map();
+for(const id of ids){const v=samples[id]?.[kind];if(!v||v.from!==k||v.to<=k||v.to>k+604800||number(v.seconds)===null||v.seconds>v.to-k)continue;const values=groups.get(v.to)||{};values[id]=v.seconds;groups.set(v.to,values);}
+const candidate=[...groups].filter(([,v])=>Object.keys(v).length>=2).sort((a,b)=>b[0]-a[0]||Object.keys(b[1]).length-Object.keys(a[1]).length)[0];
+if(candidate){const [to,values]=candidate;if(!play[k]||play[k].live||to>play[k].to||to===play[k].to&&Object.keys(values).length>=Object.keys(play[k].values).length)play[k]={values,from:k,to,live:false};}
+if(kind==='current'&&(!play[k]||play[k].live)){const live=batch.map(id=>[id,samples[id]?.live]).filter(([,v])=>v&&v.from===k&&v.to>k&&v.to<=k+604800);
+if(live.length>=2){const to=Math.max(...live.map(([,v])=>v.to)),values={};for(const [id,v] of live)if(to-v.to<=120&&number(v.seconds)!==null&&v.seconds<=v.to-k)values[id]=v.seconds;if(Object.keys(values).length>=2&&(!play[k]||Object.keys(values).length>=Object.keys(play[k].values).length))play[k]={values,from:k,to,live:true};}}
+}
+for(const k of Object.keys(play))if(+k<w.start/1000-53*604800)delete play[k];
+set('sharedHQ',{owner:r.id,roster,rosterAt,history,play,playScores:retainPlayScores(priorScores,play,history,w.start/1000),connected,at:Date.now(),playAt:Date.now(),playSamples:{day,values:samples}});archiveScores(report);render();
+}catch(e){if(active()&&/HTTP (401|403)/.test(e?.message||'')){del('hqRole');del('sharedHQ');del('hqCohorts');render();}}finally{sharedBusy=false;}
 }
 function memberPoints(saved){
- const own=typeof module==='undefined'&&report?.id===saved.id&&Date.parse(report.start)/1000===saved.weekStart;
- if(own)return reportPreview(report).points;
- const playtime=sharedPlayPoints(saved.id,new Date(saved.weekStart*1000).toISOString());
- return {energy:stackEnergyPoints(saved.energy,saved.weekStart,saved.energyPoints),nerve:number(saved.nervePoints),playtime,oc:number(saved.ocPoints),donator:saved.donator==='active'?5:saved.donator==='inactive'?0:null,event:number(saved.eventPoints)};
+const own=typeof module==='undefined'&&report?.id===saved.id&&Date.parse(report.start)/1000===saved.weekStart;
+if(own)return reportPreview(report).points;
+const playtime=sharedPlayPoints(saved.id,new Date(saved.weekStart*1000).toISOString());
+return {energy:stackEnergyPoints(saved.energy,saved.weekStart,saved.energyPoints),nerve:number(saved.nervePoints),playtime,oc:number(saved.ocPoints),donator:saved.donator==='active'?5:saved.donator==='inactive'?0:null,event:number(saved.eventPoints)};
 }
 function leaderTotal(x){const values=Object.values(memberPoints(x)).filter(v=>number(v)!==null);return values.length?values.reduce((a,b)=>a+b,0):null;}
-// Forecast cumulative categories only; relative/compliance/event scores are not
-// multiplied by the remaining days. Missing evidence is an uncertainty range,
-// not a zero score or a guaranteed future award.
 function scorePace(points,weekStart,asOf,now,fieldAsOf={}){
- const unknown={state:'unknown',label:'Not enough data',projection:null};
- const DAYSEC=86400,WEEKSEC=7*DAYSEC;
- if(!Number.isFinite(now)||!Number.isSafeInteger(weekStart)||!Number.isFinite(asOf)||weekStart!==windowFor(now*1000).start/1000||asOf<weekStart||asOf>now+60||now-asOf>DAYSEC)return unknown;
- const weights={energy:40,nerve:10,playtime:20,oc:10,donator:5,event:15};
- const valid=k=>number(points?.[k])!==null;
- const total=Object.keys(weights).reduce((n,k)=>n+(valid(k)?points[k]:0),0);
- if(total>=100)return {state:'green',label:'100+ recorded',projection:null};
- if(asOf-weekStart<DAYSEC||!valid('energy')||!valid('nerve'))return unknown;
- const coverage=Object.keys(weights).reduce((n,k)=>n+(valid(k)?weights[k]:0),0);
- if(coverage<65)return unknown;
- const observed=(k)=>{const at=fieldAsOf[k]??asOf;return Number.isFinite(at)&&at>=weekStart+DAYSEC&&at<=now+60&&now-at<=DAYSEC?at:null;};
- const energyAt=observed('energy'),nerveAt=observed('nerve');
- if(energyAt===null||nerveAt===null)return unknown;
- const known=points.energy*WEEKSEC/(energyAt-weekStart)+points.nerve*WEEKSEC/(nerveAt-weekStart)+['playtime','oc','donator','event'].reduce((n,k)=>n+(valid(k)?points[k]:0),0);
- const missing=100-coverage;
- const classify=n=>n>=100?'green':n>=85?'yellow':'red';
- const lower=classify(known),upper=classify(known+missing);
- if(lower!==upper)return unknown;
- return {state:lower,label:lower==='green'?'On track':lower==='yellow'?'Slightly behind':'Behind pace',projection:known,missing};
+const unknown={state:'unknown',label:'Not enough data',projection:null};
+const DAYSEC=86400,WEEKSEC=7*DAYSEC;
+if(!Number.isFinite(now)||!Number.isSafeInteger(weekStart)||!Number.isFinite(asOf)||weekStart!==windowFor(now*1000).start/1000||asOf<weekStart||asOf>now+60||now-asOf>DAYSEC)return unknown;
+const weights={energy:40,nerve:10,playtime:20,oc:10,donator:5,event:15};
+const valid=k=>number(points?.[k])!==null;
+const total=Object.keys(weights).reduce((n,k)=>n+(valid(k)?points[k]:0),0);
+if(total>=100)return {state:'green',label:'100+ recorded',projection:null};
+if(asOf-weekStart<DAYSEC||!valid('energy')||!valid('nerve'))return unknown;
+const coverage=Object.keys(weights).reduce((n,k)=>n+(valid(k)?weights[k]:0),0);
+if(coverage<65)return unknown;
+const observed=(k)=>{const at=fieldAsOf[k]??asOf;return Number.isFinite(at)&&at>=weekStart+DAYSEC&&at<=now+60&&now-at<=DAYSEC?at:null;};
+const energyAt=observed('energy'),nerveAt=observed('nerve');
+if(energyAt===null||nerveAt===null)return unknown;
+const known=points.energy*WEEKSEC/(energyAt-weekStart)+points.nerve*WEEKSEC/(nerveAt-weekStart)+['playtime','oc','donator','event'].reduce((n,k)=>n+(valid(k)?points[k]:0),0);
+const missing=100-coverage;
+const classify=n=>n>=100?'green':n>=85?'yellow':'red';
+const lower=classify(known),upper=classify(known+missing);
+if(lower!==upper)return unknown;
+return {state:lower,label:lower==='green'?'On track':lower==='yellow'?'Slightly behind':'Behind pace',projection:known,missing};
 }
 const PACE_HELP='Weekly pace estimates where you may finish on Saturday. Energy and nerve are projected from their recorded pace; playtime, OC, donator and war/chain points are not multiplied. Green: 100+; yellow: 85–99.9; red: below 85; gray: early week, stale or insufficient data. Missing categories are considered uncertain, not zero. This is a forecast, not a final score.';
 function memberPace(saved,points,now){
- const own=typeof module==='undefined'&&report?.id===saved.id&&Date.parse(report.start)/1000===saved.weekStart;
- const asOf=own?Date.parse(report.coverage?.asOf)/1000:saved.asOf;
- const stamps=own?{}:{energy:saved.fieldAsOf?.energyPoints??saved.fieldAsOf?.energy,nerve:saved.fieldAsOf?.nervePoints??saved.fieldAsOf?.nerve};
- return scorePace(points,saved.weekStart,asOf,now,stamps);
+const own=typeof module==='undefined'&&report?.id===saved.id&&Date.parse(report.start)/1000===saved.weekStart;
+const asOf=own?Date.parse(report.coverage?.asOf)/1000:saved.asOf;
+const stamps=own?{}:{energy:saved.fieldAsOf?.energyPoints??saved.fieldAsOf?.energy,nerve:saved.fieldAsOf?.nervePoints??saved.fieldAsOf?.nerve};
+return scorePace(points,saved.weekStart,asOf,now,stamps);
 }
 function paceMark(p){
- const mark=el('span','●');mark.className='rrr-pace-dot';mark.dataset.pace=p.state;mark.title=p.label;mark.setAttribute('aria-label',p.label);mark.setAttribute('role','img');return mark;
+const mark=el('span','●');mark.className='rrr-pace-dot';mark.dataset.pace=p.state;mark.title=p.label;mark.setAttribute('aria-label',p.label);mark.setAttribute('role','img');return mark;
 }
 function renderLeaderSnapshot(parent,saved){
- const points=memberPoints(saved);
- bars(parent,points);
- if(saved.fieldAsOf&&Object.values(saved.fieldAsOf).some(t=>t<saved.asOf))parent.append(el('small','Includes retained earlier values'));
- parent.append(el('small','Updated '+leaderDate(saved.asOf)+''));
+const points=memberPoints(saved);
+bars(parent,points);
+if(saved.fieldAsOf&&Object.values(saved.fieldAsOf).some(t=>t<saved.asOf))parent.append(el('small','Includes retained earlier values'));
+parent.append(el('small','Updated '+leaderDate(saved.asOf)+''));
 }
-// Historical leadership reports are read from the existing authorized cache only.
 function leaderHistorical(history,play,roster,current,weeks,playScores={}){
- const allowed=new Set(roster.map(m=>m.id)),byWeek=new Map(),byMember=new Map();
- for(const x of history||[]){
-  if(!allowed.has(x.id)||x.weekStart>=current||x.weekStart<current-weeks*604800||(current-x.weekStart)%604800!==0)continue;
-  const rows=byWeek.get(x.weekStart)||[];rows.push(x);byWeek.set(x.weekStart,rows);
- }
- for(const [week,rows] of byWeek){
-  const derived=reportPlayCohort(rows,week,[...allowed]),cached=play?.[week];
-  const valid=c=>c&&!c.live&&c.from===week&&Number.isSafeInteger(c.to)&&c.to>week&&c.to<=week+604800&&Object.values(c.values||{}).length>=2&&Object.values(c.values||{}).every(v=>number(v)!==null&&v<=c.to-week);
-  const cohort=valid(cached)&&(!derived||cached.to>derived.to||cached.to===derived.to&&Object.keys(cached.values).length>=Object.keys(derived.values).length)?cached:derived;
-  const samples=cohort?Object.values(cohort.values):[],mean=samples.length?samples.reduce((a,b)=>a+b,0)/samples.length:0;
-  for(const x of rows){
-   const points={energy:stackEnergyPoints(x.energy,week,x.energyPoints),nerve:number(x.nervePoints),playtime:mean>0&&number(cohort.values[x.id])!==null?20*cohort.values[x.id]/mean:(!playScores?.[week]?.[x.id]?.live?number(playScores?.[week]?.[x.id]?.points):null),oc:number(x.ocPoints),donator:x.donator==='active'?5:x.donator==='inactive'?0:null,event:number(x.eventPoints)};
-   const mine=byMember.get(x.id)||{};mine[new Date((week+604800)*1000).toISOString()]=points;byMember.set(x.id,mine);
-  }
- }
- const out=new Map();
- for(const [id,mine] of byMember){
-  const v=historyAverage(mine,current*1000,weeks);
-  if(!v.recorded)continue;
-  const subtotals=Object.values(mine).map(row=>Object.values(row).filter(x=>number(x)!==null)).filter(x=>x.length).map(x=>x.reduce((a,b)=>a+b,0));
-  out.set(id,{...v,recordedAverage:subtotals.reduce((a,b)=>a+b,0)/subtotals.length});
- }
- return out;
+const allowed=new Set(roster.map(m=>m.id)),byWeek=new Map(),byMember=new Map();
+for(const x of history||[]){
+if(!allowed.has(x.id)||x.weekStart>=current||x.weekStart<current-weeks*604800||(current-x.weekStart)%604800!==0)continue;
+const rows=byWeek.get(x.weekStart)||[];rows.push(x);byWeek.set(x.weekStart,rows);
+}
+for(const [week,rows] of byWeek){
+const derived=reportPlayCohort(rows,week,[...allowed]),cached=play?.[week];
+const valid=c=>c&&!c.live&&c.from===week&&Number.isSafeInteger(c.to)&&c.to>week&&c.to<=week+604800&&Object.values(c.values||{}).length>=2&&Object.values(c.values||{}).every(v=>number(v)!==null&&v<=c.to-week);
+const cohort=valid(cached)&&(!derived||cached.to>derived.to||cached.to===derived.to&&Object.keys(cached.values).length>=Object.keys(derived.values).length)?cached:derived;
+const samples=cohort?Object.values(cohort.values):[],mean=samples.length?samples.reduce((a,b)=>a+b,0)/samples.length:0;
+for(const x of rows){
+const points={energy:stackEnergyPoints(x.energy,week,x.energyPoints),nerve:number(x.nervePoints),playtime:mean>0&&number(cohort.values[x.id])!==null?20*cohort.values[x.id]/mean:(!playScores?.[week]?.[x.id]?.live?number(playScores?.[week]?.[x.id]?.points):null),oc:number(x.ocPoints),donator:x.donator==='active'?5:x.donator==='inactive'?0:null,event:number(x.eventPoints)};
+const mine=byMember.get(x.id)||{};mine[new Date((week+604800)*1000).toISOString()]=points;byMember.set(x.id,mine);
+}
+}
+const out=new Map();
+for(const [id,mine] of byMember){
+const v=historyAverage(mine,current*1000,weeks);
+if(!v.recorded)continue;
+const subtotals=Object.values(mine).map(row=>Object.values(row).filter(x=>number(x)!==null)).filter(x=>x.length).map(x=>x.reduce((a,b)=>a+b,0));
+out.set(id,{...v,recordedAverage:subtotals.reduce((a,b)=>a+b,0)/subtotals.length});
+}
+return out;
 }
 function leaderHistoricalOrder(roster,averages,query,mode){
- const q=query.trim().toLowerCase(),val=m=>averages.get(m.id);
- return roster.filter(m=>!q||m.name.toLowerCase().includes(q)||String(m.id).includes(q)).sort((a,b)=>{
-  if(mode==='name')return a.name.localeCompare(b.name);
-  const x=val(a),y=val(b),tier=v=>!v?0:v.average===null?1:2;
-  return tier(y)-tier(x)||((y?.average??y?.recordedAverage??0)-(x?.average??x?.recordedAverage??0))||a.name.localeCompare(b.name);
- });
+const q=query.trim().toLowerCase(),val=m=>averages.get(m.id);
+return roster.filter(m=>!q||m.name.toLowerCase().includes(q)||String(m.id).includes(q)).sort((a,b)=>{
+if(mode==='name')return a.name.localeCompare(b.name);
+const x=val(a),y=val(b),tier=v=>!v?0:v.average===null?1:2;
+return tier(y)-tier(x)||((y?.average??y?.recordedAverage??0)-(x?.average??x?.recordedAverage??0))||a.name.localeCompare(b.name);
+});
 }
 const HISTORY_RANGES=[[1,'Last week'],[4,'Last month'],[13,'Last 3 months'],[26,'Last 6 months'],[52,'Last year']];
 let leaderQuery='',leaderMode='score',leaderExpanded=new Set(),leaderHistoryRange=0;
 function renderLeadership(body){
- const box=el('section');box.className='rrr-section';body.append(box);
- const c=get('sharedHQ',null);
- 
- if(!isHQLeader(report?.id)||c?.owner!==report?.id){box.append(el('p','Waiting for HQ sync'));return;}
- if(report.id===HQ_OWNER){const control=el('details');control.append(el('summary','Manage leadership'));const refreshRoles=el('button','Load enrolled members'),rolesList=el('div');control.append(refreshRoles,rolesList);box.append(control);refreshRoles.onclick=async()=>{const token=get('hqToken',''),epoch=generation;try{const data=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(epoch!==generation||token!==get('hqToken','')||report?.id!==HQ_OWNER)return;rolesList.replaceChildren();for(const m of c.roster.filter(x=>x.id!==HQ_OWNER)){const entry=data.members?.find(x=>x.id===m.id);if(!entry)continue;const row=el('div'),button=el('button',entry.role==='leader'?'Remove leadership':'Promote to leadership');row.className='rrr-row';row.append(el('span',m.name),button);button.onclick=async()=>{if(!confirm(button.textContent+' for '+m.name+'?'))return;button.disabled=true;try{const result=await hqRequest('POST',token,{id:m.id,role:entry.role==='leader'?'member':'leader'},HQ_URL.replace('/report','/roles'));if(result.accepted!==true)throw Error('not accepted');refreshRoles.click();}catch{button.disabled=false;button.textContent='Failed — retry';}};rolesList.append(row);}}catch{rolesList.textContent='Could not load roles.';}};}
- const roster=c.roster,saved=latestMemberReports(c.history),current=windowFor(Date.now()).start/1000;
- const synced=el('small',[...saved.values()].filter(x=>x.weekStart===current).length+' / '+roster.length+' synced this week · '+leaderDate(Math.floor(c.at/1000)));synced.append(infoButton(PACE_HELP));box.append(synced);
- const search=el('input');search.type='search';search.placeholder='Find member';search.value=leaderQuery;
- const range=el('select');range.setAttribute('aria-label','Member score period');
- for(const [n,label] of [[0,'Current week'],...HISTORY_RANGES]){const o=el('option',label);o.value=String(n);range.append(o);}range.value=String(leaderHistoryRange);
- const sort=el('button',leaderMode==='score'?'Highest score':'Name');const list=el('div'),period=el('small');
- function draw(){
- list.replaceChildren();const weeks=leaderHistoryRange,averages=weeks?leaderHistorical(c.history,c.play,roster,current,weeks,c.playScores):null;
- synced.hidden=Boolean(weeks);period.hidden=!weeks;
- if(weeks)period.textContent=averages.size+' / '+roster.length+' members with recorded history';
- const ordered=weeks?leaderHistoricalOrder(roster,averages,leaderQuery,leaderMode):leaderOrder(roster,saved,leaderQuery,leaderMode);
- for(const m of ordered){
- if(weeks){
-  const v=averages.get(m.id);
-  if(!v){const row=el('div');row.className='rrr-row';row.append(el('span',m.name),el('small','No data'));list.append(row);continue;}
-  const d=el('details'),key='history:'+weeks+':'+m.id;d.open=leaderExpanded.has(key);d.ontoggle=()=>{if(d.open)leaderExpanded.add(key);else leaderExpanded.delete(key);};
-  const score=v.average??v.recordedAverage;
-  d.append(el('summary',m.name+' | '+previewLabel(score)+' / 100'+(v.average===null?' · partial':'')));
-  const coverage=el('small',v.recorded+' / '+weeks+' weeks recorded'+(v.complete<v.recorded?' · '+v.complete+' complete breakdowns':''));
-  coverage.append(infoButton('Average of recorded weeks with all six categories, when available. Otherwise this is an average recorded subtotal, not a complete score. Category bars average all available values independently. Missing weeks are excluded; recorded weeks may still contain partial activity.'));d.append(coverage);bars(d,v.points);list.append(d);continue;
- }
- const x=saved.get(m.id);if(!x){const row=el('div');row.className='rrr-row';const name=el('span');name.append(paceMark({state:'unknown',label:'Not enough data'}),document.createTextNode(' '+m.name));row.append(name,el('small',c.connected?.includes(m.id)?'Connected · collecting':'Pending'));list.append(row);continue;}
- const d=el('details');d.open=leaderExpanded.has(m.id);d.ontoggle=()=>{if(d.open)leaderExpanded.add(m.id);else leaderExpanded.delete(m.id);};
- const summary=el('summary'),points=memberPoints(x),pace=memberPace(x,points,Date.now()/1000);summary.append(paceMark(pace),document.createTextNode(' '+m.name+' | '+previewLabel(leaderTotal(x))+' / 100'+(x.weekStart!==current?' · previous week':'')));d.append(summary);renderLeaderSnapshot(d,x);list.append(d);
- }}
- range.onchange=()=>{leaderHistoryRange=Number(range.value);draw();};search.oninput=()=>{leaderQuery=search.value;draw();};sort.onclick=()=>{leaderMode=leaderMode==='score'?'name':'score';sort.textContent=leaderMode==='score'?'Highest score':'Name';draw();};box.append(range,search,sort,period,list);draw();
+const box=el('section');box.className='rrr-section';body.append(box);
+const c=get('sharedHQ',null);
+
+if(!isHQLeader(report?.id)||c?.owner!==report?.id){box.append(el('p','Waiting for HQ sync'));return;}
+if(report.id===HQ_OWNER){const control=el('details');control.append(el('summary','Manage leadership'));const refreshRoles=el('button','Load enrolled members'),rolesList=el('div');control.append(refreshRoles,rolesList);box.append(control);refreshRoles.onclick=async()=>{const token=get('hqToken',''),epoch=generation;try{const data=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(epoch!==generation||token!==get('hqToken','')||report?.id!==HQ_OWNER)return;rolesList.replaceChildren();for(const m of c.roster.filter(x=>x.id!==HQ_OWNER)){const entry=data.members?.find(x=>x.id===m.id);if(!entry)continue;const row=el('div'),button=el('button',entry.role==='leader'?'Remove leadership':'Promote to leadership');row.className='rrr-row';row.append(el('span',m.name),button);button.onclick=async()=>{if(!confirm(button.textContent+' for '+m.name+'?'))return;button.disabled=true;try{const result=await hqRequest('POST',token,{id:m.id,role:entry.role==='leader'?'member':'leader'},HQ_URL.replace('/report','/roles'));if(result.accepted!==true)throw Error('not accepted');refreshRoles.click();}catch{button.disabled=false;button.textContent='Failed — retry';}};rolesList.append(row);}}catch{rolesList.textContent='Could not load roles.';}};}
+const roster=c.roster,saved=latestMemberReports(c.history),current=windowFor(Date.now()).start/1000;
+const synced=el('small',[...saved.values()].filter(x=>x.weekStart===current).length+' / '+roster.length+' synced this week · '+leaderDate(Math.floor(c.at/1000)));synced.append(infoButton(PACE_HELP));box.append(synced);
+const search=el('input');search.type='search';search.placeholder='Find member';search.value=leaderQuery;
+const range=el('select');range.setAttribute('aria-label','Member score period');
+for(const [n,label] of [[0,'Current week'],...HISTORY_RANGES]){const o=el('option',label);o.value=String(n);range.append(o);}range.value=String(leaderHistoryRange);
+const sort=el('button',leaderMode==='score'?'Highest score':'Name');const list=el('div'),period=el('small');
+function draw(){
+list.replaceChildren();const weeks=leaderHistoryRange,averages=weeks?leaderHistorical(c.history,c.play,roster,current,weeks,c.playScores):null;
+synced.hidden=Boolean(weeks);period.hidden=!weeks;
+if(weeks)period.textContent=averages.size+' / '+roster.length+' members with recorded history';
+const ordered=weeks?leaderHistoricalOrder(roster,averages,leaderQuery,leaderMode):leaderOrder(roster,saved,leaderQuery,leaderMode);
+for(const m of ordered){
+if(weeks){
+const v=averages.get(m.id);
+if(!v){const row=el('div');row.className='rrr-row';row.append(el('span',m.name),el('small','No data'));list.append(row);continue;}
+const d=el('details'),key='history:'+weeks+':'+m.id;d.open=leaderExpanded.has(key);d.ontoggle=()=>{if(d.open)leaderExpanded.add(key);else leaderExpanded.delete(key);};
+const score=v.average??v.recordedAverage;
+d.append(el('summary',m.name+' | '+previewLabel(score)+' / 100'+(v.average===null?' · partial':'')));
+const coverage=el('small',v.recorded+' / '+weeks+' weeks recorded'+(v.complete<v.recorded?' · '+v.complete+' complete breakdowns':''));
+coverage.append(infoButton('Average of recorded weeks with all six categories, when available. Otherwise this is an average recorded subtotal, not a complete score. Category bars average all available values independently. Missing weeks are excluded; recorded weeks may still contain partial activity.'));d.append(coverage);bars(d,v.points);list.append(d);continue;
+}
+const x=saved.get(m.id);if(!x){const row=el('div');row.className='rrr-row';const name=el('span');name.append(paceMark({state:'unknown',label:'Not enough data'}),document.createTextNode(' '+m.name));row.append(name,el('small',c.connected?.includes(m.id)?'Connected · collecting':'Pending'));list.append(row);continue;}
+const d=el('details');d.open=leaderExpanded.has(m.id);d.ontoggle=()=>{if(d.open)leaderExpanded.add(m.id);else leaderExpanded.delete(m.id);};
+const summary=el('summary'),points=memberPoints(x),pace=memberPace(x,points,Date.now()/1000);summary.append(paceMark(pace),document.createTextNode(' '+m.name+' | '+previewLabel(leaderTotal(x))+' / 100'+(x.weekStart!==current?' · previous week':'')));d.append(summary);renderLeaderSnapshot(d,x);list.append(d);
+}}
+range.onchange=()=>{leaderHistoryRange=Number(range.value);draw();};search.oninput=()=>{leaderQuery=search.value;draw();};sort.onclick=()=>{leaderMode=leaderMode==='score'?'name':'score';sort.textContent=leaderMode==='score'?'Highest score':'Name';draw();};box.append(range,search,sort,period,list);draw();
 }
 function archiveScores(r){
- if(!r||r.status?.startsWith('Cached'))return;
- const key=r.id,all=get('scoreHistory',{}),mine={...all[key]};
- const activeCutoff=r.cutoff;if(activeCutoff){const p=reportPreview(r).points,old=mine[activeCutoff]||{};mine[activeCutoff]={...old,...Object.fromEntries(Object.entries(p).filter(([k,v])=>number(v)!==null))};}const cutoff=r.previousWeek?.cutoff;if(cutoff){const p=reportPreview(r,true).points,old=mine[cutoff]||{};mine[cutoff]={...old,...Object.fromEntries(Object.entries(p).filter(([k,v])=>number(v)!==null))};}
- const keys=Object.keys(mine).sort().reverse();for(const k of keys.slice(53))delete mine[k];set('scoreHistory',{...all,[key]:mine});
+if(!r||r.status?.startsWith('Cached'))return;
+const key=r.id,all=get('scoreHistory',{}),mine={...all[key]};
+const activeCutoff=r.cutoff;if(activeCutoff){const p=reportPreview(r).points,old=mine[activeCutoff]||{};mine[activeCutoff]={...old,...Object.fromEntries(Object.entries(p).filter(([k,v])=>number(v)!==null))};}const cutoff=r.previousWeek?.cutoff;if(cutoff){const p=reportPreview(r,true).points,old=mine[cutoff]||{};mine[cutoff]={...old,...Object.fromEntries(Object.entries(p).filter(([k,v])=>number(v)!==null))};}
+const keys=Object.keys(mine).sort().reverse();for(const k of keys.slice(53))delete mine[k];set('scoreHistory',{...all,[key]:mine});
 }
 
- function readURL(path){
- const u=new URL(path,'https://api.torn.com');
- if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
- const allowed={'/user/':['selections'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
- const names=allowed[u.pathname]||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
- u.searchParams.delete('key');
- for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
- if(u.pathname==='/user/'&&!['profile','bars','bars,cooldowns'].includes(u.searchParams.get('selections')))throw Error('Unapproved selection');
- if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
- u.searchParams.set('comment','RRR Performance Tracker');return u;
+function readURL(path){
+const u=new URL(path,'https://api.torn.com');
+if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
+const allowed={'/user/':['selections'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
+const names=allowed[u.pathname]||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
+u.searchParams.delete('key');
+for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
+if(u.pathname==='/user/'&&!['profile','bars','bars,cooldowns'].includes(u.searchParams.get('selections')))throw Error('Unapproved selection');
+if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
+u.searchParams.set('comment','RRR Performance Tracker');return u;
 }
 function api(path,key){return new Promise((resolve,reject)=>{const u=readURL(path);u.searchParams.set('key',key);const timer=setTimeout(()=>reject(Error('Connection timed out')),25000);GM_xmlhttpRequest({method:'GET',url:u.href,timeout:20000,onload:r=>{clearTimeout(timer);try{if(r.status!==200)throw Error('API unavailable');const j=JSON.parse(r.responseText);if(j.error)throw Error('Torn API error '+j.error.code);resolve(j);}catch(e){reject(e);}},onerror:()=>{clearTimeout(timer);reject(Error('Connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('Connection timed out'));}});});}
 let panel,badge,busy=false,report=null,reportKey=null,generation=0,queued=false,progress='Ready';
@@ -742,79 +721,77 @@ function hqMetric(label,value,target){const card=el('div');card.className='rrr-m
 function renderScoreCard(body,r){const d=el('section');d.className='rrr-section';d.append(el('h3','Score breakdown'));const preview=reportPreview(r);bars(d,preview.points);if(preview.retained?.length)d.append(el('small','Saved scores shown while updating'));if(r.ocBackfill?.retained||(!r.ocBackfill||r.ocBackfill.error||r.ocBackfill.more||r.ocBackfill.current?.missing!==0)&&reportPreview(r).points.oc!==null)d.append(el('small','Organized crimes: saved or observed score · history updating'));if(r.verifiedEvents?.current?.retained)d.append(el('small','War / chain: last recorded score · awaiting verification'));body.append(d);}
 function futureMenu(parent,title,items){const d=el('details');d.append(el('summary',title));for(const label of items){const b=el('button',label+' · Coming soon');b.type='button';b.disabled=true;d.append(b);}parent.append(d);}
 function validDraft(kind,v){
- if(kind==='afk'){const day=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(Date.parse(s)).toISOString().slice(0,10)===s;return day(v.start)&&day(v.end)&&v.start<=v.end&&typeof v.note==='string'&&v.note.length<=300;}
- if(kind==='funds')return Number.isSafeInteger(v.amount)&&v.amount>0&&v.amount<=1000000000000&&typeof v.note==='string'&&v.note.trim().length>0&&v.note.length<=300;
- return false;
+if(kind==='afk'){const day=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(Date.parse(s)).toISOString().slice(0,10)===s;return day(v.start)&&day(v.end)&&v.start<=v.end&&typeof v.note==='string'&&v.note.length<=300;}
+if(kind==='funds')return Number.isSafeInteger(v.amount)&&v.amount>0&&v.amount<=1000000000000&&typeof v.note==='string'&&v.note.trim().length>0&&v.note.length<=300;
+return false;
 }
 function renderDraft(parent,r,kind,label){
- const d=el('details');d.className='rrr-draft';d.append(el('summary',label));const saved=get('memberDrafts',{})?.[r.id]?.[kind]??{},fields={};
- const field=(key,type,caption)=>{const l=el('label',caption),x=el(type==='textarea'?'textarea':'input');if(type!=='textarea')x.type=type;x.value=saved[key]??'';if(type==='textarea'){x.maxLength=300;x.rows=2;}if(type==='date')x.setAttribute('aria-label',caption);if(type==='number'){x.min='1';x.step='1';x.inputMode='numeric';}l.append(x);d.append(l);fields[key]=x;};
- if(kind==='afk'){field('start','date','First AFK date (TCT)');field('end','date','Last AFK date (TCT)');}else field('amount','number','Amount ($ Torn cash)');
- field('note','textarea',kind==='afk'?'Optional reason':'Reason for request');
- const status=el('p',Object.keys(saved).length?'Local draft saved. Not sent.':'Private draft only; not sent to leadership.');
- const save=el('button','Save draft'),clear=el('button','Clear draft');save.type=clear.type='button';
- save.onclick=async()=>{const v=Object.fromEntries(Object.entries(fields).map(([k,x])=>[k,k==='amount'?Number(x.value):x.value]));if(!validDraft(kind,v)){status.textContent='Check dates, amount and reason.';return;}const all=get('memberDrafts',{});set('memberDrafts',{...all,[r.id]:{...all[r.id],[kind]:v}});status.textContent='Saving draft…';save.disabled=clear.disabled=true;try{await nativeQueue;const persisted=native?await native.get('rrr.memberDrafts',null):GM_getValue('rrr.memberDrafts',null);const actual=persisted?.[r.id]?.[kind];if(nativeFailed||!actual||Object.keys(v).some(k=>actual[k]!==v[k]))throw Error('Draft not persisted');status.textContent='Draft saved on this device. Not sent.';}catch{status.textContent='Could not verify draft save. Please retry.';}finally{save.disabled=clear.disabled=false;}};
- clear.onclick=()=>{const all=get('memberDrafts',{}),mine={...all[r.id]};delete mine[kind];set('memberDrafts',{...all,[r.id]:mine});for(const x of Object.values(fields))x.value='';status.textContent='Draft cleared.';};d.append(save,clear,status);parent.append(d);
+const d=el('details');d.className='rrr-draft';d.append(el('summary',label));const saved=get('memberDrafts',{})?.[r.id]?.[kind]??{},fields={};
+const field=(key,type,caption)=>{const l=el('label',caption),x=el(type==='textarea'?'textarea':'input');if(type!=='textarea')x.type=type;x.value=saved[key]??'';if(type==='textarea'){x.maxLength=300;x.rows=2;}if(type==='date')x.setAttribute('aria-label',caption);if(type==='number'){x.min='1';x.step='1';x.inputMode='numeric';}l.append(x);d.append(l);fields[key]=x;};
+if(kind==='afk'){field('start','date','First AFK date (TCT)');field('end','date','Last AFK date (TCT)');}else field('amount','number','Amount ($ Torn cash)');
+field('note','textarea',kind==='afk'?'Optional reason':'Reason for request');
+const status=el('p',Object.keys(saved).length?'Local draft saved. Not sent.':'Private draft only; not sent to leadership.');
+const save=el('button','Save draft'),clear=el('button','Clear draft');save.type=clear.type='button';
+save.onclick=async()=>{const v=Object.fromEntries(Object.entries(fields).map(([k,x])=>[k,k==='amount'?Number(x.value):x.value]));if(!validDraft(kind,v)){status.textContent='Check dates, amount and reason.';return;}const all=get('memberDrafts',{});set('memberDrafts',{...all,[r.id]:{...all[r.id],[kind]:v}});status.textContent='Saving draft…';save.disabled=clear.disabled=true;try{await nativeQueue;const persisted=native?await native.get('rrr.memberDrafts',null):GM_getValue('rrr.memberDrafts',null);const actual=persisted?.[r.id]?.[kind];if(nativeFailed||!actual||Object.keys(v).some(k=>actual[k]!==v[k]))throw Error('Draft not persisted');status.textContent='Draft saved on this device. Not sent.';}catch{status.textContent='Could not verify draft save. Please retry.';}finally{save.disabled=clear.disabled=false;}};
+clear.onclick=()=>{const all=get('memberDrafts',{}),mine={...all[r.id]};delete mine[kind];set('memberDrafts',{...all,[r.id]:mine});for(const x of Object.values(fields))x.value='';status.textContent='Draft cleared.';};d.append(save,clear,status);parent.append(d);
 }
 
 function historyAverage(mine,end,weeks){
- const keys=['energy','nerve','playtime','oc','donator','event'],rows=[];
- for(let i=0;i<weeks;i++){const row=mine[new Date(end-i*7*DAY).toISOString()];if(row&&keys.some(k=>number(row[k])!==null))rows.push(row);}
- const complete=rows.filter(row=>keys.every(k=>number(row[k])!==null));
- const points={},coverage={};for(const k of keys){const values=rows.map(row=>number(row[k])).filter(v=>v!==null);coverage[k]=values.length;points[k]=values.length?values.reduce((a,b)=>a+b,0)/values.length:null;}
- const average=complete.length?complete.reduce((sum,row)=>sum+keys.reduce((n,k)=>n+row[k],0),0)/complete.length:null;
- return {points,coverage,average,recorded:rows.length,complete:complete.length,weeks};
+const keys=['energy','nerve','playtime','oc','donator','event'],rows=[];
+for(let i=0;i<weeks;i++){const row=mine[new Date(end-i*7*DAY).toISOString()];if(row&&keys.some(k=>number(row[k])!==null))rows.push(row);}
+const complete=rows.filter(row=>keys.every(k=>number(row[k])!==null));
+const points={},coverage={};for(const k of keys){const values=rows.map(row=>number(row[k])).filter(v=>v!==null);coverage[k]=values.length;points[k]=values.length?values.reduce((a,b)=>a+b,0)/values.length:null;}
+const average=complete.length?complete.reduce((sum,row)=>sum+keys.reduce((n,k)=>n+row[k],0),0)/complete.length:null;
+return {points,coverage,average,recorded:rows.length,complete:complete.length,weeks};
 }
 let historyRange=1;
 function renderMemberMenu(body,r,faction,leadership){
- const h=el('section');h.className='rrr-section';
- const select=el('select');for(const [n,label] of HISTORY_RANGES){const o=el('option',label);o.value=String(n);select.append(o);}select.value=String(historyRange);const out=el('div');
- const draw=()=>{out.replaceChildren();const mine=get('scoreHistory',{})[r.id]||{},v=historyAverage(mine,windowFor(Date.now()).start,historyRange);
- if(!v.recorded){out.append(el('p','No data available for this period.'));return;}
- const card=el('div');card.className='rrr-overview';card.append(el('p','Average weekly score'),Object.assign(el('strong',v.average===null?'Unavailable':previewLabel(v.average)+' / 100'),{className:'rrr-score'}),el('small',v.recorded+' / '+v.weeks+' weeks recorded'));
- if(v.recorded<v.weeks)card.append(el('small','Data unavailable for '+(v.weeks-v.recorded)+' week(s).'));
- if(v.complete<v.recorded)card.append(el('small','Average based on '+v.complete+' complete score breakdown(s).'));
- out.append(card);bars(out,v.points);};select.onchange=()=>{historyRange=Number(select.value);draw();};h.append(select,out);body.append(h);draw();
- // Unreleased tools stay out of the live navigation.
- 
- 
+const h=el('section');h.className='rrr-section';
+const select=el('select');for(const [n,label] of HISTORY_RANGES){const o=el('option',label);o.value=String(n);select.append(o);}select.value=String(historyRange);const out=el('div');
+const draw=()=>{out.replaceChildren();const mine=get('scoreHistory',{})[r.id]||{},v=historyAverage(mine,windowFor(Date.now()).start,historyRange);
+if(!v.recorded){out.append(el('p','No data available for this period.'));return;}
+const card=el('div');card.className='rrr-overview';card.append(el('p','Average weekly score'),Object.assign(el('strong',v.average===null?'Unavailable':previewLabel(v.average)+' / 100'),{className:'rrr-score'}),el('small',v.recorded+' / '+v.weeks+' weeks recorded'));
+if(v.recorded<v.weeks)card.append(el('small','Data unavailable for '+(v.weeks-v.recorded)+' week(s).'));
+if(v.complete<v.recorded)card.append(el('small','Average based on '+v.complete+' complete score breakdown(s).'));
+out.append(card);bars(out,v.points);};select.onchange=()=>{historyRange=Number(select.value);draw();};h.append(select,out);body.append(h);draw();
+
+
 }
 
 function cachedReport(saved){return {...saved,status:'Cached; awaiting refresh'};}
 
-// Solo alpha: explicit opt-in, aggregate-only transport; never forward the Torn key.
 const HQ_URL='https://renegade-hq.kukulies.workers.dev/v1/beta/report', HQ_HOUR=3600000;
 function hqPayload(r,supportsEnergy=false){
- if(!positiveId(r?.id)||r.faction!==FACTION||!r.week||r.status?.startsWith('Cached'))return null;
- const weekStart=Date.parse(r.start)/1000,asOf=Math.floor(Date.parse(r.coverage?.asOf)/1000);
- if(!Number.isSafeInteger(weekStart)||!Number.isSafeInteger(asOf)||asOf<weekStart||asOf>=weekStart+604800)return null;
- const e=energyEvidence(r.week,r.attackEvidence?.current), metric=v=>number(v)!==null&&v<=10000000?v:null;
- return {weekStart,asOf,id:r.id,faction:r.faction,gym:metric(r.week.gym),nerve:metric(r.week.nerve),energy:metric(e.total),warEnergy:metric(e.war),chainEnergy:metric(e.chainEnergy),playSeconds:metric(r.playtime?.current?.seconds),ocSeconds:metric(r.ocBackfill?.current?.seconds),donator:['active','inactive'].includes(r.donator)?r.donator:'pending',...(supportsEnergy?{energyPoints:metric(reportPreview(r,false,false).points.energy)}:{}),nervePoints:metric(reportPreview(r,false,false).points.nerve),ocPoints:metric(reportPreview(r,false,false).points.oc),eventPoints:metric(reportPreview(r,false,false).points.event),playFrom:r.playtime?.current?.from??null,playTo:r.playtime?.current?.to??null,subtotal:metric((()=>{const p=reportPreview(r,false,false);return p.subtotal===null?null:p.subtotal-(p.points.playtime??0)-(p.points.energy??0)+(e.total===null?0:40*e.total/4200);})())};
+if(!positiveId(r?.id)||r.faction!==FACTION||!r.week||r.status?.startsWith('Cached'))return null;
+const weekStart=Date.parse(r.start)/1000,asOf=Math.floor(Date.parse(r.coverage?.asOf)/1000);
+if(!Number.isSafeInteger(weekStart)||!Number.isSafeInteger(asOf)||asOf<weekStart||asOf>=weekStart+604800)return null;
+const e=energyEvidence(r.week,r.attackEvidence?.current), metric=v=>number(v)!==null&&v<=10000000?v:null;
+return {weekStart,asOf,id:r.id,faction:r.faction,gym:metric(r.week.gym),nerve:metric(r.week.nerve),energy:metric(e.total),warEnergy:metric(e.war),chainEnergy:metric(e.chainEnergy),playSeconds:metric(r.playtime?.current?.seconds),ocSeconds:metric(r.ocBackfill?.current?.seconds),donator:['active','inactive'].includes(r.donator)?r.donator:'pending',...(supportsEnergy?{energyPoints:metric(reportPreview(r,false,false).points.energy)}:{}),nervePoints:metric(reportPreview(r,false,false).points.nerve),ocPoints:metric(reportPreview(r,false,false).points.oc),eventPoints:metric(reportPreview(r,false,false).points.event),playFrom:r.playtime?.current?.from??null,playTo:r.playtime?.current?.to??null,subtotal:metric((()=>{const p=reportPreview(r,false,false);return p.subtotal===null?null:p.subtotal-(p.points.playtime??0)-(p.points.energy??0)+(e.total===null?0:40*e.total/4200);})())};
 }
 function hqError(e){const m=e?.message;return /^(HTTP [1-5][0-9]{2}|timeout|connection failed|invalid response|report not accepted)$/.test(m)?m:'unexpected error';}
 function hqRequest(method,token,payload,url=HQ_URL,scheme='Bearer'){return new Promise((resolve,reject)=>{
- const timer=setTimeout(()=>reject(Error('timeout')),20000);
- GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-Type':'application/json'},...(method==='POST'?{data:JSON.stringify(payload)}:{}),timeout:15000,onload:r=>{clearTimeout(timer);if(r.status<200||r.status>=300){reject(Error('HTTP '+r.status));return;}try{resolve(JSON.parse(r.responseText));}catch{reject(Error('invalid response'));}},onerror:()=>{clearTimeout(timer);reject(Error('connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('timeout'));}});
- });}
+const timer=setTimeout(()=>reject(Error('timeout')),20000);
+GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-Type':'application/json'},...(method==='POST'?{data:JSON.stringify(payload)}:{}),timeout:15000,onload:r=>{clearTimeout(timer);if(r.status<200||r.status>=300){reject(Error('HTTP '+r.status));return;}try{resolve(JSON.parse(r.responseText));}catch{reject(Error('invalid response'));}},onerror:()=>{clearTimeout(timer);reject(Error('connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('timeout'));}});
+});}
 let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
 function clearHQ(){try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
 async function syncHQ(r){
- let token=get('hqToken','');let payload=hqPayload(r);const now=Date.now(),epoch=generation;
- if((!token&&!get('hqConsent',false))||hqBusy||nativeFailed||reportKey!==get('key','')||(get('hqUploadVersion','')===VERSION&&now-(get('hqLast',0)||0)<HQ_HOUR)||now-(get('hqAttempt',0)||0)<300000)return;
- hqBusy=true;set('hqAttempt',now);hqStatus('HQ sync: sending private aggregate...');
- try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(payload){try{const capability=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;if(capability.id===r.id&&capability.capabilities?.energyPoints===true)payload=hqPayload(r,true);}catch{if(epoch!==generation||token!==get('hqToken',''))return;}}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
- catch(e){if(epoch===generation&&token===get('hqToken','')&&/HTTP (401|403)/.test(e?.message||'')){del('hqExpiry');del('hqRole');del('sharedHQ');del('hqCohorts');}if(epoch===generation&&token===get('hqToken',''))hqStatus('HQ upload failed: '+hqError(e)+'; retry in at least 5 minutes.');}finally{hqBusy=false;if(epoch===generation&&panel?.querySelector('#rrr-setup-hq-status'))render();}
+let token=get('hqToken','');let payload=hqPayload(r);const now=Date.now(),epoch=generation;
+if((!token&&!get('hqConsent',false))||hqBusy||nativeFailed||reportKey!==get('key','')||(get('hqUploadVersion','')===VERSION&&now-(get('hqLast',0)||0)<HQ_HOUR)||now-(get('hqAttempt',0)||0)<300000)return;
+hqBusy=true;set('hqAttempt',now);hqStatus('HQ sync: sending private aggregate...');
+try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(payload){try{const capability=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;if(capability.id===r.id&&capability.capabilities?.energyPoints===true)payload=hqPayload(r,true);}catch{if(epoch!==generation||token!==get('hqToken',''))return;}}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
+catch(e){if(epoch===generation&&token===get('hqToken','')&&/HTTP (401|403)/.test(e?.message||'')){del('hqExpiry');del('hqRole');del('sharedHQ');del('hqCohorts');}if(epoch===generation&&token===get('hqToken',''))hqStatus('HQ upload failed: '+hqError(e)+'; retry in at least 5 minutes.');}finally{hqBusy=false;if(epoch===generation&&panel?.querySelector('#rrr-setup-hq-status'))render();}
 }
 function renderHQ(settings){
- if(!positiveId(report?.id)||report.faction!==FACTION)return;
- const box=el('details');box.open=!get('hqToken','')&&!get('hqConsent',false);box.append(el('summary','HQ connection'));
- const save=el('button',get('hqToken','')?'Enable automatic membership verification':'Connect HQ automatically');save.onclick=()=>{if(!get('key',''))return;set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');hqStatus('Connecting HQ...');refresh(true);};
- const off=el('button','Disconnect HQ sync');off.onclick=()=>{clearHQ();set('hqConsent',false);hqStatus('HQ sync disabled; server history retained.');render();};
- const status=el('p',get('hqStatus','HQ sync disabled'));status.id='rrr-hq-status';
- const read=el('button','Check stored HQ report');read.onclick=async()=>{const token=get('hqToken',''),epoch=generation;if(!token)return;try{const data=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;const rows=Array.isArray(data.reports)?data.reports:[];const latest=rows.find(x=>x.report?.id===report?.id&&x.report?.faction===FACTION);status.textContent=latest?'HQ stored report: '+new Date(latest.report.asOf*1000).toISOString()+' | Gym '+(latest.report.gym??'Pending')+' | Recorded score subtotal '+(latest.report.subtotal??'Pending'):'HQ connected; no stored report yet. '+get('hqStatus','');}catch{status.textContent='HQ read failed; retry connection.';}};
- const retry=el('button','Retry upload now');retry.onclick=()=>{if(!get('hqToken','')&&!get('hqConsent',false))return;if(hqBusy)return;if(get('hqLast',0)&&Date.now()-get('hqLast',0)<HQ_HOUR){hqStatus('HQ already uploaded within the hour.');return;}del('hqAttempt');hqStatus('HQ retry queued; refreshing report.');refresh(true);};
- if(!get('hqToken','')||!get('hqVerifyConsent',false))box.append(el('p','Connect once: your Torn API key is sent to the private Renegade HQ server over HTTPS to validate your identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity aggregates and timestamps sync hourly while active and are visible to authorized leadership. Disconnect stops uploads; existing history remains.'),save);box.append(status,off,read,retry);settings.append(box);
+if(!positiveId(report?.id)||report.faction!==FACTION)return;
+const box=el('details');box.open=!get('hqToken','')&&!get('hqConsent',false);box.append(el('summary','HQ connection'));
+const save=el('button',get('hqToken','')?'Enable automatic membership verification':'Connect HQ automatically');save.onclick=()=>{if(!get('key',''))return;set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');hqStatus('Connecting HQ...');refresh(true);};
+const off=el('button','Disconnect HQ sync');off.onclick=()=>{clearHQ();set('hqConsent',false);hqStatus('HQ sync disabled; server history retained.');render();};
+const status=el('p',get('hqStatus','HQ sync disabled'));status.id='rrr-hq-status';
+const read=el('button','Check stored HQ report');read.onclick=async()=>{const token=get('hqToken',''),epoch=generation;if(!token)return;try{const data=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;const rows=Array.isArray(data.reports)?data.reports:[];const latest=rows.find(x=>x.report?.id===report?.id&&x.report?.faction===FACTION);status.textContent=latest?'HQ stored report: '+new Date(latest.report.asOf*1000).toISOString()+' | Gym '+(latest.report.gym??'Pending')+' | Recorded score subtotal '+(latest.report.subtotal??'Pending'):'HQ connected; no stored report yet. '+get('hqStatus','');}catch{status.textContent='HQ read failed; retry connection.';}};
+const retry=el('button','Retry upload now');retry.onclick=()=>{if(!get('hqToken','')&&!get('hqConsent',false))return;if(hqBusy)return;if(get('hqLast',0)&&Date.now()-get('hqLast',0)<HQ_HOUR){hqStatus('HQ already uploaded within the hour.');return;}del('hqAttempt');hqStatus('HQ retry queued; refreshing report.');refresh(true);};
+if(!get('hqToken','')||!get('hqVerifyConsent',false))box.append(el('p','Connect once: your Torn API key is sent to the private Renegade HQ server over HTTPS to validate your identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity aggregates and timestamps sync hourly while active and are visible to authorized leadership. Disconnect stops uploads; existing history remains.'),save);box.append(status,off,read,retry);settings.append(box);
 }
 
 let hqTab='performance',settingsVisible=false;
@@ -826,318 +803,357 @@ function mergeCache(c,id,rows,start,end){const old=c?.schema===5&&c.id===id&&Arr
 function cachePlan(c,id,start,now){return c?.schema===5&&c.id===id&&c.start<=start&&Number.isFinite(c.until)&&c.until>=start&&c.until<=now&&Array.isArray(c.rows)?Math.max(start,c.until-3600):start;}
 async function refresh(manual=false,ocOnly=false){if(busy){if(manual)showProgress(progress+' (already running)');return;}const key=get('key','');if(!key)return;if(ocOnly&&!canPoll(get('lastPoll',null),Date.now(),manual))return;set('lastPoll',Date.now());if(!ocOnly)set('lastFullPoll',Date.now());busy=true;const epoch=generation;if(!ocOnly)showProgress('Checking profile...');try{const p=await api('/user/?selections=profile',key);if(epoch!==generation||key!==get('key',''))return;const faction=Number(p.faction?.faction_id);if(!Number.isSafeInteger(p.player_id)||p.player_id<=0||typeof p.name!=='string'||!p.name.trim()||!Number.isFinite(faction)){showProgress('Profile incomplete; saved report retained.');return;}if(faction!==FACTION){set('status',null);del('sharedHQ');report=null;showProgress('Profile did not match RRR or was incomplete.');renderBadge();if(ocOnly)render();return;}if(report&&(report.id!==p.player_id||reportKey!==key)){del('sharedHQ');report=null;render();}if(!ocOnly)showProgress('Checking organized crime...');let oc='pending';try{oc=ocStatus(await api('/v2/user/organizedcrime',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const observedAt=Date.now();set('status',{faction,oc,available:typeof p.status?.state==='string'&&p.status.state.trim().toLowerCase()==='okay',at:observedAt});set('ocHistory',rememberOC(get('ocHistory',[]),{id:p.player_id,oc,at:observedAt}));renderBadge();if(report&&report.id===p.player_id&&Date.parse(report.start)===windowFor(observedAt).start){report={...currentObservation(report,oc,observedAt),ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id)};set('savedReport',report);archiveScores(report);if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();}if(ocOnly)return;let dailyNerveTarget=null;try{dailyNerveTarget=nerveTarget(await api('/user/?selections=bars',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const asOf=Date.now(),w=windowFor(asOf),prev=priorWindow(asOf);const startSec=Math.floor(prev.start/1000),endSec=Math.floor(asOf/1000),cached=get('logCache',null),scanStart=cachePlan(cached,p.player_id,startSec,endSec),incremental=scanStart>startSec;let logs=[];let pages=0,diagnostic={entries:0,oldest:null,newest:null,gymTitles:0,gymEnergyFields:0,crimeTitles:0,hasPrev:false,gymShapes:[],direction:null},pagination='page limit';try{let next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+Math.floor(asOf/1000);const visited=new Set();let oldestPage=Infinity;diagnostic.direction='timestamp';while(next&&pages<40){showProgress('Reading activity page '+(pages+1)+' of up to 40...');const u=new URL(next,'https://api.torn.com');if(visited.has(u.href)){pagination='timestamp repeated';break;}visited.add(u.href);if(pages)await new Promise(r=>setTimeout(r,1500));if(epoch!==generation||key!==get('key',''))return;const j=await api(u.href,key);if(epoch!==generation||key!==get('key',''))return;if(!Array.isArray(j.log))throw Error('Unknown log response');const timestamps=j.log.map(x=>x?.timestamp).filter(Number.isFinite);const pageOldest=timestamps.length?Math.min(...timestamps):Infinity;if(j.log.length&&timestamps.length!==j.log.length){pagination='missing timestamps';break;}if(pages&&j.log.length&&pageOldest>=oldestPage){pagination='timestamp did not advance';break;}oldestPage=pageOldest;logs.push(...j.log);pages++;diagnostic.hasPrev=Boolean(j._metadata?.links?.prev);if(!j.log.length){pagination='empty older page';break;}if(pageOldest<=scanStart){pagination='requested start reached';break;}if(j.log.length<100&&!diagnostic.hasPrev){pagination='short page; older coverage unconfirmed';break;}next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+pageOldest;}}catch(e){pagination='API or response error';diagnostic.error=/^Torn API error [0-9]+$/.test(e?.message||'')?e.message:['API unavailable','Connection failed','Connection timed out','Unknown log response','Unapproved API endpoint','Unapproved API parameter'].includes(e?.message)?e.message:'Other error';if(!pages)logs=null;}if(epoch!==generation||key!==get('key',''))return;const terminal=['requested start reached','empty older page','short page; older coverage unconfirmed'].includes(pagination);if(!terminal){showProgress('Update incomplete; previous saved report retained. '+pagination);return;}if(logs){diagnostic.energyShapes=[];for(const x of logs){const t=x.details?.title??x.title??'';if(typeof t!=='string'||!(/attack|fight|reviv|hunt|bust/i.test(t)||number(x.data?.energy_used)!==null))continue;const cat=/^gym train/i.test(t)?'gym':/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';const shape={category:cat,type:Number.isInteger(x.log)?x.log:null,fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(diagnostic.energyShapes.length<30&&!diagnostic.energyShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape)))diagnostic.energyShapes.push(shape);}}if(logs&&terminal){const rows=mergeCache(cached,p.player_id,logs,startSec,endSec);set('logCache',{schema:5,id:p.player_id,start:startSec,until:endSec,rows});diagnostic.retainedRows=rows.length;logs=rows.filter(x=>x.timestamp>=startSec);}diagnostic.incremental=incremental;diagnostic.cachedRows=logs?.length??0;diagnostic.outsideEnergy={};for(const x of logs||[]){const t=x.details?.title??'';if(/^Other energy: (attack|revive|hunt|bust|other)$/.test(t)){const k=t.slice(14);const b=diagnostic.outsideEnergy[k]??={count:0,energy:0};b.count++;b.energy+=number(x.data?.energy_used)??0;}}if(logs){diagnostic.entries=logs.length;for(const x of logs){if(Number.isFinite(x?.timestamp)){diagnostic.oldest=diagnostic.oldest===null?x.timestamp:Math.min(diagnostic.oldest,x.timestamp);diagnostic.newest=diagnostic.newest===null?x.timestamp:Math.max(diagnostic.newest,x.timestamp);}const title=x?.details?.title??x?.title??'';if(typeof title==='string'&&/gym|train/i.test(title)){diagnostic.gymTitles++;if((number(x.data?.energy_used)??number(x.data?.energy))!==null)diagnostic.gymEnergyFields++;const shape={type:Number.isInteger(x.log)?x.log:null,trainingTitle:/^gym train/i.test(title),fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(!diagnostic.gymShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape))&&diagnostic.gymShapes.length<12)diagnostic.gymShapes.push(shape);}if(typeof title==='string'&&/^crime\b/i.test(title))diagnostic.crimeTitles++;}}const saved=get('savedReport',null),sameWeek=saved?.id===p.player_id&&saved.start===new Date(w.start).toISOString();let playtime=savedPlay(p.player_id,w.start,saved?.id===p.player_id?mergePlayWindows({},saved,p.player_id,w.start):null),ocBackfill=sameWeek?saved.ocBackfill??null:null,attackEvidence=sameWeek?saved.attackEvidence??null:null,verifiedEvents=sameWeek?saved.verifiedEvents??null:retainEventScores({},saved,p.player_id,w.start),reconciledAt=sameWeek?saved.reconciledAt??null:null;if(saved?.id===p.player_id&&saved.start!==new Date(w.start).toISOString()){archiveScores(saved);del('hqLast');}if(dailyNerveTarget===null&&sameWeek)dailyNerveTarget=saved.dailyNerveTarget??null;reportKey=key;report={playtime,ocBackfill,attackEvidence,verifiedEvents,reconciledAt,schema:'RRR-report-0.18',scoringVersion:7,version:VERSION,source:'member-generated; not independently verified',id:p.player_id,name:p.name,faction,generated:new Date().toISOString(),cutoff:new Date(w.end).toISOString(),start:new Date(w.start).toISOString(),status:'Provisional; incomplete coverage',today:logs?summarize(logs,w.day,asOf):null,week:logs?summarize(logs,w.start,asOf):null,oc,donator:p.donator===1?'active':p.donator===0?'inactive':'pending',score:null,dailyNerveTarget,previousWeek:{start:new Date(prev.start).toISOString(),cutoff:new Date(prev.end).toISOString(),aggregates:logs?summarize(logs,prev.start,prev.end):null},coverage:{pages,maxPages:40,complete:false,pagination,diagnostic,asOf:new Date(asOf).toISOString()},ocObservedAt:new Date(observedAt).toISOString(),eligibleDays:null,ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id&&x.at>=prev.start&&x.at<=asOf),eventIdentifiers:[],pending:['total energy','nerve target','eligible days','event participation','playtime','historical OC compliance','final score']};set('history',remember(get('history',[]),report));if(terminal){set('savedReport',report);archiveScores(report);if(native)await nativeQueue;if(epoch!==generation||key!==get('key',''))return;if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();if(needsReconciliation(saved,p.player_id,w.start,asOf,manual)){void refreshPlaytime(manual);showProgress('Checking organized crime history...');ocBackfill=retainOCBackfill(await readOCHistory(p.player_id,prev,w,key),ocBackfill,w.start);if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill};set('savedReport',report);archiveScores(report);render();showProgress('Checking attack energy evidence...');attackEvidence=await readAttackEvidence(logs,p.player_id,prev,w,key);if(epoch!==generation||key!==get('key',''))return;showProgress('Checking faction event hit coverage...');verifiedEvents=retainEventScores(await readVerifiedEvents(p.player_id,prev,w,key,attackEvidence?.chainList,saved?.id===p.player_id?saved.verifiedEvents:null),saved,p.player_id,w.start);if(epoch!==generation||key!==get('key',''))return;reconciledAt=asOf;}if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill,attackEvidence,verifiedEvents,reconciledAt};set('savedReport',report);set('history',remember(get('history',[]),report));archiveScores(report);void syncHQ(report);}showProgress('Report loaded: '+pages+' pages. '+pagination+(diagnostic.error?' - '+diagnostic.error:''));}catch(e){if(!ocOnly)showProgress('Refresh failed: '+safeError(e));if(epoch===generation&&key===get('key','')){set('status',null);if(ocOnly&&report)report=currentObservation(report,'pending',Date.now());else if(!report||reportKey!==key)report=null;}}finally{busy=false;renderBadge();if(!ocOnly){if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();}else{const line=document.getElementById('rrr-current-oc');if(line){line.textContent='Current OC: '+(report?.oc??'pending');line.dataset.state=report?.oc??'pending';}}if(queued){queued=false;refresh(true);}}}
 function isHQFactionPage(path,search,doc){
- if(!/\/factions\.php$/i.test(path))return false;
- const q=new URLSearchParams(search),step=q.get('step'),id=q.get('ID')||q.get('id');
- if(id&&Number(id)!==FACTION)return false;
- if(step==='your')return true;
- if(id&&Number(id)===FACTION)return true;
- if(step&&step!=='profile')return false;
- const root=doc?.querySelector('#mainContainer')||doc?.body;
- return /Rabbit River Renegades\s*\[54168\]/i.test(root?.innerText||'');
+if(!/\/factions\.php$/i.test(path))return false;
+const q=new URLSearchParams(search),step=q.get('step'),id=q.get('ID')||q.get('id');
+if(id&&Number(id)!==FACTION)return false;
+if(step==='your')return true;
+if(id&&Number(id)===FACTION)return true;
+if(step&&step!=='profile')return false;
+const root=doc?.querySelector('#mainContainer')||doc?.body;
+return /Rabbit River Renegades\s*\[54168\]/i.test(root?.innerText||'');
 }
 function factionPanelAnchor(doc){
- const root=doc.querySelector('#mainContainer')||doc.body;
- const norm=x=>(x.innerText||x.textContent||'').replace(/\s+/g,' ').trim();
- const nodes=[...doc.body.querySelectorAll('*')].filter(x=>!x.closest('.rrr-panel')&&x.getClientRects().length&& !['SCRIPT','STYLE','SVG','PATH'].includes(x.tagName));
- function smallest(test){return nodes.find(x=>test(norm(x))&&![...x.children].some(c=>c.getClientRects().length&&test(norm(c))));}
- const status=t=>t.length<600&&/\brank\b/i.test(t)&&/\brespect\b/i.test(t)&&/\bwar\b/i.test(t);
- const headline=t=>/^(?:your faction is not in a war|your faction is (?:currently )?in a war|ranked war)$/i.test(t);
- let anchor=smallest(status);
- if(!anchor){anchor=smallest(headline);if(anchor){for(let p=anchor.parentElement;p&&p!==doc.body;p=p.parentElement){if(status(norm(p))){anchor=p;break;}if(norm(p).length>600)break;}}}
- if(anchor){
-  // War and chain widgets can contain absolutely positioned, fixed-height internals.
-  // Find their shared container, then insert outside both widgets, not into their text.
-  const chain=smallest(t=>/^no active chain$/i.test(t)||/^chain (?:in progress|active)$/i.test(t));
-  if(chain&&!anchor.contains(chain)){
-   let common=anchor.parentElement;
-   while(common&&common!==doc.body&&!common.contains(chain))common=common.parentElement;
-   if(common&&common!==doc.body){
-    let branch=anchor;
-    while(branch.parentElement!==common)branch=branch.parentElement;
-    // Prefer the outer combined widget wrapper when it contains only war/chain content.
-    const t=norm(common);
-    if(t.length<800&&!/faction announcement|faction description|member list/i.test(t)&&!nodes.some(n=>n!==common&&common.contains(n)&&/^faction$/i.test(norm(n))))branch=common;
-    while(branch.parentElement&&branch.parentElement!==doc.body&&branch.parentElement.children.length===1&&norm(branch.parentElement)===norm(branch))branch=branch.parentElement;
-    if(branch.closest('table'))branch=branch.closest('table');
-    return {root,before:branch,placement:'war-chain-wrapper'};
-   }
-  }
-  // Without a confirmed shared wrapper, use the safe heading fallback.
- }
- // Fallback: use the visible faction page heading, never the global navigation.
- const heading=nodes.find(x=>/^H[1-4]$/.test(x.tagName)&&/^faction$/i.test(norm(x)));
- if(heading){let section=heading.closest('[class*="title"],header')||heading;return {root,after:section,placement:'faction-heading'};}
- const description=smallest(t=>/^faction description$/i.test(t));
- if(description)return {root,before:description,placement:'description'};
- return {root,after:null,placement:'waiting'};
+const root=doc.querySelector('#mainContainer')||doc.body;
+const norm=x=>(x.innerText||x.textContent||'').replace(/\s+/g,' ').trim();
+const nodes=[...doc.body.querySelectorAll('*')].filter(x=>!x.closest('.rrr-panel')&&x.getClientRects().length&& !['SCRIPT','STYLE','SVG','PATH'].includes(x.tagName));
+function smallest(test){return nodes.find(x=>test(norm(x))&&![...x.children].some(c=>c.getClientRects().length&&test(norm(c))));}
+const status=t=>t.length<600&&/\brank\b/i.test(t)&&/\brespect\b/i.test(t)&&/\bwar\b/i.test(t);
+const headline=t=>/^(?:your faction is not in a war|your faction is (?:currently )?in a war|ranked war)$/i.test(t);
+let anchor=smallest(status);
+if(!anchor){anchor=smallest(headline);if(anchor){for(let p=anchor.parentElement;p&&p!==doc.body;p=p.parentElement){if(status(norm(p))){anchor=p;break;}if(norm(p).length>600)break;}}}
+if(anchor){
+const chain=smallest(t=>/^no active chain$/i.test(t)||/^chain (?:in progress|active)$/i.test(t));
+if(chain&&!anchor.contains(chain)){
+let common=anchor.parentElement;
+while(common&&common!==doc.body&&!common.contains(chain))common=common.parentElement;
+if(common&&common!==doc.body){
+let branch=anchor;
+while(branch.parentElement!==common)branch=branch.parentElement;
+const t=norm(common);
+if(t.length<800&&!/faction announcement|faction description|member list/i.test(t)&&!nodes.some(n=>n!==common&&common.contains(n)&&/^faction$/i.test(norm(n))))branch=common;
+while(branch.parentElement&&branch.parentElement!==doc.body&&branch.parentElement.children.length===1&&norm(branch.parentElement)===norm(branch))branch=branch.parentElement;
+if(branch.closest('table'))branch=branch.closest('table');
+return {root,before:branch,placement:'war-chain-wrapper'};
+}
+}
+}
+const heading=nodes.find(x=>/^H[1-4]$/.test(x.tagName)&&/^faction$/i.test(norm(x)));
+if(heading){let section=heading.closest('[class*="title"],header')||heading;return {root,after:section,placement:'faction-heading'};}
+const description=smallest(t=>/^faction description$/i.test(t));
+if(description)return {root,before:description,placement:'description'};
+return {root,after:null,placement:'waiting'};
 }
 let desktopDragging=false;
 function desktopLayout(){return !native&&typeof window.innerWidth==='number'&&window.innerWidth>=1100&&typeof window.matchMedia==='function'&&window.matchMedia('(pointer: fine)').matches;}
 function desktopPosition(){const p=get('desktopPosition','right');return ['left','right','floating','inline'].includes(p)?p:'right';}
 function renderDesktopSettings(settings){
- if(!desktopLayout())return;
- const row=el('div');row.className='rrr-row';const label=el('label','Desktop placement');const select=el('select');
- for(const [value,title] of [['right','Right side'],['left','Left side'],['floating','Movable'],['inline','In page']]){const opt=el('option',title);opt.value=value;select.append(opt);}
- select.value=desktopPosition();select.onchange=()=>{set('desktopPosition',select.value);placePanel();};label.append(select);row.append(label);settings.append(row);
+if(!desktopLayout())return;
+const row=el('div');row.className='rrr-row';const label=el('label','Desktop placement');const select=el('select');
+for(const [value,title] of [['right','Right side'],['left','Left side'],['floating','Movable'],['inline','In page']]){const opt=el('option',title);opt.value=value;select.append(opt);}
+select.value=desktopPosition();select.onchange=()=>{set('desktopPosition',select.value);placePanel();};label.append(select);row.append(label);settings.append(row);
 }
 function applyDesktopLayout(anchor){
- const mode=desktopLayout()?desktopPosition():'inline';
- const reset=()=>{for(const k of ['position','top','left','right','width','maxWidth','maxHeight','overflowY','zIndex','margin'])panel.style.removeProperty(k.replace(/[A-Z]/g,m=>'-'+m.toLowerCase()));};
- if(mode==='inline'){reset();return false;}
- const root=anchor.root.getBoundingClientRect(),vw=window.innerWidth,vh=window.innerHeight;
- const content=(anchor.before||anchor.after)?.getBoundingClientRect();
- const rightEdge=content&&content.width>=450&&content.width<=1100?Math.min(root.right,Math.max(content.right,vw/2+500)):root.right;
- const gap=mode==='left'?root.left:vw-rightEdge;
- if(mode!=='floating'&&gap<300){reset();return false;}
- const width=Math.min(400,mode==='floating'?vw-24:gap-20);
- const pos=get('desktopFloat',null);const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
- const x=mode==='floating'?clamp(Number.isFinite(pos?.x)?pos.x:vw-width-12,8,vw-width-8):mode==='left'?Math.max(8,root.left-width-10):rightEdge+10;
- const y=mode==='floating'?clamp(Number.isFinite(pos?.y)?pos.y:72,8,Math.max(8,vh-100)):72;
- const style=panel.style;for(const [k,v] of Object.entries({position:'fixed',top:y+'px',left:x+'px',right:'auto',width:width+'px',maxWidth:width+'px',maxHeight:Math.max(90,vh-y-16)+'px',overflowY:'auto',zIndex:'1000',margin:'0'}))style.setProperty(k.replace(/[A-Z]/g,m=>'-'+m.toLowerCase()),v,'important');
- if(panel.parentElement!==document.body)document.body.append(panel);
- panel.dataset.placement='desktop-'+mode;
- return true;
+const mode=desktopLayout()?desktopPosition():'inline';
+const reset=()=>{for(const k of ['position','top','left','right','width','maxWidth','maxHeight','overflowY','zIndex','margin'])panel.style.removeProperty(k.replace(/[A-Z]/g,m=>'-'+m.toLowerCase()));};
+if(mode==='inline'){reset();return false;}
+const root=anchor.root.getBoundingClientRect(),vw=window.innerWidth,vh=window.innerHeight;
+const content=(anchor.before||anchor.after)?.getBoundingClientRect();
+const rightEdge=content&&content.width>=450&&content.width<=1100?Math.min(root.right,Math.max(content.right,vw/2+500)):root.right;
+const gap=mode==='left'?root.left:vw-rightEdge;
+if(mode!=='floating'&&gap<300){reset();return false;}
+const width=Math.min(400,mode==='floating'?vw-24:gap-20);
+const pos=get('desktopFloat',null);const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+const x=mode==='floating'?clamp(Number.isFinite(pos?.x)?pos.x:vw-width-12,8,vw-width-8):mode==='left'?Math.max(8,root.left-width-10):rightEdge+10;
+const y=mode==='floating'?clamp(Number.isFinite(pos?.y)?pos.y:72,8,Math.max(8,vh-100)):72;
+const style=panel.style;for(const [k,v] of Object.entries({position:'fixed',top:y+'px',left:x+'px',right:'auto',width:width+'px',maxWidth:width+'px',maxHeight:Math.max(90,vh-y-16)+'px',overflowY:'auto',zIndex:'1000',margin:'0'}))style.setProperty(k.replace(/[A-Z]/g,m=>'-'+m.toLowerCase()),v,'important');
+if(panel.parentElement!==document.body)document.body.append(panel);
+panel.dataset.placement='desktop-'+mode;
+return true;
 }
 function enableDesktopDrag(heading){
- if(!desktopLayout())return;
- heading.title='Drag when Desktop placement is Movable';
- heading.onpointerdown=e=>{if(desktopPosition()!=='floating'||e.button!==0||!panel)return;
- const box=panel.getBoundingClientRect(),dx=e.clientX-box.left,dy=e.clientY-box.top;
- desktopDragging=true;heading.setPointerCapture(e.pointerId);heading.style.cursor='move';
- heading.onpointermove=ev=>{const x=Math.max(8,Math.min(window.innerWidth-box.width-8,ev.clientX-dx)),y=Math.max(8,Math.min(window.innerHeight-100,ev.clientY-dy));panel.style.setProperty('left',x+'px','important');panel.style.setProperty('top',y+'px','important');panel.style.setProperty('max-height',Math.max(90,window.innerHeight-y-16)+'px','important');};
- const end=()=>{desktopDragging=false;if(!panel)return;const b=panel.getBoundingClientRect();set('desktopFloat',{x:b.left,y:b.top});heading.onpointermove=null;heading.onpointerup=null;heading.onpointercancel=null;heading.style.cursor='';};heading.onpointerup=end;heading.onpointercancel=end;
- };
+if(!desktopLayout())return;
+heading.title='Drag when Desktop placement is Movable';
+heading.onpointerdown=e=>{if(desktopPosition()!=='floating'||e.button!==0||!panel)return;
+const box=panel.getBoundingClientRect(),dx=e.clientX-box.left,dy=e.clientY-box.top;
+desktopDragging=true;heading.setPointerCapture(e.pointerId);heading.style.cursor='move';
+heading.onpointermove=ev=>{const x=Math.max(8,Math.min(window.innerWidth-box.width-8,ev.clientX-dx)),y=Math.max(8,Math.min(window.innerHeight-100,ev.clientY-dy));panel.style.setProperty('left',x+'px','important');panel.style.setProperty('top',y+'px','important');panel.style.setProperty('max-height',Math.max(90,window.innerHeight-y-16)+'px','important');};
+const end=()=>{desktopDragging=false;if(!panel)return;const b=panel.getBoundingClientRect();set('desktopFloat',{x:b.left,y:b.top});heading.onpointermove=null;heading.onpointerup=null;heading.onpointercancel=null;heading.style.cursor='';};heading.onpointerup=end;heading.onpointercancel=end;
+};
 }
 function placePanel(){
- if(!panel||desktopDragging)return;
- const anchor=factionPanelAnchor(document);
- if(applyDesktopLayout(anchor))return;
- panel.dataset.placement=anchor.placement;
- if(anchor.before){if(panel.nextElementSibling!==anchor.before)anchor.before.before(panel);}
- else if(anchor.after){if(panel.previousElementSibling!==anchor.after)anchor.after.after(panel);}
- else if(panel.parentElement!==anchor.root)anchor.root.prepend(panel);
+if(!panel||desktopDragging)return;
+const anchor=factionPanelAnchor(document);
+if(applyDesktopLayout(anchor))return;
+panel.dataset.placement=anchor.placement;
+if(anchor.before){if(panel.nextElementSibling!==anchor.before)anchor.before.before(panel);}
+else if(anchor.after){if(panel.previousElementSibling!==anchor.after)anchor.after.after(panel);}
+else if(panel.parentElement!==anchor.root)anchor.root.prepend(panel);
 }
 function ensureHQPanel(){
- if(!isHQFactionPage(location.pathname,location.search,document)){panel?.remove();panel=null;return;}
- if(panel){placePanel();return;}
- panel=el('section');panel.className='rrr-panel';placePanel();
- const saved=get('savedReport',null);
- if(!report&&get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY&&saved.coverage?.asOf){report=cachedReport(saved);reportKey=get('key','');progress='Saved report shown; automatic refresh every minute while active.';}
- render();
+if(!isHQFactionPage(location.pathname,location.search,document)){panel?.remove();panel=null;return;}
+if(panel){placePanel();return;}
+panel=el('section');panel.className='rrr-panel';placePanel();
+const saved=get('savedReport',null);
+if(!report&&get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY&&saved.coverage?.asOf){report=cachedReport(saved);reportKey=get('key','');progress='Saved report shown; automatic refresh every minute while active.';}
+render();
 }
 let stackBusy=false,stackAttempt=0,stackBadge=null;
 const stackURL=()=>HQ_URL.replace('/report','/events');
 function stackReminderCard(reason,kind,ready,dismiss,preview){
- const event=kind==='war'?'war':'chain',card=el('div');card.className='rrr-oc';card.style.cssText='top:50%;transform:translate(-50%,-50%);width:min(90vw,360px);max-width:90vw;box-sizing:border-box;white-space:normal;text-align:center;animation:none;background:#202024;border:1px solid #82404a;border-radius:12px;padding:14px;font:400 15px/1.35 system-ui;box-shadow:0 6px 24px #0009';
- if(preview){const label=el('small','PREVIEW ONLY');label.style.cssText='display:block;color:#b6a9ac;font:600 11px/1.4 system-ui;margin-bottom:5px';card.append(label);}
- const heading=el('div',reason==='full'?'Stack complete':reason==='ready'?'Xanax ready':'Time to start stacking');heading.style.cssText='font:700 19px/1.25 system-ui;color:#f4f4f4;margin:0 0 5px';card.append(heading);
- const message=el('div',reason==='full'?'1,000 E ready. Save it for the '+event+'.':reason==='ready'?'Keep stacking to 1,000 E for the '+event+'.':'Stack to 1,000 E for the '+event+'.');message.style.cssText='font:400 15px/1.4 system-ui;color:#d6d6d8;margin-bottom:12px';card.append(message);
- const actionStyle='display:block;width:100%;box-sizing:border-box;border-radius:8px;min-height:44px;padding:10px;margin:5px 0;font:600 15px/1.3 system-ui!important;text-decoration:none!important;text-align:center;color:#f4f4f4!important;cursor:pointer';
- if(ready){
-  if(location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armoury(?:&|$)/i.test(location.hash)&&/(?:^#\/?|[&?])sub=drugs(?:&|$)/i.test(location.hash)){const hint=el('div','Choose Xanax in the Drugs tab.');hint.style.cssText='margin:8px 0;color:#d6d6d8';card.append(hint);}else{
-   const link=el('a','Open faction Drugs');link.href='https://www.torn.com/factions.php?step=your#/tab=armoury&start=0&sub=drugs';link.style.cssText=actionStyle+';background:#81303d!important;border:1px solid #aa4a59!important';card.append(link);link.onclick=()=>dismiss(true);
-  }
- }
- const ok=el('button',reason==='ready'?'Snooze 15m':'OK');ok.type='button';ok.style.cssText=actionStyle+';background:#303036!important;border:1px solid #53535a!important;margin-bottom:0';ok.onclick=()=>dismiss(false);card.append(ok);
- return card;
+const event=kind==='war'?'war':'chain',card=el('div');card.className='rrr-oc';card.style.cssText='top:50%;transform:translate(-50%,-50%);width:min(90vw,360px);max-width:90vw;box-sizing:border-box;white-space:normal;text-align:center;animation:none;background:#202024;border:1px solid #82404a;border-radius:12px;padding:14px;font:400 15px/1.35 system-ui;box-shadow:0 6px 24px #0009';
+if(preview){const label=el('small','PREVIEW ONLY');label.style.cssText='display:block;color:#b6a9ac;font:600 11px/1.4 system-ui;margin-bottom:5px';card.append(label);}
+const heading=el('div',reason==='full'?'Stack complete':reason==='ready'?'Xanax ready':'Time to start stacking');heading.style.cssText='font:700 19px/1.25 system-ui;color:#f4f4f4;margin:0 0 5px';card.append(heading);
+const message=el('div',reason==='full'?'1,000 E ready. Save it for the '+event+'.':reason==='ready'?'Keep stacking to 1,000 E for the '+event+'.':'Stack to 1,000 E for the '+event+'.');message.style.cssText='font:400 15px/1.4 system-ui;color:#d6d6d8;margin-bottom:12px';card.append(message);
+const actionStyle='display:block;width:100%;box-sizing:border-box;border-radius:8px;min-height:44px;padding:10px;margin:5px 0;font:600 15px/1.3 system-ui!important;text-decoration:none!important;text-align:center;color:#f4f4f4!important;cursor:pointer';
+if(ready){
+if(location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armoury(?:&|$)/i.test(location.hash)&&/(?:^#\/?|[&?])sub=drugs(?:&|$)/i.test(location.hash)){const hint=el('div','Choose Xanax in the Drugs tab.');hint.style.cssText='margin:8px 0;color:#d6d6d8';card.append(hint);}else{
+const link=el('a','Open faction Drugs');link.href='https://www.torn.com/factions.php?step=your#/tab=armoury&start=0&sub=drugs';link.style.cssText=actionStyle+';background:#81303d!important;border:1px solid #aa4a59!important';card.append(link);link.onclick=()=>dismiss(true);
+}
+}
+const ok=el('button',reason==='ready'?'Snooze 15m':'OK');ok.type='button';ok.style.cssText=actionStyle+';background:#303036!important;border:1px solid #53535a!important;margin-bottom:0';ok.onclick=()=>dismiss(false);card.append(ok);
+return card;
 }
 function previewStackReminder(reason='ready'){
- if(report?.id!==HQ_OWNER||!isHQLeader(report.id)||!safeBadgeLocation(location.pathname,location.search)||document.hidden||!['start','ready','full'].includes(reason))return;
- document.getElementById('rrr-stack-preview')?.remove();
- const event=stackingEvents().find(e=>e.start>Date.now()/1000);
- const card=stackReminderCard(reason,event?.kind||'chain',reason==='ready',()=>card.remove(),true);card.id='rrr-stack-preview';
- document.body.append(card);setTimeout(()=>card.remove(),120000);
+if(report?.id!==HQ_OWNER||!isHQLeader(report.id)||!safeBadgeLocation(location.pathname,location.search)||document.hidden||!['start','ready','full'].includes(reason))return;
+document.getElementById('rrr-stack-preview')?.remove();
+const event=stackingEvents().find(e=>e.start>Date.now()/1000);
+const card=stackReminderCard(reason,event?.kind||'chain',reason==='ready',()=>card.remove(),true);card.id='rrr-stack-preview';
+document.body.append(card);setTimeout(()=>card.remove(),120000);
 }
 function renderStackSchedule(box){
- const d=el('section');d.className='rrr-section';box.append(d);
- const list=el('div'),status=el('p'),form=el('details');form.append(el('summary','Add event'));d.append(list,status,form);
- if(report?.id===HQ_OWNER&&isHQLeader(report.id)){const mode=el('select');mode.setAttribute('aria-label','Preview reminder type');for(const [value,label] of [['start','Stacking starts'],['ready','Xanax ready'],['full','Stack complete']]){const o=el('option',label);o.value=value;mode.append(o);}mode.value='ready';const preview=el('button','Preview reminder');preview.type='button';preview.onclick=()=>previewStackReminder(mode.value);d.prepend(mode,preview);}
- const kind=el('select');for(const k of ['chain','war']){const o=el('option',k);o.value=k;kind.append(o);}
- const date=el('input');date.type='date';const time=el('select');for(let h=0;h<24;h++)for(let m=0;m<60;m+=5){const v=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');const o=el('option',v);o.value=v;time.append(o);}time.value='16:00';
- const hours=el('input');hours.type='number';hours.min=1;hours.max=40;hours.value=40;
- const add=el('button','Save event'),reset=el('button','New event');let editing=null;
- form.append(el('label','Event type'),kind,el('label','Event date (TCT)'),date,el('label','Start time (24-hour TCT)'),time,el('label','Official stacking allowance (hours)'),hours,add,reset);
- function clear(){editing=null;date.disabled=time.disabled=false;date.value='';time.value='16:00';hours.value=40;kind.value='chain';add.textContent='Save event';}
- reset.onclick=clear;
- const submit=async payload=>{const token=get('hqToken',''),epoch=generation;try{const x=await hqRequest('POST',token,payload,stackURL());if(epoch!==generation||token!==get('hqToken',''))return;if(!x.accepted)throw Error();const data=await hqRequest('GET',token,undefined,stackURL());if(epoch!==generation||token!==get('hqToken','')||!Array.isArray(data.events))return;set('stackEvents',{id:report.id,events:data.events});archiveScores(report);render();}catch{status.textContent='Could not confirm the change. Refresh the schedule before retrying.';}};
- add.onclick=()=>{const start=Date.parse(date.value+'T'+time.value+':00Z')/1000,h=Number(hours.value);if(!Number.isSafeInteger(start)||!Number.isInteger(h)||h<1||h>40){status.textContent='Choose a valid date, time and stacking window.';return;}if(confirm(kind.value+' starts '+leaderDate(start)+'; stacking begins '+leaderDate(start-h*3600)+' (TCT). Save?'))submit({start,kind:kind.value,hours:h});};
- const events=stackingEvents().filter(e=>e.start>Date.now()/1000);
- if(!events.length)list.append(el('p',get('stackEvents',null)?.id===report.id?'No upcoming events':'Loading scheduled events…'));
- for(const e of events){const row=el('div');row.className='rrr-draft';row.append(el('strong',e.kind.toUpperCase()+' · '+leaderDate(e.start)),el('p','Stacking begins '+leaderDate(e.start-e.hours*3600)+' · '+e.hours+'h'));if(e.start-e.hours*3600>Date.now()/1000){const edit=el('button','Edit'),cancel=el('button','Delete');edit.onclick=()=>{const iso=new Date(e.start*1000).toISOString();editing=e.start;date.value=iso.slice(0,10);time.value=iso.slice(11,16);if(!time.value){const o=el('option',iso.slice(11,16));o.value=iso.slice(11,16);time.append(o);time.value=o.value;}date.disabled=time.disabled=true;kind.value=e.kind;hours.value=e.hours;add.textContent='Save changes';form.open=true;status.textContent='To change the start time, delete and schedule again.';};cancel.onclick=()=>{if(confirm('Delete '+e.kind+' on '+leaderDate(e.start)+'?'))submit({start:e.start,cancel:true});};row.append(edit,cancel);}else row.append(el('small','Stacking active · locked'));list.append(row);}
+const d=el('section');d.className='rrr-section';box.append(d);
+const list=el('div'),status=el('p'),form=el('details');form.append(el('summary','Add event'));d.append(list,status,form);
+if(report?.id===HQ_OWNER&&isHQLeader(report.id)){const mode=el('select');mode.setAttribute('aria-label','Preview reminder type');for(const [value,label] of [['start','Stacking starts'],['ready','Xanax ready'],['full','Stack complete']]){const o=el('option',label);o.value=value;mode.append(o);}mode.value='ready';const preview=el('button','Preview reminder');preview.type='button';preview.onclick=()=>previewStackReminder(mode.value);d.prepend(mode,preview);}
+const kind=el('select');for(const k of ['chain','war']){const o=el('option',k);o.value=k;kind.append(o);}
+const date=el('input');date.type='date';const time=el('select');for(let h=0;h<24;h++)for(let m=0;m<60;m+=5){const v=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');const o=el('option',v);o.value=v;time.append(o);}time.value='16:00';
+const hours=el('input');hours.type='number';hours.min=1;hours.max=40;hours.value=40;
+const add=el('button','Save event'),reset=el('button','New event');let editing=null;
+form.append(el('label','Event type'),kind,el('label','Event date (TCT)'),date,el('label','Start time (24-hour TCT)'),time,el('label','Official stacking allowance (hours)'),hours,add,reset);
+function clear(){editing=null;date.disabled=time.disabled=false;date.value='';time.value='16:00';hours.value=40;kind.value='chain';add.textContent='Save event';}
+reset.onclick=clear;
+const submit=async payload=>{const token=get('hqToken',''),epoch=generation;try{const x=await hqRequest('POST',token,payload,stackURL());if(epoch!==generation||token!==get('hqToken',''))return;if(!x.accepted)throw Error();const data=await hqRequest('GET',token,undefined,stackURL());if(epoch!==generation||token!==get('hqToken','')||!Array.isArray(data.events))return;set('stackEvents',{id:report.id,events:data.events});archiveScores(report);render();}catch{status.textContent='Could not confirm the change. Refresh the schedule before retrying.';}};
+add.onclick=()=>{const start=Date.parse(date.value+'T'+time.value+':00Z')/1000,h=Number(hours.value);if(!Number.isSafeInteger(start)||!Number.isInteger(h)||h<1||h>40){status.textContent='Choose a valid date, time and stacking window.';return;}if(confirm(kind.value+' starts '+leaderDate(start)+'; stacking begins '+leaderDate(start-h*3600)+' (TCT). Save?'))submit({start,kind:kind.value,hours:h});};
+const events=stackingEvents().filter(e=>e.start>Date.now()/1000);
+if(!events.length)list.append(el('p',get('stackEvents',null)?.id===report.id?'No upcoming events':'Loading scheduled events…'));
+for(const e of events){const row=el('div');row.className='rrr-draft';row.append(el('strong',e.kind.toUpperCase()+' · '+leaderDate(e.start)),el('p','Stacking begins '+leaderDate(e.start-e.hours*3600)+' · '+e.hours+'h'));if(e.start-e.hours*3600>Date.now()/1000){const edit=el('button','Edit'),cancel=el('button','Delete');edit.onclick=()=>{const iso=new Date(e.start*1000).toISOString();editing=e.start;date.value=iso.slice(0,10);time.value=iso.slice(11,16);if(!time.value){const o=el('option',iso.slice(11,16));o.value=iso.slice(11,16);time.append(o);time.value=o.value;}date.disabled=time.disabled=true;kind.value=e.kind;hours.value=e.hours;add.textContent='Save changes';form.open=true;status.textContent='To change the start time, delete and schedule again.';};cancel.onclick=()=>{if(confirm('Delete '+e.kind+' on '+leaderDate(e.start)+'?'))submit({start:e.start,cancel:true});};row.append(edit,cancel);}else row.append(el('small','Stacking active · locked'));list.append(row);}
 }
 async function refreshStacking(force=false){
- const token=get('hqToken',''),key=get('key',''),id=report?.id,epoch=generation;
- const active=()=>epoch===generation&&token===get('hqToken','')&&id===report?.id;
- if(!id||!token||!key||!safeBadgeLocation(location.pathname,location.search)){stackBadge?.remove();stackBadge=null;}
- if(!id||!token||!key||document.hidden||stackBusy||(!force&&Date.now()-stackAttempt<60000))return;
- stackBusy=true;stackAttempt=Date.now();
- try{
- const data=await hqRequest('GET',token,undefined,stackURL());if(!active()||!Array.isArray(data.events))return;
- const events=data.events.filter(e=>Number.isSafeInteger(e.start)&&['chain','war'].includes(e.kind)&&Number.isInteger(e.hours)&&e.hours>=1&&e.hours<=40);
- const changed=JSON.stringify(events)!==JSON.stringify(stackingEvents());set('stackEvents',{id,events});
- if(changed){archiveScores(report);render();}
- const now=Math.floor(Date.now()/1000),official=events.find(e=>now>=e.start-e.hours*3600&&now<e.start);
- stackBadge?.remove();stackBadge=null;if(!official&&!personalStackEvent(events,now,reminderPrefs()))return;
- const bars=await api('/user/?selections=bars,cooldowns',key);if(!active()||document.hidden)return;
- const energy=number(bars.energy?.current),drug=number(bars.cooldowns?.drug),maximum=number(bars.energy?.maximum);
- const cache=get('logCache',null),odTimes=cache?.id===id&&Array.isArray(cache.rows)?cache.rows.filter(x=>x.details?.title==='Stack overdose').map(x=>x.timestamp):[];
- if(official){const records=recordStack(stackRecords(id),official,Math.floor(Date.now()/1000),energy,maximum,odTimes);
- const before=stackCredit(Date.parse(report.start),Date.parse(report.cutoff),stackRecords(id));set('stackEvidence',{id,records});if(Math.floor(before)!==Math.floor(stackCredit(Date.parse(report.start),Date.parse(report.cutoff),records))){archiveScores(report);render();}
- }
- const event=personalStackEvent(events,Math.floor(Date.now()/1000),reminderPrefs());if(!event||!safeBadgeLocation(location.pathname,location.search))return;
- const old=get('stackAlertState',null),seen=old?.id===id&&old.start===event.start?{...old.seen}:{};
- if(drug!==null&&drug>0){seen.ready=false;seen.snoozeUntil=0;}
- if(energy!==null&&energy<1000)seen.full=false;
- const reason=reminder(event,Math.floor(Date.now()/1000),energy,drug===0,seen);
- set('stackAlertState',{id,start:event.start,seen});
- if(!reason||reason!=='full'&&seen.snoozeUntil>now)return;
- const status=get('status',null);
- const ready=energy!==null&&energy<1000&&drug===0&&status?.faction===FACTION&&status.available===true&&Date.now()-status.at<=180000&&status.at<=Date.now();
- const dismiss=(navigate)=>{if(!active())return;if(navigate||reason==='ready')seen.snoozeUntil=Math.floor(Date.now()/1000)+900;else seen[reason]=true;if(!navigate)seen.start=true;set('stackAlertState',{id,start:event.start,seen});stackBadge?.remove();stackBadge=null;};
- stackBadge=stackReminderCard(reason,event.kind,ready,dismiss,false);document.body.append(stackBadge);
- }catch{}finally{stackBusy=false;}
+const token=get('hqToken',''),key=get('key',''),id=report?.id,epoch=generation;
+const active=()=>epoch===generation&&token===get('hqToken','')&&id===report?.id;
+if(!id||!token||!key||!safeBadgeLocation(location.pathname,location.search)){stackBadge?.remove();stackBadge=null;}
+if(!id||!token||!key||document.hidden||stackBusy||(!force&&Date.now()-stackAttempt<60000))return;
+stackBusy=true;stackAttempt=Date.now();
+try{
+const data=await hqRequest('GET',token,undefined,stackURL());if(!active()||!Array.isArray(data.events))return;
+const events=data.events.filter(e=>Number.isSafeInteger(e.start)&&['chain','war'].includes(e.kind)&&Number.isInteger(e.hours)&&e.hours>=1&&e.hours<=40);
+const changed=JSON.stringify(events)!==JSON.stringify(stackingEvents());set('stackEvents',{id,events});
+if(changed){archiveScores(report);render();}
+const now=Math.floor(Date.now()/1000),official=events.find(e=>now>=e.start-e.hours*3600&&now<e.start);
+stackBadge?.remove();stackBadge=null;if(!official&&!personalStackEvent(events,now,reminderPrefs()))return;
+const bars=await api('/user/?selections=bars,cooldowns',key);if(!active()||document.hidden)return;
+const energy=number(bars.energy?.current),drug=number(bars.cooldowns?.drug),maximum=number(bars.energy?.maximum);
+const cache=get('logCache',null),odTimes=cache?.id===id&&Array.isArray(cache.rows)?cache.rows.filter(x=>x.details?.title==='Stack overdose').map(x=>x.timestamp):[];
+if(official){const records=recordStack(stackRecords(id),official,Math.floor(Date.now()/1000),energy,maximum,odTimes);
+const before=stackCredit(Date.parse(report.start),Date.parse(report.cutoff),stackRecords(id));set('stackEvidence',{id,records});if(Math.floor(before)!==Math.floor(stackCredit(Date.parse(report.start),Date.parse(report.cutoff),records))){archiveScores(report);render();}
 }
-// Racing module — local owner pilot; shared schedule and guest authorization are separate.
+const event=personalStackEvent(events,Math.floor(Date.now()/1000),reminderPrefs());if(!event||!safeBadgeLocation(location.pathname,location.search))return;
+const old=get('stackAlertState',null),seen=old?.id===id&&old.start===event.start?{...old.seen}:{};
+if(drug!==null&&drug>0){seen.ready=false;seen.snoozeUntil=0;}
+if(energy!==null&&energy<1000)seen.full=false;
+const reason=reminder(event,Math.floor(Date.now()/1000),energy,drug===0,seen);
+set('stackAlertState',{id,start:event.start,seen});
+if(!reason||reason!=='full'&&seen.snoozeUntil>now)return;
+const status=get('status',null);
+const ready=energy!==null&&energy<1000&&drug===0&&status?.faction===FACTION&&status.available===true&&Date.now()-status.at<=180000&&status.at<=Date.now();
+const dismiss=(navigate)=>{if(!active())return;if(navigate||reason==='ready')seen.snoozeUntil=Math.floor(Date.now()/1000)+900;else seen[reason]=true;if(!navigate)seen.start=true;set('stackAlertState',{id,start:event.start,seen});stackBadge?.remove();stackBadge=null;};
+stackBadge=stackReminderCard(reason,event.kind,ready,dismiss,false);document.body.append(stackBadge);
+}catch{}finally{stackBusy=false;}
+}
 const racing=(()=>{
- const URL='https://www.torn.com/page.php?sid=racing&tab=customrace';
- const leads=[30,...Array.from({length:12},(_,i)=>(i+1)*60)];
- const identity=()=>positiveId(report?.id)&&report?.faction===FACTION&&get('key','')?report.id:null;
- const prefs=id=>{const p=get('racingPrefs',null);return p?.id===id?{enabled:p.enabled===true,lead:leads.includes(p.lead)?p.lead:60}:{enabled:false,lead:60};};
- const save=(id,p)=>{if(identity()===id)set('racingPrefs',{id,enabled:p.enabled===true,lead:leads.includes(p.lead)?p.lead:60});};
- const events=id=>{const d=get('racingDraft',null);return d?.id===id&&Array.isArray(d.events)?d.events:[];};
- const valid=e=>e&&Number.isSafeInteger(e.start)&&e.start>0&&typeof e.name==='string'&&e.name.trim().length>0&&e.name.length<=80&&typeof e.track==='string'&&e.track.trim().length>0&&e.track.length<=80&&typeof e.car==='string'&&e.car.length<=80&&Number.isInteger(e.laps)&&e.laps>=1&&e.laps<=100&&typeof e.password==='string'&&e.password.length<=80;
- const upcoming=(id,now)=>events(id).filter(e=>valid(e)&&e.start>now).sort((a,b)=>a.start-b.start)[0]||null;
- const due=(e,now,lead)=>Boolean(e&&e.start>now&&e.start-now<=lead*60);
- const isRacePage=()=>location.pathname==='/page.php'&&new URLSearchParams(location.search).get('sid')==='racing';
- let card=null,cardKey='',highlight=null,oldOutline='',tickAt=0;
- function clearHighlight(){if(highlight){highlight.style.outline=oldOutline;highlight=null;}}
- function clear(){card?.remove();card=null;cardKey='';clearHighlight();}
- function mark(e,id){set('racingSeen',{id,start:e.start,name:e.name});}
- function seen(e,id){const d=get('racingSeen',null);return d?.id===id&&d.start===e.start&&d.name===e.name;}
- function findVisibleRace(e){
-  if(!isRacePage()){clearHighlight();return;}
-  if(highlight&&highlight.isConnected&&highlight.textContent.trim()===e.name)return;
-  clearHighlight();
-  const root=document.querySelector('#mainContainer')||document.body;
-  const matches=[...root.querySelectorAll('a,span,div,td')].filter(n=>n.children.length===0&&n.textContent.trim()===e.name&&n.getClientRects().length&&!n.closest('.rrr-panel,#rrr-racing-reminder'));
-  if(matches.length!==1)return;
-  highlight=matches[0];oldOutline=highlight.style.outline;highlight.style.outline='2px solid #55d682';
- }
- function tick(force=false){
-  const id=identity();if(!id||!prefs(id).enabled){if(card||highlight)clear();return;}
-  if(document.hidden||!safeBadgeLocation(location.pathname,location.search)){clear();return;}
-  if(!force&&Date.now()-tickAt<15000)return;tickAt=Date.now();
-  const now=Math.floor(Date.now()/1000),e=upcoming(id,now);
-  if(!due(e,now,prefs(id).lead)){clear();return;}
-  if(isRacePage()){card?.remove();card=null;cardKey='';findVisibleRace(e);return;}
-  clearHighlight();
-  if(seen(e,id)||document.getElementById('rrr-stack-preview')||document.querySelector('.rrr-oc')){if(card){card.remove();card=null;cardKey='';}return;}
-  const k=id+':'+e.start+':'+e.name;if(card&&cardKey===k&&card.isConnected)return;clear();
-  card=el('aside');card.id='rrr-racing-reminder';cardKey=k;
-  card.style.cssText='position:fixed;z-index:9998;bottom:calc(env(safe-area-inset-bottom,0px) + 100px);left:50%;transform:translateX(-50%);width:min(85vw,340px);box-sizing:border-box;background:#202024;color:#f5f5f5;border:1px solid #53535a;border-radius:12px;padding:12px;font:14px/1.4 system-ui;box-shadow:0 4px 14px #0008;text-align:center';
-  const title=el('strong','Upcoming race'),info=el('div',e.name+' · '+new Date(e.start*1000).toISOString().slice(11,16)+' TCT'),link=el('a','Open custom races'),dismiss=el('button','Dismiss');
-  link.href=URL;link.style.cssText='display:inline-block;padding:9px;margin:4px;color:#90caff';dismiss.type='button';dismiss.style.cssText='padding:9px;margin:4px;border:1px solid #53535a;border-radius:8px;background:#303036;color:white';
-  const done=()=>{if(identity()===id)mark(e,id);clear();};link.onclick=done;dismiss.onclick=done;card.append(title,info,link,dismiss);document.body.append(card);
- }
- function renderSettings(parent){
-  const id=identity();if(!id)return;
-  const box=el('section');box.className='rrr-section';const row=el('div');row.className='rrr-row';
-  const caption=el('span','Racing league');caption.style.cssText='flex:1;min-width:0;overflow-wrap:break-word';caption.append(infoButton('Optional racing reminders. Off by default. Choose how long before a race to be reminded. No effect on performance scores. Race joining and creation remain manual.'));
-  const p=prefs(id),toggle=el('button',p.enabled?'ON':'OFF');toggle.type='button';toggle.setAttribute('aria-pressed',String(p.enabled));
-  toggle.onclick=()=>{if(identity()!==id)return;save(id,{...prefs(id),enabled:!prefs(id).enabled});clear();render();tick(true);};
-  const controls=el('div');controls.style.cssText='display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-shrink:0';
-  if(p.enabled){
-   const select=el('select');select.style.cssText='font:inherit;color:#f5f5f5;background:#242424;border:1px solid #414141;border-radius:8px;min-height:32px;padding:4px;box-sizing:border-box;max-width:100%';select.title='Time before race';select.setAttribute('aria-label','Racing reminder lead time');
-   for(const lead of leads){const o=el('option',lead===30?'30 min':lead/60+'h');o.value=String(lead);select.append(o);}select.value=String(p.lead);
-   select.onchange=()=>{if(identity()!==id)return;save(id,{...prefs(id),lead:Number(select.value)});tick(true);};controls.append(select);
-  }
-  controls.append(toggle);row.append(caption,controls);box.append(row);parent.append(box);
-  if(!p.enabled)return;
-  const e=upcoming(id,Math.floor(Date.now()/1000));
-  if(e){box.append(el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',e.track+' · '+e.laps+' laps · '+e.car));const a=el('a','Open custom races');a.href=URL;box.append(a);}else box.append(el('small','No race scheduled in this local pilot.'));
-  if(id!==HQ_OWNER||!isHQLeader(id))return;
-  const draft=el('details');draft.className='rrr-draft';draft.style.cssText='max-width:100%;box-sizing:border-box;overflow:hidden';draft.append(el('summary','Local race setup (owner test)'),el('small','Drafts are stored on this device only; not shared with members yet.'));
-  const fields={};for(const [key,label,type,value] of [['date','Date (TCT)','date',''],['time','Start time (24-hour TCT)','text','01:00'],['name','Race name','text',''],['track','Track','text',''],['car','Vehicle / restrictions','text','Stock Trident'],['laps','Laps','number','15'],['password','Race password (optional)','text','']]){
-   const input=el(key==='track'||key==='car'?'select':'input');if(key==='track'||key==='car'){const choices=key==='track'?tracks:cars.flatMap(c=>['Stock '+c,c]);for(const v of choices){const opt=el('option',v);opt.value=v;input.append(opt);}input.value=key==='track'?'Docks':value;}else{input.type=type;input.value=value;}if(type==='text')input.maxLength=80;if(key==='laps'){input.min=1;input.max=100;}
-   if(key==='time'){input.placeholder='HH:MM';input.maxLength=5;input.pattern='(?:[01][0-9]|2[0-3]):[0-5][0-9]';}
-   if(key==='date')input.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;appearance:none;-webkit-appearance:none';
-   fields[key]=input;const l=el('label',label);l.append(input);draft.append(l);
-  }
-  fields.date.onchange=()=>{if(!fields.name.value&&fields.date.value)fields.name.value='R3 league '+fields.date.value.slice(2);};
-  const msg=el('small'),button=el('button','Save local race');button.type='button';
-  button.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!prefs(id).enabled)return;const time=fields.time.value.trim();if(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)){msg.textContent='Enter start time as HH:MM (24-hour TCT).';return;}const e={start:Date.parse(fields.date.value+'T'+time+':00Z')/1000,name:fields.name.value.trim(),track:fields.track.value.trim(),car:fields.car.value.trim(),laps:Number(fields.laps.value),password:fields.password.value};if(!valid(e)||e.start<=Date.now()/1000){msg.textContent='Choose a future TCT date/time, race name, track and valid lap count.';return;}const next=events(id).filter(x=>valid(x)&&x.start>Date.now()/1000&&x.start!==e.start);if(next.length>=60){msg.textContent='Limit of 60 upcoming local drafts.';return;}set('racingDraft',{id,events:[...next,e]});render();tick(true);};
-  draft.append(button,msg);
-  for(const x of events(id).filter(x=>valid(x)&&x.start>Date.now()/1000)){const r=el('div');r.className='rrr-row';const remove=el('button','Delete');remove.type='button';remove.onclick=()=>{if(identity()!==id||!isHQLeader(id))return;set('racingDraft',{id,events:events(id).filter(y=>y.start!==x.start)});render();tick(true);};r.append(el('span',x.name+' · '+new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),remove);draft.append(r);}box.append(draft);
- }
- // The owner pilot is local only. Results and shared league administration are separate.
- const tracks=['Uptown','Withdrawal','Underdog','Parkland','Docks','Commerce','Two Islands','Industrial','Vector','Mudpit','Hammerhead','Sewage','Meltdown','Speedway','Stone Park','Convict'];
- const cars=['Alpha Milano 156','Bavaria M5','Bavaria X5','Bavaria Z8','Bedford Nova','Bedford Racer','Chevalier CVR','Chevalier CZ06','Coche Basurero','Colina Tanprice','Cosmos EX','Çagoutte 10-6','Dart Rampager','Echo Quadrato','Echo R8','Echo S3','Echo S4','Edomondo ACD','Edomondo IR','Edomondo Localé','Edomondo NSX','Edomondo S2','Invader H3','Knight Firebrand','Lambrini Torobravo','Limoen Saxon','Lolo 458','Mercia SLR','Nano Cavalier','Nano Pioneer','Oceania SS','Papani Colé','Stormatti Casteon','Sturmfahrt 111','Stålhög 860','Tabata RM2','Trident','Tsubasa Impressor','Veloria LFA','Verpestung Insecta','Verpestung Sport','Vita Bravo','Volt GT','Volt MNG','Volt RS','Weston Marlin 177','Wington GGU','Yotsuhada EVX','Zaibatsu GT-R','Zaibatsu Macro'].sort();
- const defaultRules=()=>({start:1,noStart:0,first:6,second:4,third:3,fourth:2,fifth:1,other:0,dnf:0,crash:0,topPct:10,topBonus:2,nextPct:25,nextBonus:1});
- const ruleNames={start:'Starting points',noStart:'Joined but did not start',first:'1st place bonus',second:'2nd place bonus',third:'3rd place bonus',fourth:'4th place bonus',fifth:'5th place bonus',other:'Other finish bonus',dnf:'DNF adjustment',crash:'Confirmed crash adjustment',topPct:'Top tier (%)',topBonus:'Top tier bonus',nextPct:'Second tier (%)',nextBonus:'Second tier bonus'};
- function validRules(r){return Object.keys(defaultRules()).every(k=>Number.isInteger(r?.[k])&&Math.abs(r[k])<=1000)&&r.topPct>=0&&r.nextPct<=100&&r.topPct<=r.nextPct;}
- function scoreRace(r,status,place,starters){
-  if(!validRules(r)||!['noStart','finish','dnf','crash'].includes(status)||!Number.isInteger(starters)||starters<0)return null;
-  if(status==='noStart')return r.noStart;
-  if(starters<1)return null;
-  if(status==='dnf'||status==='crash')return r.start+r.dnf+(status==='crash'?r.crash:0);
-  if(!Number.isInteger(place)||place<1||place>starters)return null;
-  const bonus=r[['first','second','third','fourth','fifth'][place-1]||'other'];
-  return r.start+bonus+(place<=Math.floor(starters*r.topPct/100)?r.topBonus:place<=Math.floor(starters*r.nextPct/100)?r.nextBonus:0);
- }
- const defaultPlan=()=>({month:new Date(Date.now()).toISOString().slice(0,7),time:'01:00',prefix:'R3 league',track:'Docks',rotation:'Rotate tracks',vehicle:'Trident',restriction:'Stock',laps:'15',password:'',excluded:''});
- const league=id=>{const s=get('racingLeague',null);return s?.id===id?s:{};};
- function planMonth(p,existing,now){
-  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p.month)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time)||!tracks.includes(p.track)||!cars.includes(p.vehicle)||!['Stock','Upgrades allowed'].includes(p.restriction)||!['Rotate tracks','Same track'].includes(p.rotation)||!p.prefix.trim()||p.prefix.trim().length>65||!/^\d+$/.test(p.laps)||Number(p.laps)<1||Number(p.laps)>100||p.password.length>80)throw Error('Check month, time, title and race settings.');
-  const exclusions=new Set(p.excluded.split(/[\s,;]+/).filter(Boolean));
-  for(const d of exclusions){const ms=Date.parse(d+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==d||!d.startsWith(p.month+'-'))throw Error('Excluded dates must be valid YYYY-MM-DD dates in the chosen month.');}
-  const kept=existing.filter(e=>e.leagueMonth!==p.month||e.start<=now);
-  const race=[],skipped=[];let n=0;
-  for(let d=1;d<=31;d++){const date=p.month+'-'+String(d).padStart(2,'0'),start=Date.parse(date+'T'+p.time+':00Z')/1000;if(!Number.isFinite(start)||new Date(start*1000).toISOString().slice(0,10)!==date)continue;
-   if(start<=now)continue;
-   if(exclusions.has(date)){skipped.push(date+' · excluded');continue;}
-   if(kept.some(e=>e.start===start)){skipped.push(date+' · existing race kept');continue;}
-   const track=tracks[(tracks.indexOf(p.track)+(p.rotation==='Rotate tracks'?n:0))%tracks.length];n++;
-   race.push({start,name:p.prefix.trim()+' '+date.slice(2),track,car:(p.restriction==='Stock'?'Stock ':'')+p.vehicle,laps:Number(p.laps),password:p.password,leagueMonth:p.month});
-  }
-  if(kept.filter(e=>valid(e)&&e.start>now).length+race.length>60)throw Error('Limit of 60 upcoming local races. Remove some first.');
-  return {race,skipped,all:[...kept,...race],replaced:existing.filter(e=>e.leagueMonth===p.month&&e.start>now).length};
- }
- let plannerEdits=null;
- function renderPlanner(parent){
-  const id=identity(),allowed=()=>identity()===id&&id===HQ_OWNER&&isHQLeader(id);if(!allowed())return;
-  const saved=league(id);
-  if(plannerEdits?.id!==id)plannerEdits={id,plan:{...defaultPlan(),...saved.plan},rules:validRules(saved.rules)?{...saved.rules}:defaultRules()};
-  const state=plannerEdits,box=el('details');box.className='rrr-draft';box.append(el('summary','Racing league planner (owner test)'),el('small','Local drafts only. No races are created or shared automatically.'));
-  const control=(parent,label,key,value,options,type='text',change)=>{const l=el('label',label),i=el(options?'select':'input');i.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;background:#242424;color:#f5f5f5;border:1px solid #444;border-radius:8px;padding:8px;font:inherit';if(options){for(const v of options){const o=el('option',v);o.value=v;i.append(o);}}else i.type=type;i.value=String(value);i.oninput=i.onchange=()=>change(key,i.value);l.append(i);parent.append(l);return i;};
-  const fields=[['month','Month (YYYY-MM)'],['time','Start time (24-hour TCT)'],['prefix','Race name prefix'],['rotation','Track schedule',['Rotate tracks','Same track']],['track','Starting / fixed track',tracks],['vehicle','Vehicle',cars],['restriction','Restrictions',['Stock','Upgrades allowed']],['laps','Laps',null,'number'],['password','Race password (optional)'],['excluded','Exclude dates (YYYY-MM-DD, separated by commas)']];
-  const output=el('div'),preview=el('button','Preview month'),commit=el('button','Save local schedule');preview.type=commit.type='button';commit.disabled=true;
-  function updatePlan(k,v){state.plan[k]=v;commit.disabled=true;output.replaceChildren();}
-  for(const [k,l,o,t] of fields)control(box,l,k,state.plan[k],o,t,updatePlan);
-  preview.onclick=()=>{if(!allowed())return;output.replaceChildren();commit.disabled=true;try{const result=planMonth(state.plan,events(id),Date.now()/1000);output.append(el('p',result.race.length+' races · '+result.skipped.length+' skipped · '+result.replaced+' upcoming generated drafts replaced'));for(const e of result.race)output.append(el('small',new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT · '+e.track));for(const s of result.skipped)output.append(el('small',s));commit.disabled=false;}catch(e){output.append(el('p',e.message));}};
-  commit.onclick=()=>{if(!allowed()||commit.disabled)return;try{const result=planMonth(state.plan,events(id),Date.now()/1000);set('racingDraft',{id,events:result.all});set('racingLeague',{...league(id),id,plan:{...state.plan}});commit.disabled=true;output.replaceChildren(el('p','Local schedule saved.'));tick(true);}catch(e){output.replaceChildren(el('p',e.message));}};
-  box.append(preview,output,commit);
-  const scoring=el('details');scoring.append(el('summary','League scoring'),el('small','Place bonuses are added to starting points. Crash adjustment is added to ordinary DNF points, only for confirmed crashes. Percentage bonuses apply exclusively to finishers and use the number of starters. These rules are for racing only.'));
-  const sample=el('p'),message=el('small');const updateSample=()=>{const r=state.rules;sample.textContent=validRules(r)?'Base totals: 1st '+(r.start+r.first)+' · 2nd '+(r.start+r.second)+' · 3rd '+(r.start+r.third)+' · 4th '+(r.start+r.fourth)+' · 5th '+(r.start+r.fifth)+' · DNF '+(r.start+r.dnf)+' · Crash '+(r.start+r.dnf+r.crash):'Enter valid whole-number points and percentage tiers.';};
-  for(const [k,l] of Object.entries(ruleNames))control(scoring,l,k,state.rules[k],null,'number',(key,v)=>{state.rules[key]=v.trim()===''?null:Number(v);updateSample();});
-  updateSample();const saveRules=el('button','Save scoring rules'),reset=el('button','Reset to standard rules');saveRules.type=reset.type='button';
-  saveRules.onclick=()=>{if(!allowed())return;if(!validRules(state.rules)){message.textContent='Use whole numbers from -1000 to 1000; tiers must be ordered from 0 to 100%.';return;}set('racingLeague',{...league(id),id,rules:{...state.rules}});message.textContent='Local scoring rules saved.';};
-  reset.onclick=()=>{if(!allowed())return;state.rules=defaultRules();render();};scoring.append(sample,saveRules,reset,message,el('small','Tie-break: most wins, then seconds through fifths, then race-off. Results are not imported in this pilot.'));box.append(scoring);parent.append(box);
- }
- return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan};
+const URL='https://www.torn.com/page.php?sid=racing&tab=customrace';
+const leads=[30,...Array.from({length:12},(_,i)=>(i+1)*60)];
+const identity=()=>positiveId(report?.id)&&report?.faction===FACTION&&get('key','')?report.id:null;
+const prefs=id=>{const p=get('racingPrefs',null);return p?.id===id?{enabled:p.enabled===true,lead:leads.includes(p.lead)?p.lead:60}:{enabled:false,lead:60};};
+const save=(id,p)=>{if(identity()===id)set('racingPrefs',{id,enabled:p.enabled===true,lead:leads.includes(p.lead)?p.lead:60});};
+const events=id=>{const d=get('racingDraft',null);return d?.id===id&&Array.isArray(d.events)?d.events:[];};
+const valid=e=>e&&Number.isSafeInteger(e.start)&&e.start>0&&typeof e.name==='string'&&e.name.trim().length>0&&e.name.length<=80&&typeof e.track==='string'&&e.track.trim().length>0&&e.track.length<=80&&typeof e.car==='string'&&e.car.length<=80&&Number.isInteger(e.laps)&&e.laps>=1&&e.laps<=100&&typeof e.password==='string'&&e.password.length<=80;
+const upcoming=(id,now)=>events(id).filter(e=>valid(e)&&e.start>now).sort((a,b)=>a.start-b.start)[0]||null;
+const due=(e,now,lead)=>Boolean(e&&e.start>now&&e.start-now<=lead*60);
+const isRacePage=()=>location.pathname==='/page.php'&&new URLSearchParams(location.search).get('sid')==='racing';
+let card=null,cardKey='',highlight=null,oldOutline='',tickAt=0;
+function clearHighlight(){if(highlight){highlight.style.outline=oldOutline;highlight=null;}}
+function clear(){card?.remove();card=null;cardKey='';clearHighlight();}
+function mark(e,id){set('racingSeen',{id,start:e.start,name:e.name});}
+function seen(e,id){const d=get('racingSeen',null);return d?.id===id&&d.start===e.start&&d.name===e.name;}
+function findVisibleRace(e){
+if(!isRacePage()){clearHighlight();return;}
+if(highlight&&highlight.isConnected&&highlight.textContent.trim()===e.name)return;
+clearHighlight();
+const root=document.querySelector('#mainContainer')||document.body;
+const matches=[...root.querySelectorAll('a,span,div,td')].filter(n=>n.children.length===0&&n.textContent.trim()===e.name&&n.getClientRects().length&&!n.closest('.rrr-panel,#rrr-racing-reminder'));
+if(matches.length!==1)return;
+highlight=matches[0];oldOutline=highlight.style.outline;highlight.style.outline='2px solid #55d682';
+}
+function tick(force=false){
+const id=identity();if(!id||!prefs(id).enabled){if(card||highlight)clear();return;}
+if(document.hidden||!safeBadgeLocation(location.pathname,location.search)){clear();return;}
+if(!force&&Date.now()-tickAt<15000)return;tickAt=Date.now();
+const now=Math.floor(Date.now()/1000),e=upcoming(id,now);
+if(!due(e,now,prefs(id).lead)){clear();return;}
+if(isRacePage()){card?.remove();card=null;cardKey='';findVisibleRace(e);return;}
+clearHighlight();
+if(seen(e,id)||document.getElementById('rrr-stack-preview')||document.querySelector('.rrr-oc')){if(card){card.remove();card=null;cardKey='';}return;}
+const k=id+':'+e.start+':'+e.name;if(card&&cardKey===k&&card.isConnected)return;clear();
+card=el('aside');card.id='rrr-racing-reminder';cardKey=k;
+card.style.cssText='position:fixed;z-index:9998;bottom:calc(env(safe-area-inset-bottom,0px) + 100px);left:50%;transform:translateX(-50%);width:min(85vw,340px);box-sizing:border-box;background:#202024;color:#f5f5f5;border:1px solid #53535a;border-radius:12px;padding:12px;font:14px/1.4 system-ui;box-shadow:0 4px 14px #0008;text-align:center';
+const title=el('strong','Upcoming race'),info=el('div',e.name+' · '+new Date(e.start*1000).toISOString().slice(11,16)+' TCT'),link=el('a','Open custom races'),dismiss=el('button','Dismiss');
+link.href=URL;link.style.cssText='display:inline-block;padding:9px;margin:4px;color:#90caff';dismiss.type='button';dismiss.style.cssText='padding:9px;margin:4px;border:1px solid #53535a;border-radius:8px;background:#303036;color:white';
+const done=()=>{if(identity()===id)mark(e,id);clear();};link.onclick=done;dismiss.onclick=done;card.append(title,info,link,dismiss);document.body.append(card);
+}
+function renderSettings(parent){
+const id=identity();if(!id)return;
+const box=el('section');box.className='rrr-section';const row=el('div');row.className='rrr-row';
+const caption=el('span','Racing league');caption.style.cssText='flex:1;min-width:0;overflow-wrap:break-word';caption.append(infoButton('Optional racing reminders. Off by default. Choose how long before a race to be reminded. No effect on performance scores. Race joining and creation remain manual.'));
+const p=prefs(id),toggle=el('button',p.enabled?'ON':'OFF');toggle.type='button';toggle.setAttribute('aria-pressed',String(p.enabled));
+toggle.onclick=()=>{if(identity()!==id)return;save(id,{...prefs(id),enabled:!prefs(id).enabled});clear();render();tick(true);};
+const controls=el('div');controls.style.cssText='display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-shrink:0';
+if(p.enabled){
+const select=el('select');select.style.cssText='font:inherit;color:#f5f5f5;background:#242424;border:1px solid #414141;border-radius:8px;min-height:32px;padding:4px;box-sizing:border-box;max-width:100%';select.title='Time before race';select.setAttribute('aria-label','Racing reminder lead time');
+for(const lead of leads){const o=el('option',lead===30?'30 min':lead/60+'h');o.value=String(lead);select.append(o);}select.value=String(p.lead);
+select.onchange=()=>{if(identity()!==id)return;save(id,{...prefs(id),lead:Number(select.value)});tick(true);};controls.append(select);
+}
+controls.append(toggle);row.append(caption,controls);box.append(row);parent.append(box);
+if(!p.enabled)return;
+const e=upcoming(id,Math.floor(Date.now()/1000));
+if(e){box.append(el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',e.track+' · '+e.laps+' laps · '+e.car));const a=el('a','Open custom races');a.href=URL;box.append(a);}else box.append(el('small','No race scheduled in this local pilot.'));
+if(id!==HQ_OWNER||!isHQLeader(id))return;
+const draft=el('details');draft.className='rrr-draft';draft.style.cssText='max-width:100%;box-sizing:border-box;overflow:hidden';draft.append(el('summary','Local race setup (owner test)'),el('small','Drafts are stored on this device only; not shared with members yet.'));
+const fields={};for(const [key,label,type,value] of [['date','Date (TCT)','date',''],['time','Start time (24-hour TCT)','text','01:00'],['name','Race name','text',''],['track','Track','text',''],['car','Vehicle / restrictions','text','Stock Trident'],['laps','Laps','number','15'],['password','Race password (optional)','text','']]){
+const input=el(key==='track'||key==='car'?'select':'input');if(key==='track'||key==='car'){const choices=key==='track'?tracks:cars.flatMap(c=>['Stock '+c,c]);for(const v of choices){const opt=el('option',v);opt.value=v;input.append(opt);}input.value=key==='track'?'Docks':value;}else{input.type=type;input.value=value;}if(type==='text')input.maxLength=80;if(key==='laps'){input.min=1;input.max=100;}
+if(key==='time'){input.placeholder='HH:MM';input.maxLength=5;input.pattern='(?:[01][0-9]|2[0-3]):[0-5][0-9]';}
+if(key==='date')input.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;appearance:none;-webkit-appearance:none';
+fields[key]=input;const l=el('label',label);l.append(input);draft.append(l);
+}
+fields.date.onchange=()=>{if(!fields.name.value&&fields.date.value)fields.name.value='R3 league '+fields.date.value.slice(2);};
+const msg=el('small'),button=el('button','Save local race');button.type='button';
+button.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!prefs(id).enabled)return;const time=fields.time.value.trim();if(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)){msg.textContent='Enter start time as HH:MM (24-hour TCT).';return;}const e={start:Date.parse(fields.date.value+'T'+time+':00Z')/1000,name:fields.name.value.trim(),track:fields.track.value.trim(),car:fields.car.value.trim(),laps:Number(fields.laps.value),password:fields.password.value};if(!valid(e)||e.start<=Date.now()/1000){msg.textContent='Choose a future TCT date/time, race name, track and valid lap count.';return;}const next=events(id).filter(x=>valid(x)&&x.start>Date.now()/1000&&x.start!==e.start);if(next.length>=60){msg.textContent='Limit of 60 upcoming local drafts.';return;}set('racingDraft',{id,events:[...next,e]});render();tick(true);};
+draft.append(button,msg);
+for(const x of events(id).filter(x=>valid(x)&&x.start>Date.now()/1000)){const r=el('div');r.className='rrr-row';const remove=el('button','Delete');remove.type='button';remove.onclick=()=>{if(identity()!==id||!isHQLeader(id))return;set('racingDraft',{id,events:events(id).filter(y=>y.start!==x.start)});render();tick(true);};r.append(el('span',x.name+' · '+new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),remove);draft.append(r);}box.append(draft);
+}
+const tracks=['Uptown','Withdrawal','Underdog','Parkland','Docks','Commerce','Two Islands','Industrial','Vector','Mudpit','Hammerhead','Sewage','Meltdown','Speedway','Stone Park','Convict'];
+const cars=['Alpha Milano 156','Bavaria M5','Bavaria X5','Bavaria Z8','Bedford Nova','Bedford Racer','Chevalier CVR','Chevalier CZ06','Coche Basurero','Colina Tanprice','Cosmos EX','Çagoutte 10-6','Dart Rampager','Echo Quadrato','Echo R8','Echo S3','Echo S4','Edomondo ACD','Edomondo IR','Edomondo Localé','Edomondo NSX','Edomondo S2','Invader H3','Knight Firebrand','Lambrini Torobravo','Limoen Saxon','Lolo 458','Mercia SLR','Nano Cavalier','Nano Pioneer','Oceania SS','Papani Colé','Stormatti Casteon','Sturmfahrt 111','Stålhög 860','Tabata RM2','Trident','Tsubasa Impressor','Veloria LFA','Verpestung Insecta','Verpestung Sport','Vita Bravo','Volt GT','Volt MNG','Volt RS','Weston Marlin 177','Wington GGU','Yotsuhada EVX','Zaibatsu GT-R','Zaibatsu Macro'].sort();
+const defaultRules=()=>({start:1,noStart:0,first:6,second:4,third:3,fourth:2,fifth:1,other:0,dnf:0,crash:0,topPct:10,topBonus:2,nextPct:25,nextBonus:1});
+const ruleNames={start:'Starting points',noStart:'Joined but did not start',first:'1st place bonus',second:'2nd place bonus',third:'3rd place bonus',fourth:'4th place bonus',fifth:'5th place bonus',other:'Other finish bonus',dnf:'DNF adjustment',crash:'Confirmed crash adjustment',topPct:'Top tier (%)',topBonus:'Top tier bonus',nextPct:'Second tier (%)',nextBonus:'Second tier bonus'};
+function validRules(r){return Object.keys(defaultRules()).every(k=>Number.isInteger(r?.[k])&&Math.abs(r[k])<=1000)&&r.topPct>=0&&r.nextPct<=100&&r.topPct<=r.nextPct;}
+function scoreRace(r,status,place,starters){
+if(!validRules(r)||!['noStart','finish','dnf','crash'].includes(status)||!Number.isInteger(starters)||starters<0)return null;
+if(status==='noStart')return r.noStart;
+if(starters<1)return null;
+if(status==='dnf'||status==='crash')return r.start+r.dnf+(status==='crash'?r.crash:0);
+if(!Number.isInteger(place)||place<1||place>starters)return null;
+const bonus=r[['first','second','third','fourth','fifth'][place-1]||'other'];
+return r.start+bonus+(place<=Math.floor(starters*r.topPct/100)?r.topBonus:place<=Math.floor(starters*r.nextPct/100)?r.nextBonus:0);
+}
+const defaultPlan=()=>({month:new Date(Date.now()).toISOString().slice(0,7),time:'01:00',prefix:'R3 league',track:'Docks',rotation:'Rotate tracks',vehicle:'Trident',restriction:'Stock',laps:'15',password:'',excluded:''});
+const league=id=>{const s=get('racingLeague',null);return s?.id===id?s:{};};
+function planMonth(p,existing,now){
+if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p.month)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time)||!tracks.includes(p.track)||!cars.includes(p.vehicle)||!['Stock','Upgrades allowed'].includes(p.restriction)||!['Rotate tracks','Same track'].includes(p.rotation)||!p.prefix.trim()||p.prefix.trim().length>65||!/^\d+$/.test(p.laps)||Number(p.laps)<1||Number(p.laps)>100||p.password.length>80)throw Error('Check month, time, title and race settings.');
+const exclusions=new Set(p.excluded.split(/[\s,;]+/).filter(Boolean));
+for(const d of exclusions){const ms=Date.parse(d+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==d||!d.startsWith(p.month+'-'))throw Error('Excluded dates must be valid YYYY-MM-DD dates in the chosen month.');}
+const kept=existing.filter(e=>e.leagueMonth!==p.month||e.start<=now);
+const race=[],skipped=[];let n=0;
+for(let d=1;d<=31;d++){const date=p.month+'-'+String(d).padStart(2,'0'),start=Date.parse(date+'T'+p.time+':00Z')/1000;if(!Number.isFinite(start)||new Date(start*1000).toISOString().slice(0,10)!==date)continue;
+if(start<=now)continue;
+if(exclusions.has(date)){skipped.push(date+' · excluded');continue;}
+if(kept.some(e=>e.start===start)){skipped.push(date+' · existing race kept');continue;}
+const track=tracks[(tracks.indexOf(p.track)+(p.rotation==='Rotate tracks'?n:0))%tracks.length];n++;
+race.push({start,name:p.prefix.trim()+' '+date.slice(2),track,car:(p.restriction==='Stock'?'Stock ':'')+p.vehicle,laps:Number(p.laps),password:p.password,leagueMonth:p.month});
+}
+if(kept.filter(e=>valid(e)&&e.start>now).length+race.length>60)throw Error('Limit of 60 upcoming local races. Remove some first.');
+return {race,skipped,all:[...kept,...race],replaced:existing.filter(e=>e.leagueMonth===p.month&&e.start>now).length};
+}
+let plannerEdits=null;
+function renderPlanner(parent){
+const id=identity(),allowed=()=>identity()===id&&id===HQ_OWNER&&isHQLeader(id);if(!allowed())return;
+const saved=league(id);
+if(plannerEdits?.id!==id)plannerEdits={id,plan:{...defaultPlan(),...saved.plan},rules:validRules(saved.rules)?{...saved.rules}:defaultRules()};
+const state=plannerEdits,box=el('details');box.className='rrr-draft';box.append(el('summary','Racing league planner (owner test)'),el('small','Local drafts only. No races are created or shared automatically.'));
+const control=(parent,label,key,value,options,type='text',change)=>{const l=el('label',label),i=el(options?'select':'input');i.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;background:#242424;color:#f5f5f5;border:1px solid #444;border-radius:8px;padding:8px;font:inherit';if(options){for(const v of options){const o=el('option',v);o.value=v;i.append(o);}}else i.type=type;i.value=String(value);i.oninput=i.onchange=()=>change(key,i.value);l.append(i);parent.append(l);return i;};
+const fields=[['month','Month (YYYY-MM)'],['time','Start time (24-hour TCT)'],['prefix','Race name prefix'],['rotation','Track schedule',['Rotate tracks','Same track']],['track','Starting / fixed track',tracks],['vehicle','Vehicle',cars],['restriction','Restrictions',['Stock','Upgrades allowed']],['laps','Laps',null,'number'],['password','Race password (optional)'],['excluded','Exclude dates (YYYY-MM-DD, separated by commas)']];
+const output=el('div'),preview=el('button','Preview month'),commit=el('button','Save local schedule');preview.type=commit.type='button';commit.disabled=true;
+function updatePlan(k,v){state.plan[k]=v;commit.disabled=true;output.replaceChildren();}
+for(const [k,l,o,t] of fields)control(box,l,k,state.plan[k],o,t,updatePlan);
+preview.onclick=()=>{if(!allowed())return;output.replaceChildren();commit.disabled=true;try{const result=planMonth(state.plan,events(id),Date.now()/1000);output.append(el('p',result.race.length+' races · '+result.skipped.length+' skipped · '+result.replaced+' upcoming generated drafts replaced'));for(const e of result.race)output.append(el('small',new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT · '+e.track));for(const s of result.skipped)output.append(el('small',s));commit.disabled=false;}catch(e){output.append(el('p',e.message));}};
+commit.onclick=()=>{if(!allowed()||commit.disabled)return;try{const result=planMonth(state.plan,events(id),Date.now()/1000);set('racingDraft',{id,events:result.all});set('racingLeague',{...league(id),id,plan:{...state.plan}});commit.disabled=true;output.replaceChildren(el('p','Local schedule saved.'));tick(true);}catch(e){output.replaceChildren(el('p',e.message));}};
+box.append(preview,output,commit);
+const scoring=el('details');scoring.append(el('summary','League scoring'),el('small','Place bonuses are added to starting points. Crash adjustment is added to ordinary DNF points, only for confirmed crashes. Percentage bonuses apply exclusively to finishers and use the number of starters. These rules are for racing only.'));
+const sample=el('p'),message=el('small');const updateSample=()=>{const r=state.rules;sample.textContent=validRules(r)?'Base totals: 1st '+(r.start+r.first)+' · 2nd '+(r.start+r.second)+' · 3rd '+(r.start+r.third)+' · 4th '+(r.start+r.fourth)+' · 5th '+(r.start+r.fifth)+' · DNF '+(r.start+r.dnf)+' · Crash '+(r.start+r.dnf+r.crash):'Enter valid whole-number points and percentage tiers.';};
+for(const [k,l] of Object.entries(ruleNames))control(scoring,l,k,state.rules[k],null,'number',(key,v)=>{state.rules[key]=v.trim()===''?null:Number(v);updateSample();});
+updateSample();const saveRules=el('button','Save scoring rules'),reset=el('button','Reset to standard rules');saveRules.type=reset.type='button';
+saveRules.onclick=()=>{if(!allowed())return;if(!validRules(state.rules)){message.textContent='Use whole numbers from -1000 to 1000; tiers must be ordered from 0 to 100%.';return;}set('racingLeague',{...league(id),id,rules:{...state.rules}});message.textContent='Local scoring rules saved.';};
+reset.onclick=()=>{if(!allowed())return;state.rules=defaultRules();render();};scoring.append(sample,saveRules,reset,message,el('small','Tie-break: most wins, then seconds through fifths, then race-off. Results are not imported in this pilot.'));box.append(scoring);parent.append(box);try{shareControls(box,id,state);}catch{}
+}
+let shareBusy=false,shareRevision=null;
+function shareControls(box,id,state){
+const section=el('details'),open=el('button','Open shared scheduling');
+section.append(el('summary','Shared schedule (owner test)'),open);box.append(section);
+open.type='button';open.onclick=()=>{
+try{
+const load=el('button','Load shared revision'),publish=el('button','Publish saved month'),note=el('p');
+load.type=publish.type='button';publish.disabled=true;
+const auth=()=>identity()===id&&id===HQ_OWNER&&isHQLeader(id)&&get('hqToken','');
+const endpoint=HQ_URL.replace('/report','/racing');
+const active=(token,epoch,month)=>auth()===token&&generation===epoch&&state.plan.month===month;
+load.onclick=async()=>{
+if(shareBusy||!auth())return;
+const token=auth(),epoch=generation,month=state.plan.month;
+if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)){note.textContent='Choose a valid month first.';return;}
+shareBusy=true;shareRevision=null;publish.disabled=true;note.textContent='Loading…';
+try{
+const r=await hqRequest('GET',token,undefined,endpoint+'?month='+month);
+if(!active(token,epoch,month))return;
+if(r.month!==month||!Number.isSafeInteger(r.revision)||r.revision<0||!Array.isArray(r.events)||r.events.length>60||!r.events.every(valid))throw Error();
+shareRevision={id,token,epoch,month,revision:r.revision};
+note.textContent='Revision '+r.revision+' · '+r.events.length+' races. Publish replaces future races only.';publish.disabled=false;
+}catch{note.textContent='Shared schedule unavailable. Local drafts unchanged.';}finally{shareBusy=false;}
+};
+publish.onclick=async()=>{
+const a=shareRevision;if(shareBusy||!a||!active(a.token,a.epoch,a.month))return;
+try{
+const s=league(id);if(s.plan?.month!==a.month||!validRules(s.rules))throw Error('Save local schedule and scoring rules first.');
+const now=Date.now()/1000;
+const future=events(id).filter(e=>valid(e)&&e.start>now&&new Date(e.start*1000).toISOString().slice(0,7)===a.month).map(e=>({start:e.start,name:e.name,track:e.track,car:e.car,laps:e.laps,password:e.password}));
+if(!future.length)throw Error('No upcoming saved races. Nothing published.');
+if(!confirm('Publish '+future.length+' upcoming races for '+a.month+'? This replaces the shared upcoming schedule.'))return;
+if(!active(a.token,a.epoch,a.month))return;
+shareBusy=true;shareRevision=null;publish.disabled=true;note.textContent='Publishing…';
+try{
+const r=await hqRequest('POST',a.token,{month:a.month,expectedRevision:a.revision,rules:s.rules,events:future},endpoint);
+if(!active(a.token,a.epoch,a.month))return;
+if(r.accepted!==true||r.month!==a.month||r.revision!==a.revision+1)throw Error();
+note.textContent='Published revision '+r.revision+'.';
+}catch{note.textContent='Publish not confirmed. Reload revision before retrying.';}finally{shareBusy=false;}
+}catch(e){note.textContent=e.message||'Check your saved drafts.';}
+};
+section.replaceChildren(el('summary','Shared schedule (owner test)'),el('small','Save your month and scoring rules, then load the revision before publishing. No automatic race actions.'),load,publish,note);
+}catch{section.append(el('small','Shared scheduling unavailable. HQ remains active.'));}
+};
+}
+return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan};
 })();
 
 function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
 async function mount(){if(!document.body||window.top!==window.self)return;
- const bridge=typeof PDA_storage!=='undefined'?PDA_storage:window.PDA_storage;
- const pda=typeof PDA_httpGet==='function'||typeof window.PDA_httpGet==='function'||typeof bridge!=='undefined'||Boolean(window.flutter_inappwebview);
- if(pda){
-  if(!bridge||!['get','set','delete'].every(k=>typeof bridge[k]==='function')){
-   if(isHQFactionPage(location.pathname,location.search,document))(document.querySelector('#mainContainer')||document.body).append(el('p','RRR Tracker: PDA credential entry disabled; native storage unavailable.'));
-   return;
-  }
-  native=bridge;
-  try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');for(const k of ['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague'])nativeCache[k]=await native.get('rrr.'+k,null);for(const k of Object.keys(nativeCache))if(nativeCache[k]===null)delete nativeCache[k];}catch{failNative();if(isHQFactionPage(location.pathname,location.search,document))(document.querySelector('#mainContainer')||document.body).append(el('p','RRR Tracker: native storage verification failed; credential entry disabled.'));return;}
- }else if(typeof GM_getValue!=='function'||typeof GM_setValue!=='function'||typeof GM_deleteValue!=='function')return;
- if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textContent='.rrr-panel .rrr-section{min-width:0;box-sizing:border-box}.rrr-panel .rrr-section h3{font-size:14px;margin:10px 0 6px}.rrr-panel [hidden]{display:none!important}.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:block;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:9999;background:#a31627;color:white!important;padding:10px 16px;border:2px solid #ff6a78;border-radius:10px;font:bold 14px system-ui;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px #0009;animation:rrrpulse 1.4s ease-in-out infinite}.rrr-oc.rrr-oc-join{top:50%;transform:translate(-50%,-50%);padding:20px 28px;min-width:180px;max-width:85vw;text-align:center;font:bold 22px system-ui;box-sizing:border-box}@keyframes rrrpulse{50%{background:#f04455;box-shadow:0 0 12px #f04455}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden],.rrr-panel .rrr-compact-score[hidden]{display:none!important}.rrr-panel .rrr-compact-score{font-weight:700;font-size:15px;white-space:nowrap;color:#eee;margin-left:auto}.rrr-panel .rrr-header h2{min-width:0;flex:1}.rrr-panel .rrr-actions{flex-shrink:0}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel label{display:block;margin:6px 0;color:#ddd}.rrr-panel label input,.rrr-panel label textarea{display:block;width:100%;margin:3px 0!important}.rrr-panel summary{cursor:pointer;font-weight:600}.rrr-panel .rrr-row{min-height:26px}.rrr-panel .rrr-draft{padding:8px;border:1px solid #38383c;border-radius:10px;background:#1b1b1d;min-width:0}.rrr-panel .rrr-draft label{font-size:12px;margin:8px 0}.rrr-panel .rrr-draft input,.rrr-panel .rrr-draft textarea{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;background:#252528!important;color:#f5f5f5!important;border:1px solid #45454a!important;border-radius:8px!important;padding:8px!important;font:inherit!important;color-scheme:dark;min-height:36px}.rrr-panel .rrr-draft input[type=date]{appearance:none;-webkit-appearance:none}.rrr-panel .rrr-draft input[type=date]::-webkit-date-and-time-value{text-align:left}.rrr-panel .rrr-draft button:first-of-type{background:#8e2635!important;border-color:#a93646!important}.rrr-panel .rrr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}.rrr-panel .rrr-nav button{margin:0!important;min-height:40px;font-weight:600!important}.rrr-panel .rrr-nav button[aria-pressed=true]{background:#8e2635!important;border-color:#f04455!important;color:#fff!important}.rrr-panel .rrr-pane{min-width:0}.rrr-panel .rrr-overview{background:linear-gradient(135deg,#292024,#1b1b1d);border:1px solid #483139;border-radius:12px;padding:12px!important;margin-bottom:8px}.rrr-panel .rrr-overview small{display:block;margin-top:4px}.rrr-panel .rrr-score{display:block;font-size:32px;color:#fff;letter-spacing:-.03em}.rrr-panel .rrr-pane>details{padding:8px;border:1px solid #38383c;border-radius:10px;background:#19191b}.rrr-panel .rrr-pane>.rrr-row{padding:8px;border-bottom:1px solid #38383c}.rrr-panel{display:flow-root!important;position:relative!important;float:none!important;clear:both!important;isolation:isolate;flex:0 0 auto;align-self:stretch;width:100%;height:auto!important;max-height:none!important;text-align:left!important;text-transform:none!important}.rrr-panel [hidden]{display:none!important}';css.textContent+='.rrr-panel .rrr-pace-dot{display:inline-block;font-size:.85em;line-height:1;vertical-align:baseline;color:#969696;margin-right:2px}.rrr-panel .rrr-pace-dot[data-pace=green]{color:#55d682}.rrr-panel .rrr-pace-dot[data-pace=yellow]{color:#f6c85f}.rrr-panel .rrr-pace-dot[data-pace=red]{color:#ff6676}';document.head.append(css);const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY){report=cachedReport(saved);reportKey=get('key','');}ensureHQPanel();renderBadge();autoRefresh();document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();autoRefresh();}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();autoRefresh();});setInterval(()=>{ensureHQPanel();renderBadge();autoRefresh();},15000);}
+const bridge=typeof PDA_storage!=='undefined'?PDA_storage:window.PDA_storage;
+const pda=typeof PDA_httpGet==='function'||typeof window.PDA_httpGet==='function'||typeof bridge!=='undefined'||Boolean(window.flutter_inappwebview);
+if(pda){
+if(!bridge||!['get','set','delete'].every(k=>typeof bridge[k]==='function')){
+if(isHQFactionPage(location.pathname,location.search,document))(document.querySelector('#mainContainer')||document.body).append(el('p','RRR Tracker: PDA credential entry disabled; native storage unavailable.'));
+return;
+}
+native=bridge;
+try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');for(const k of ['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague'])nativeCache[k]=await native.get('rrr.'+k,null);for(const k of Object.keys(nativeCache))if(nativeCache[k]===null)delete nativeCache[k];}catch{failNative();if(isHQFactionPage(location.pathname,location.search,document))(document.querySelector('#mainContainer')||document.body).append(el('p','RRR Tracker: native storage verification failed; credential entry disabled.'));return;}
+}else if(typeof GM_getValue!=='function'||typeof GM_setValue!=='function'||typeof GM_deleteValue!=='function')return;
+if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textContent='.rrr-panel .rrr-section{min-width:0;box-sizing:border-box}.rrr-panel .rrr-section h3{font-size:14px;margin:10px 0 6px}.rrr-panel [hidden]{display:none!important}.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:block;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:9999;background:#a31627;color:white!important;padding:10px 16px;border:2px solid #ff6a78;border-radius:10px;font:bold 14px system-ui;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px #0009;animation:rrrpulse 1.4s ease-in-out infinite}.rrr-oc.rrr-oc-join{top:50%;transform:translate(-50%,-50%);padding:20px 28px;min-width:180px;max-width:85vw;text-align:center;font:bold 22px system-ui;box-sizing:border-box}@keyframes rrrpulse{50%{background:#f04455;box-shadow:0 0 12px #f04455}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden],.rrr-panel .rrr-compact-score[hidden]{display:none!important}.rrr-panel .rrr-compact-score{font-weight:700;font-size:15px;white-space:nowrap;color:#eee;margin-left:auto}.rrr-panel .rrr-header h2{min-width:0;flex:1}.rrr-panel .rrr-actions{flex-shrink:0}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel label{display:block;margin:6px 0;color:#ddd}.rrr-panel label input,.rrr-panel label textarea{display:block;width:100%;margin:3px 0!important}.rrr-panel summary{cursor:pointer;font-weight:600}.rrr-panel .rrr-row{min-height:26px}.rrr-panel .rrr-draft{padding:8px;border:1px solid #38383c;border-radius:10px;background:#1b1b1d;min-width:0}.rrr-panel .rrr-draft label{font-size:12px;margin:8px 0}.rrr-panel .rrr-draft input,.rrr-panel .rrr-draft textarea{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;background:#252528!important;color:#f5f5f5!important;border:1px solid #45454a!important;border-radius:8px!important;padding:8px!important;font:inherit!important;color-scheme:dark;min-height:36px}.rrr-panel .rrr-draft input[type=date]{appearance:none;-webkit-appearance:none}.rrr-panel .rrr-draft input[type=date]::-webkit-date-and-time-value{text-align:left}.rrr-panel .rrr-draft button:first-of-type{background:#8e2635!important;border-color:#a93646!important}.rrr-panel .rrr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}.rrr-panel .rrr-nav button{margin:0!important;min-height:40px;font-weight:600!important}.rrr-panel .rrr-nav button[aria-pressed=true]{background:#8e2635!important;border-color:#f04455!important;color:#fff!important}.rrr-panel .rrr-pane{min-width:0}.rrr-panel .rrr-overview{background:linear-gradient(135deg,#292024,#1b1b1d);border:1px solid #483139;border-radius:12px;padding:12px!important;margin-bottom:8px}.rrr-panel .rrr-overview small{display:block;margin-top:4px}.rrr-panel .rrr-score{display:block;font-size:32px;color:#fff;letter-spacing:-.03em}.rrr-panel .rrr-pane>details{padding:8px;border:1px solid #38383c;border-radius:10px;background:#19191b}.rrr-panel .rrr-pane>.rrr-row{padding:8px;border-bottom:1px solid #38383c}.rrr-panel{display:flow-root!important;position:relative!important;float:none!important;clear:both!important;isolation:isolate;flex:0 0 auto;align-self:stretch;width:100%;height:auto!important;max-height:none!important;text-align:left!important;text-transform:none!important}.rrr-panel [hidden]{display:none!important}';css.textContent+='.rrr-panel .rrr-pace-dot{display:inline-block;font-size:.85em;line-height:1;vertical-align:baseline;color:#969696;margin-right:2px}.rrr-panel .rrr-pace-dot[data-pace=green]{color:#55d682}.rrr-panel .rrr-pace-dot[data-pace=yellow]{color:#f6c85f}.rrr-panel .rrr-pace-dot[data-pace=red]{color:#ff6676}';document.head.append(css);const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY){report=cachedReport(saved);reportKey=get('key','');}ensureHQPanel();renderBadge();autoRefresh();document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();autoRefresh();}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();autoRefresh();});setInterval(()=>{ensureHQPanel();renderBadge();autoRefresh();},15000);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
