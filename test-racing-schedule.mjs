@@ -1,0 +1,22 @@
+import {DatabaseSync} from 'node:sqlite';
+import assert from 'node:assert/strict';
+import {racingSchedule} from './racing-schedule.mjs';
+const db=new DatabaseSync(':memory:');
+const DB={prepare(sql){let a=[];const s=db.prepare(sql),o={bind(...args){a=args;return o;},async run(){return {meta:{changes:s.run(...a).changes}}},async first(){return s.get(...a)}};return o;}};
+const L={id:1,faction:54168,role:'leader'},M={id:2,faction:54168,role:'member'},X={id:3,faction:999,role:'leader'};
+const now=Date.UTC(2026,11,14)/1000,month='2026-12',start=now+86400;
+const rules={start:1,noStart:0,first:6,second:4,third:3,fourth:2,fifth:1,other:0,dnf:0,crash:-2,topPct:10,topBonus:2,nextPct:25,nextBonus:1};
+const e={start,name:'R3 league 26-12-15',track:'Docks',car:'Stock Trident',laps:15,password:'test only'};
+const p={month,expectedRevision:0,rules,events:[e]};
+async function call(actor,body,time=now,m=month){const r=await racingSchedule(new Request('https://example.test/v1/beta/racing?month='+m,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),DB,actor,time);return {status:r.status,body:await r.json()};}
+assert.equal((await call(null)).status,401);assert.equal((await call(M,p)).status,403);assert.equal((await call(L,{...p,events:[e,e]})).status,400);assert.equal((await call(L,{...p,rules:{...rules,topPct:90}})).status,400);
+assert.equal((await call(L,p)).body.revision,1);assert.equal((await call(M)).body.events[0].password,'test only');assert.equal((await call(X)).body.events.length,0);
+assert.equal((await call(L,p)).status,409);
+const next={...p,expectedRevision:1,rules:{...rules,crash:4},events:[{...e,start:start+86400,name:'Next'}]};
+const a=await call(L,next,start+1);assert.equal(a.body.revision,2);assert.equal(a.body.events.length,2);assert.equal(a.body.events[0].rules.crash,-2);assert.equal(a.body.events[1].rules.crash,4);
+assert.equal((await call(M,undefined,start+1)).body.events.length,1);
+const races=await Promise.all([call(L,{...next,expectedRevision:2},start+1),call(L,{...next,expectedRevision:2},start+1)]);
+assert.deepEqual(races.map(x=>x.status).sort(),[200,409]);assert.equal(db.prepare('SELECT count(*) AS n FROM hq_racing_revisions').get().n,3);
+assert.equal((await call(M,undefined,now,'2027-02')).status,403);assert.equal((await call(L,{...p,month:'2026-11',events:[]})).status,400);
+assert.equal((await call(L,{...p,expectedRevision:3,events:[]} ,start+1)).body.events.length,1);
+console.log('PASS: authorization, faction isolation, input validation, concurrent publish, immutable past races/rules, revision history, upcoming visibility, cancellation');
