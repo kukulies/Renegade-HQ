@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.8
+// @version      1.0.9
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.8', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.9', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -226,7 +226,7 @@ function ocPageLocation(path,search,hash){return /\/factions\.php$/i.test(path)&
 function safeBadgeLocation(path,search){return !(/attack/i.test(path)||(/loader\.php$/i.test(path)&&/sid=attack/i.test(search)));}
 function shouldBadge(s,now,hasKey){return Boolean(hasKey&&s&&s.faction===FACTION&&s.oc==='not enrolled'&&s.available===true&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<=180000);}
 function canPoll(last,now,manual){return manual||!Number.isFinite(last)||last>now||now-last>=60000;}
-if(typeof module!=='undefined'&&module.exports){module.exports={observedOC,retainOCBackfill,reportPlayCohort,stackEnergyPoints,leaderTotal,stackCredit,recordStack,effectiveOC,energyTarget,reminder,setupStage,historyAverage,retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,ocPageLocation,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={memberPoints,observedOC,retainOCBackfill,reportPlayCohort,stackEnergyPoints,leaderTotal,stackCredit,recordStack,effectiveOC,energyTarget,reminder,setupStage,historyAverage,retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,ocPageLocation,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
 let native=null,nativeCache={},nativeQueue=Promise.resolve(),nativeFailed=false;
 const failNative=()=>{nativeFailed=true;nativeCache={};document.querySelector('.rrr-panel')?.remove();document.querySelector('.rrr-oc')?.remove();};
 const enqueueNative=(fn)=>{nativeQueue=nativeQueue.then(()=>nativeFailed?undefined:fn()).catch(failNative);};
@@ -440,7 +440,7 @@ function mergeLeaderHistory(old,fresh,now){
  const next={...x,fieldAsOf:{...prior?.fieldAsOf}};
  for(const f of ['gym','nerve','energy','warEnergy','chainEnergy','playSeconds','ocSeconds','donator','subtotal','energyPoints','nervePoints','ocPoints','eventPoints','playFrom','playTo']){
  if(x[f]==null||x[f]==='pending'){if(prior?.[f]!=null&&prior[f]!=='pending'){next[f]=prior[f];next.fieldAsOf[f]=prior.fieldAsOf?.[f]??prior.asOf;}}
- else next.fieldAsOf[f]=x.fieldAsOf?.[f]??x.asOf;
+ else if(prior?.[f]!=null&&prior[f]!=='pending'&&(prior.fieldAsOf?.[f]??prior.asOf)>(x.fieldAsOf?.[f]??x.asOf)){next[f]=prior[f];next.fieldAsOf[f]=prior.fieldAsOf?.[f]??prior.asOf;}else next.fieldAsOf[f]=x.fieldAsOf?.[f]??x.asOf;
  }
  map.set(k,next);
  }return [...map.values()].sort((a,b)=>b.weekStart-a.weekStart||b.asOf-a.asOf);
@@ -498,12 +498,12 @@ async function refreshShared(force=false){
  }catch(e){if(active()&&/HTTP (401|403)/.test(e?.message||'')){del('hqRole');del('sharedHQ');del('hqCohorts');render();}}finally{sharedBusy=false;}
 }
 function memberPoints(saved){
- const own=report?.id===saved.id&&Date.parse(report.start)/1000===saved.weekStart;
+ const own=typeof module==='undefined'&&report?.id===saved.id&&Date.parse(report.start)/1000===saved.weekStart;
  if(own)return reportPreview(report).points;
  const playtime=sharedPlayPoints(saved.id,new Date(saved.weekStart*1000).toISOString());
  return {energy:stackEnergyPoints(saved.energy,saved.weekStart,saved.energyPoints),nerve:number(saved.nervePoints),playtime,oc:number(saved.ocPoints),donator:saved.donator==='active'?5:saved.donator==='inactive'?0:null,event:number(saved.eventPoints)};
 }
-function leaderTotal(x){if(typeof module==='undefined'&&report?.id===x.id&&Date.parse(report.start)/1000===x.weekStart)return reportPreview(report).subtotal;if(x.subtotal===null)return null;return x.subtotal+(number(x.energy)===null?0:stackEnergyPoints(x.energy,x.weekStart,x.energyPoints)-40*x.energy/4200)+(sharedPlayPoints(x.id,new Date(x.weekStart*1000).toISOString())??0);}
+function leaderTotal(x){const values=Object.values(memberPoints(x)).filter(v=>number(v)!==null);return values.length?values.reduce((a,b)=>a+b,0):null;}
 function renderLeaderSnapshot(parent,saved){
  const points=memberPoints(saved);
  bars(parent,points);
