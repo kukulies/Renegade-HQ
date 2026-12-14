@@ -33,6 +33,24 @@ async function verifyTorn(key){
 }
 const fields=['weekStart','asOf','id','faction','gym','nerve','energy','warEnergy','chainEnergy','playSeconds','ocSeconds','donator','subtotal'];
 const optional=['energyPoints','nervePoints','ocPoints','eventPoints','playFrom','playTo'];
+// Merge only same member/week reports. Missing fields never erase recorded evidence.
+function mergeReport(old,fresh){
+ const out={...fresh}, stamps={};
+ const metrics=['gym','nerve','energy','warEnergy','chainEnergy','ocSeconds','donator','energyPoints','nervePoints','ocPoints','eventPoints'];
+ for(const k of metrics){
+  if(fresh[k]==null||fresh[k]==='pending'){
+   if(old?.[k]!=null&&old[k]!=='pending'){out[k]=old[k];stamps[k]=old.fieldAsOf?.[k]??old.asOf;}
+  }else stamps[k]=fresh.asOf;
+ }
+ const validPlay=p=>p&&Number.isFinite(p.playSeconds)&&p.playFrom===p.weekStart&&Number.isInteger(p.playTo)&&p.playTo>p.playFrom&&p.playTo<=p.weekStart+WEEK&&p.playSeconds<=p.playTo-p.playFrom;
+ const play=validPlay(fresh)&&(!validPlay(old)||fresh.playTo>=old.playTo)?fresh:validPlay(old)?old:null;
+ for(const k of ['playSeconds','playFrom','playTo']){out[k]=play?.[k]??null;if(play)stamps[k]=play===fresh?fresh.asOf:old.fieldAsOf?.[k]??old.asOf;}
+ // Legacy subtotal uses unadjusted energy; modern clients use the actual component scores.
+ const parts=[out.energy==null?null:40*out.energy/4200,out.nervePoints,out.ocPoints,out.eventPoints,out.donator==='active'?5:out.donator==='inactive'?0:null].filter(Number.isFinite);
+ if(['nervePoints','ocPoints','eventPoints'].some(k=>Number.isFinite(out[k])))out.subtotal=parts.length?parts.reduce((a,b)=>a+b,0):null;
+ else if(out.subtotal==null&&old?.subtotal!=null)out.subtotal=old.subtotal;
+ out.fieldAsOf=stamps;return out;
+}
 export default {async fetch(request,env){
  const url=new URL(request.url),now=Math.floor(Date.now()/1000),secret=env.ALPHA_TOKEN,enabled=typeof secret==='string'&&secret.length>=32;
  try{
@@ -87,7 +105,7 @@ export default {async fetch(request,env){
  const cohortRows=all?reports:(await env.DB.prepare('SELECT report_json FROM reports WHERE faction_id=? AND week_start>=? ORDER BY week_start DESC LIMIT 1200').bind(FACTION,current-11*WEEK).all()).results.map(r=>({report:JSON.parse(r.report_json)}));
  const cohorts=[];for(const {report:p} of reports.filter(x=>x.report.id===id)){if(!Number.isInteger(p.playFrom)||p.playFrom!==p.weekStart||!Number.isInteger(p.playTo)||p.playTo<=p.playFrom||p.playTo>p.weekStart+WEEK||!Number.isFinite(p.playSeconds))continue;const values=cohortRows.map(x=>x.report).filter(x=>x.weekStart===p.weekStart&&x.playFrom===p.playFrom&&x.playTo===p.playTo&&Number.isFinite(x.playSeconds));if(values.length>=2)cohorts.push({weekStart:p.weekStart,from:p.playFrom,to:p.playTo,count:values.length,mean:values.reduce((n,x)=>n+x.playSeconds,0)/values.length});}
  const members=all?(await env.DB.prepare('SELECT player_id AS id,verified_at+86400 AS expiresAt FROM hq_access WHERE verified_at>=? ORDER BY player_id').bind(now-TTL).all()).results:undefined;
- return json({id,role:leader?'leader':'member',reports,cohorts,expiresAt:entry.verified_at+TTL,capabilities:{energyPoints:true},...(all?{members}:{})});
+ return json({id,role:leader?'leader':'member',reports,cohorts,expiresAt:entry.verified_at+TTL,capabilities:{energyPoints:true,reportRetention:true},...(all?{members}:{})});
  }
  if(request.method!=='POST')return json({error:'Method not allowed'},405);
  const p=await readJson(request);
@@ -95,7 +113,15 @@ export default {async fetch(request,env){
  const current=now-((now+345600)%WEEK);
  if(p.id!==id||p.faction!==FACTION||!Number.isInteger(p.weekStart)||![current,current-WEEK].includes(p.weekStart)||!Number.isInteger(p.asOf)||p.asOf<p.weekStart||p.asOf>Math.min(now+60,p.weekStart+WEEK)||!['active','inactive','pending'].includes(p.donator)||fields.slice(4).filter(k=>k!=='donator').some(k=>!num(p[k])))return json({error:'Invalid report'},400);
  const clean=Object.fromEntries([...fields,...optional.filter(k=>Object.hasOwn(p,k))].map(k=>[k,p[k]]));clean.source='member-generated; provisional';
- const result=await env.DB.prepare("INSERT INTO reports(faction_id,player_id,week_start,submitted_at,schema_version,report_json) VALUES(?,?,?,?,1,?) ON CONFLICT(faction_id,player_id,week_start) DO UPDATE SET submitted_at=excluded.submitted_at,report_json=excluded.report_json WHERE excluded.submitted_at>=reports.submitted_at AND json_extract(excluded.report_json,'$.asOf')>=json_extract(reports.report_json,'$.asOf')").bind(FACTION,id,p.weekStart,now,JSON.stringify(clean)).run();
- return json({accepted:result.meta.changes>0,submittedAt:now});
+ // Compare-and-swap protects a newer concurrent upload without changing the schema.
+ for(let attempt=0;attempt<4;attempt++){
+  const previous=await env.DB.prepare('SELECT report_json,submitted_at FROM reports WHERE faction_id=? AND player_id=? AND week_start=?').bind(FACTION,id,p.weekStart).first();
+  const old=previous?JSON.parse(previous.report_json):null;
+  if(old&&old.asOf>clean.asOf)return json({accepted:false,submittedAt:now});
+  const merged=mergeReport(old,clean);
+  const result=await env.DB.prepare("INSERT INTO reports(faction_id,player_id,week_start,submitted_at,schema_version,report_json) VALUES(?,?,?,?,1,?) ON CONFLICT(faction_id,player_id,week_start) DO UPDATE SET submitted_at=excluded.submitted_at,report_json=excluded.report_json WHERE reports.report_json=? AND reports.submitted_at=? AND excluded.submitted_at>=reports.submitted_at").bind(FACTION,id,p.weekStart,now,JSON.stringify(merged),previous?.report_json??null,previous?.submitted_at??null).run();
+  if(result.meta.changes>0)return json({accepted:true,submittedAt:now});
+ }
+ return json({error:'Concurrent report update; retry'},409);
  }catch{return json({error:'Service unavailable'},503);}
 }};
