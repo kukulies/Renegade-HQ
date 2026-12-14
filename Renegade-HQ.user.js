@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.24
+// @version      1.0.25
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.24', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.25', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1056,11 +1056,16 @@ const racing=(()=>{
   const e=upcoming(id,Math.floor(Date.now()/1000));
   if(e){box.append(el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',e.track+' · '+e.laps+' laps · '+e.car));const a=el('a','Open custom races');a.href=URL;box.append(a);}else box.append(el('small','No race scheduled in this local pilot.'));
   if(id!==HQ_OWNER||!isHQLeader(id))return;
-  const draft=el('details');draft.append(el('summary','Local race setup (owner test)'),el('small','Drafts are stored on this device only; not shared with members yet.'));
-  const fields={};for(const [key,label,type,value] of [['date','Date (TCT)','date',''],['time','Start time (TCT)','time','01:00'],['name','Race name','text',''],['track','Track','text',''],['car','Vehicle / restrictions','text','Stock Trident'],['laps','Laps','number','15'],['password','Race password (optional)','text','']]){const input=el('input');input.type=type;input.value=value;if(type==='text')input.maxLength=80;if(key==='laps'){input.min=1;input.max=100;}fields[key]=input;const l=el('label',label);l.append(input);draft.append(l);}
+  const draft=el('details');draft.className='rrr-draft';draft.style.cssText='max-width:100%;box-sizing:border-box;overflow:hidden';draft.append(el('summary','Local race setup (owner test)'),el('small','Drafts are stored on this device only; not shared with members yet.'));
+  const fields={};for(const [key,label,type,value] of [['date','Date (TCT)','date',''],['time','Start time (24-hour TCT)','text','01:00'],['name','Race name','text',''],['track','Track','text',''],['car','Vehicle / restrictions','text','Stock Trident'],['laps','Laps','number','15'],['password','Race password (optional)','text','']]){
+   const input=el('input');input.type=type;input.value=value;if(type==='text')input.maxLength=80;if(key==='laps'){input.min=1;input.max=100;}
+   if(key==='time'){input.placeholder='HH:MM';input.maxLength=5;input.pattern='(?:[01][0-9]|2[0-3]):[0-5][0-9]';}
+   if(key==='date')input.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;appearance:none;-webkit-appearance:none';
+   fields[key]=input;const l=el('label',label);l.append(input);draft.append(l);
+  }
   fields.date.onchange=()=>{if(!fields.name.value&&fields.date.value)fields.name.value='R3 league '+fields.date.value.slice(2);};
   const msg=el('small'),button=el('button','Save local race');button.type='button';
-  button.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!prefs(id).enabled)return;const e={start:Date.parse(fields.date.value+'T'+fields.time.value+':00Z')/1000,name:fields.name.value.trim(),track:fields.track.value.trim(),car:fields.car.value.trim(),laps:Number(fields.laps.value),password:fields.password.value};if(!valid(e)||e.start<=Date.now()/1000){msg.textContent='Choose a future TCT date/time, race name, track and valid lap count.';return;}const next=events(id).filter(x=>valid(x)&&x.start>Date.now()/1000&&x.start!==e.start);if(next.length>=60){msg.textContent='Limit of 60 upcoming local drafts.';return;}set('racingDraft',{id,events:[...next,e]});render();tick(true);};
+  button.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!prefs(id).enabled)return;const time=fields.time.value.trim();if(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)){msg.textContent='Enter start time as HH:MM (24-hour TCT).';return;}const e={start:Date.parse(fields.date.value+'T'+time+':00Z')/1000,name:fields.name.value.trim(),track:fields.track.value.trim(),car:fields.car.value.trim(),laps:Number(fields.laps.value),password:fields.password.value};if(!valid(e)||e.start<=Date.now()/1000){msg.textContent='Choose a future TCT date/time, race name, track and valid lap count.';return;}const next=events(id).filter(x=>valid(x)&&x.start>Date.now()/1000&&x.start!==e.start);if(next.length>=60){msg.textContent='Limit of 60 upcoming local drafts.';return;}set('racingDraft',{id,events:[...next,e]});render();tick(true);};
   draft.append(button,msg);
   for(const x of events(id).filter(x=>valid(x)&&x.start>Date.now()/1000)){const r=el('div');r.className='rrr-row';const remove=el('button','Delete');remove.type='button';remove.onclick=()=>{if(identity()!==id||!isHQLeader(id))return;set('racingDraft',{id,events:events(id).filter(y=>y.start!==x.start)});render();tick(true);};r.append(el('span',x.name+' · '+new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),remove);draft.append(r);}box.append(draft);
  }
