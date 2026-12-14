@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.16
+// @version      1.0.17
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.16', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.17', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -925,9 +925,29 @@ function ensureHQPanel(){
 }
 let stackBusy=false,stackAttempt=0,stackBadge=null;
 const stackURL=()=>HQ_URL.replace('/report','/events');
+function stackReminderCard(reason,kind,ready,dismiss,preview){
+ const card=el('div');card.className='rrr-oc';card.style.cssText='top:calc(env(safe-area-inset-top,0px) + 54px);max-width:85vw;white-space:normal;text-align:center;animation:none';
+ card.append(el('p',(preview?'PREVIEW — ':'')+(reason==='full'?'Stack ready: 1,000 E':reason==='ready'?'Faction Xanax ready':'Time to start stacking for the '+kind)));
+ if(ready){
+  if(location.pathname==='/factions.php'&&/(?:^#\/|[&?])tab=armoury(?:&|$)/i.test(location.hash)){card.append(el('p','Choose Drugs, then Xanax.'));}else{
+   const link=el('a','Open faction armory');link.href='https://www.torn.com/factions.php?step=your#/tab=armoury';link.style.cssText='display:block;color:white;font-size:16px;padding:8px;text-decoration:underline';card.append(link);
+   link.onclick=()=>dismiss(true);
+  }
+ }
+ const ok=el('button',reason==='ready'?'Snooze 15m':'OK');ok.type='button';ok.style.cssText='padding:8px 16px;margin-top:4px';ok.onclick=()=>dismiss(false);card.append(ok);
+ return card;
+}
+function previewStackReminder(){
+ if(report?.id!==HQ_OWNER||!isHQLeader(report.id)||!safeBadgeLocation(location.pathname,location.search)||document.hidden)return;
+ document.getElementById('rrr-stack-preview')?.remove();
+ const card=stackReminderCard('ready','chain',true,()=>card.remove(),true);card.id='rrr-stack-preview';
+ card.append(el('p','Test only. Snooze does not change your real reminders.'));
+ document.body.append(card);setTimeout(()=>card.remove(),120000);
+}
 function renderStackSchedule(box){
  const d=el('section');d.className='rrr-section';box.append(d);
  const list=el('div'),status=el('p'),form=el('details');form.append(el('summary','Add event'));d.append(list,status,form);
+ if(report?.id===HQ_OWNER&&isHQLeader(report.id)){const preview=el('button','Preview reminder');preview.type='button';preview.onclick=previewStackReminder;d.prepend(preview);}
  const kind=el('select');for(const k of ['chain','war']){const o=el('option',k);o.value=k;kind.append(o);}
  const date=el('input');date.type='date';const time=el('select');for(let h=0;h<24;h++)for(let m=0;m<60;m+=5){const v=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');const o=el('option',v);o.value=v;time.append(o);}time.value='16:00';
  const hours=el('input');hours.type='number';hours.min=1;hours.max=40;hours.value=40;
@@ -966,18 +986,10 @@ async function refreshStacking(force=false){
  const reason=reminder(event,Math.floor(Date.now()/1000),energy,drug===0,seen);
  set('stackAlertState',{id,start:event.start,seen});
  if(!reason||reason!=='full'&&seen.snoozeUntil>now)return;
- const card=el('div');card.className='rrr-oc';card.style.cssText='top:calc(env(safe-area-inset-top,0px) + 54px);max-width:85vw;white-space:normal;text-align:center;animation:none';
- card.append(el('p',reason==='full'?'Stack ready: 1,000 E':reason==='ready'?'Faction Xanax ready':'Time to start stacking for the '+event.kind));
  const status=get('status',null);
- if(energy!==null&&energy<1000&&drug===0&&status?.faction===FACTION&&status.available===true&&Date.now()-status.at<=180000&&status.at<=Date.now()){
-  if(location.pathname==='/factions.php'&&/(?:^#\/|[&?])tab=armoury(?:&|$)/i.test(location.hash)){card.append(el('p','Choose Drugs, then Xanax.'));}else{
- const link=el('a','Open faction armory');link.href='https://www.torn.com/factions.php?step=your#/tab=armoury';link.style.cssText='display:block;color:white;font-size:16px;padding:8px;text-decoration:underline';card.append(link);
-  link.onclick=()=>{if(active()){seen.snoozeUntil=Math.floor(Date.now()/1000)+900;set('stackAlertState',{id,start:event.start,seen});card.remove();stackBadge=null;}};
- }
- }
- const ok=el('button',reason==='ready'?'Snooze 15m':'OK');ok.type='button';ok.style.cssText='padding:8px 16px;margin-top:4px';
- ok.onclick=()=>{if(!active())return;if(reason==='ready')seen.snoozeUntil=Math.floor(Date.now()/1000)+900;else seen[reason]=true;seen.start=true;set('stackAlertState',{id,start:event.start,seen});card.remove();stackBadge=null;};
- card.append(ok);stackBadge=card;document.body.append(card);
+ const ready=energy!==null&&energy<1000&&drug===0&&status?.faction===FACTION&&status.available===true&&Date.now()-status.at<=180000&&status.at<=Date.now();
+ const dismiss=(navigate)=>{if(!active())return;if(navigate||reason==='ready')seen.snoozeUntil=Math.floor(Date.now()/1000)+900;else seen[reason]=true;if(!navigate)seen.start=true;set('stackAlertState',{id,start:event.start,seen});stackBadge?.remove();stackBadge=null;};
+ stackBadge=stackReminderCard(reason,event.kind,ready,dismiss,false);document.body.append(stackBadge);
  }catch{}finally{stackBusy=false;}
 }
 function autoRefresh(){if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
