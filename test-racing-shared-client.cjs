@@ -1,0 +1,40 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const source=fs.readFileSync('Renegade-HQ.user.js','utf8');const moduleCode=source.slice(source.indexOf('const racing=(()=>{'),source.indexOf('function autoRefresh()'));
+const state=new Map([['key','fake']]);let time=Date.UTC(2026,11,14,12),calls=0,rendered=0,role=true,created=[];
+class Clock extends Date{static now(){return time;}}
+function el(tag,textContent=''){return {tag,textContent,children:[],style:{},isConnected:true,value:'',append(...x){this.children.push(...x)},remove(){this.isConnected=false},setAttribute(k,v){this[k]=v}}}
+const context=vm.createContext({Date:Clock,URLSearchParams,HQ_OWNER:123,FACTION:54168,report:{id:123,faction:54168},positiveId:x=>Number.isInteger(x)&&x>0,get:(k,d)=>state.get(k)??d,set:(k,v)=>state.set(k,v),el,infoButton:()=>el('button','i'),isHQLeader:()=>role,render:()=>rendered++,safeBadgeLocation:p=>!p.includes('attack'),location:{pathname:'/factions.php',search:'?step=your'},document:{hidden:false,getElementById:()=>null,querySelector:()=>null,body:{append:x=>created.push(x),querySelectorAll:()=>{calls++;return []}}}});
+vm.runInContext(moduleCode,context);
+const tick=()=>vm.runInContext('racing.tick(true)',context);
+const settings=()=>{context.parent=el('div');vm.runInContext('racing.renderSettings(parent)',context);return context.parent.children[0]};
+let box=settings();assert.equal(box.children.length,1);assert.deepEqual(box.children[0].children[1].children.map(x=>x.tag),['button']);assert.equal(box.children[0].children[1].children.at(-1).textContent,'OFF');tick();assert.equal(created.length,0);assert.equal(calls,0);
+box.children[0].children[1].children.at(-1).onclick();box=settings();assert.equal(box.children[0].children[1].children.at(-1).textContent,'ON');assert.deepEqual(box.children[0].children[1].children.map(x=>x.tag),['select','button']);const select=box.children[0].children[1].children[0];assert.deepEqual(select.children.map(x=>x.value),['30','60','120','180','240','300','360','420','480','540','600','660','720']);assert.equal(select.value,'60');
+const event={start:time/1000+7200,name:'R3 league 26-12-14',track:'Docks',car:'Stock Trident',laps:15,password:''};
+state.set('racingDraft',{id:123,events:[event]});tick();assert.equal(created.length,0);
+select.value='120';select.onchange();assert.equal(created.length,1);assert.equal(created[0].children[2].href,'https://www.torn.com/page.php?sid=racing&tab=customrace');created[0].children[3].onclick();tick();assert.equal(created.length,1);
+state.delete('racingSeen');context.location.pathname='/attack';tick();assert.equal(created.length,1);
+context.location.pathname='/page.php';context.location.search='?sid=racing&tab=customrace';const match=el('span',event.name);match.getClientRects=()=>[{}];match.closest=()=>null;context.document.body.querySelectorAll=()=>[match];tick();assert.equal(match.style.outline,'2px solid #55d682');
+box=settings();box.children[0].children[1].children.at(-1).onclick();tick();assert.equal(match.style.outline,undefined);assert.equal(state.get('racingPrefs').lead,120);assert.equal(created.length,1);
+context.report.id=456;box=settings();assert.equal(box.children[0].children[1].children.at(-1).textContent,'OFF');assert.equal(box.children.length,1);context.report.id=123;
+state.set('racingPrefs',{id:123,enabled:true,lead:30});role=false;box=settings();assert(!box.children.some(x=>x.tag==='details'));role=true;
+box=settings();const draft=box.children.find(x=>x.tag==='details');assert(draft);assert.equal(draft.className,'rrr-draft');const inputs=draft.children.filter(x=>x.tag==='label').map(x=>x.children[0]);inputs[0].value='2026-12-15';inputs[0].onchange();assert.equal(inputs[2].value,'R3 league 26-12-15');inputs[3].value='Docks';assert.equal(inputs[1].value,'01:00');assert.equal(inputs[1].type,'text');inputs[1].value='1:00 AM';draft.children.find(x=>x.tag==='button'&&x.textContent==='Save local race').onclick();assert.equal(state.get('racingDraft').events.length,1);inputs[1].value='16:45';draft.children.find(x=>x.tag==='button'&&x.textContent==='Save local race').onclick();assert.equal(state.get('racingDraft').events.length,2);assert.equal(state.get('racingDraft').events[1].start,Date.UTC(2026,11,15,16,45)/1000);
+console.log('Racing local pilot: opt-in, settings, timing, dismiss, navigation, visible match, owner draft, isolation passed');
+const r=vm.runInContext('racing.defaultRules()',context);
+const score=(status,place,n)=>{context.rule=r;context.status=status;context.place=place;context.n=n;return vm.runInContext('racing.scoreRace(rule,status,place,n)',context);};
+assert.equal(score('finish',1,8),8);assert.equal(score('finish',2,8),6);assert.equal(score('finish',3,8),4);assert.equal(score('finish',6,8),1);assert.equal(score('noStart',0,8),0);assert.equal(score('dnf',0,8),1);assert.equal(score('crash',0,8),1);r.crash=-3;assert.equal(score('crash',0,8),-2);assert.equal(score('dnf',0,8),1);r.crash=5;assert.equal(score('crash',0,8),6);assert.equal(score('finish',1,20),9);assert.equal(score('finish',0,8),null);r.topPct=40;assert.equal(score('finish',1,8),null);
+context.plan=vm.runInContext('racing.defaultPlan()',context);context.plan.month='2027-02';context.plan.excluded='2027-02-13, 2027-02-14 2027-02-15';context.existing=[{...event,start:Date.UTC(2027,1,1,1)/1000}];context.now=Date.UTC(2027,0,31)/1000;const generate=()=>vm.runInContext('racing.planMonth(plan,existing,now)',context);let m=generate();assert.equal(m.race.length,24);assert.equal(m.skipped.length,4);assert.equal(m.race[0].track,'Docks');assert.equal(m.race[1].track,'Commerce');assert.equal(m.race[0].name,'R3 league 27-02-02');assert.equal(m.race[0].car,'Stock Trident');assert.equal(m.all.length,25);context.existing=m.all;assert.equal(generate().replaced,24);assert.equal(generate().all.length,25);context.plan.excluded='2027-02-30';assert.throws(generate,/Excluded dates/);
+context.plan.excluded='';context.plan.month='2028-02';context.existing=[];assert.equal(generate().race.length,29);
+context.plan.month='2027-02';context.plan.excluded='';context.now=Date.UTC(2027,1,27,2)/1000;assert.equal(generate().race.length,1);
+context.parent=el('div');role=false;vm.runInContext('racing.renderPlanner(parent)',context);assert.equal(context.parent.children.length,0);role=true;vm.runInContext('racing.renderPlanner(parent)',context);assert.equal(context.parent.children[0].children[0].textContent,'Racing league planner');context.report.id=456;context.parent=el('div');vm.runInContext('racing.renderPlanner(parent)',context);assert.equal(context.parent.children.length,1);role=false;context.parent=el('div');vm.runInContext('racing.renderPlanner(parent)',context);assert.equal(context.parent.children.length,0);
+console.log('League scoring and month planner: defaults, tier floors, crash signed, skip dates, collision, replacement, leap day, role checks passed');
+
+;(async()=>{
+ context.HQ_URL='https://example.test/v1/beta/report';context.report.id=456;role=false;state.set('hqToken','test-token');state.set('racingPrefs',{id:456,enabled:false,lead:120});let requests=0;
+ const future={...event,start:time/1000+3600};
+ context.hqRequest=async(method,token,payload,url)=>{requests++;const month=new URL(url).searchParams.get('month');return {month,revision:1,events:month==='2026-12'?[future]:[]};};
+ context.location.pathname='/factions.php';context.location.search='?step=your';await vm.runInContext('racing.refreshRacing()',context);assert.equal(requests,0);
+ state.set('racingPrefs',{id:456,enabled:true,lead:120});await vm.runInContext('racing.refreshRacing()',context);assert.equal(requests,2);assert.equal(created.at(-1).children[1].textContent.includes(future.name),true);
+ await vm.runInContext('racing.refreshRacing()',context);assert.equal(requests,2);
+ time+=301000;tick();assert.equal(created.at(-1).isConnected,false);
+ console.log('PASS: opt-in shared schedule fetch, coalescing, stale reminder removal');
+})().catch(e=>{console.error(e);process.exitCode=1});
