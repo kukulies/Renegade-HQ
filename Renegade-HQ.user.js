@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.15
+// @version      1.0.16
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.15', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.16', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -960,12 +960,24 @@ async function refreshStacking(force=false){
  const records=recordStack(stackRecords(id),event,Math.floor(Date.now()/1000),energy,maximum,odTimes);
  const before=stackCredit(Date.parse(report.start),Date.parse(report.cutoff),stackRecords(id));set('stackEvidence',{id,records});if(Math.floor(before)!==Math.floor(stackCredit(Date.parse(report.start),Date.parse(report.cutoff),records))){archiveScores(report);render();}
  if(!reminderPrefs().stack||!safeBadgeLocation(location.pathname,location.search))return;
- const old=get('stackAlertState',null),seen=old?.id===id&&old.start===event.start?old.seen:{};
- if(drug!==null&&drug>0)seen.ready=false;
+ const old=get('stackAlertState',null),seen=old?.id===id&&old.start===event.start?{...old.seen}:{};
+ if(drug!==null&&drug>0){seen.ready=false;seen.snoozeUntil=0;}
  if(energy!==null&&energy<1000)seen.full=false;
  const reason=reminder(event,Math.floor(Date.now()/1000),energy,drug===0,seen);
- set('stackAlertState',{id,start:event.start,seen});if(!reason)return;
- stackBadge=el('button',reason==='full'?'Stack ready: 1,000 E — OK':reason==='ready'?'Stacking: drug cooldown ready — OK':'Time to start stacking for the '+event.kind+' — OK');stackBadge.className='rrr-oc';stackBadge.style.top='calc(env(safe-area-inset-top,0px) + 54px)';stackBadge.style.whiteSpace='normal';stackBadge.style.maxWidth='90vw';stackBadge.onclick=()=>{if(!active())return;seen[reason]=true;seen.start=true;set('stackAlertState',{id,start:event.start,seen});stackBadge?.remove();stackBadge=null;};document.body.append(stackBadge);
+ set('stackAlertState',{id,start:event.start,seen});
+ if(!reason||reason!=='full'&&seen.snoozeUntil>now)return;
+ const card=el('div');card.className='rrr-oc';card.style.cssText='top:calc(env(safe-area-inset-top,0px) + 54px);max-width:85vw;white-space:normal;text-align:center;animation:none';
+ card.append(el('p',reason==='full'?'Stack ready: 1,000 E':reason==='ready'?'Faction Xanax ready':'Time to start stacking for the '+event.kind));
+ const status=get('status',null);
+ if(energy!==null&&energy<1000&&drug===0&&status?.faction===FACTION&&status.available===true&&Date.now()-status.at<=180000&&status.at<=Date.now()){
+  if(location.pathname==='/factions.php'&&/(?:^#\/|[&?])tab=armoury(?:&|$)/i.test(location.hash)){card.append(el('p','Choose Drugs, then Xanax.'));}else{
+ const link=el('a','Open faction armory');link.href='https://www.torn.com/factions.php?step=your#/tab=armoury';link.style.cssText='display:block;color:white;font-size:16px;padding:8px;text-decoration:underline';card.append(link);
+  link.onclick=()=>{if(active()){seen.snoozeUntil=Math.floor(Date.now()/1000)+900;set('stackAlertState',{id,start:event.start,seen});card.remove();stackBadge=null;}};
+ }
+ }
+ const ok=el('button',reason==='ready'?'Snooze 15m':'OK');ok.type='button';ok.style.cssText='padding:8px 16px;margin-top:4px';
+ ok.onclick=()=>{if(!active())return;if(reason==='ready')seen.snoozeUntil=Math.floor(Date.now()/1000)+900;else seen[reason]=true;seen.start=true;set('stackAlertState',{id,start:event.start,seen});card.remove();stackBadge=null;};
+ card.append(ok);stackBadge=card;document.body.append(card);
  }catch{}finally{stackBusy=false;}
 }
 function autoRefresh(){if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
