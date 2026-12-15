@@ -27,6 +27,12 @@ Last reviewed: 2026-12-13 (TCT). Canonical planning document on `main`. This is 
 - Known deviations from earlier approved design: code uses 85 rather than 90 for yellow pace cutoff; stacking still has start/full popups, and the actual navigation is native Drugs-tab/manual selection rather than custom item button. Record as follow-up, do not silently change tested checkpoint. Release remains conditional on normal safety/regression checks.
 - Racing may be developed separately on main once owner requests implementation; default-off/dormant module, no changes to this checkpoint.
 
+### Critical playtime hotfix candidate — awaiting live validation (2026-12-15 TCT)
+- Owner explicitly authorized an expedited fix. Isolated v1.0.30, immutable commit `43cb9f6fd70f8fac810632178f36204dbe675481`, branch `release/v1.0.30`, userscript blob `191566d51346d0fc48167cd32aae45013edef0c4`. Exactly one userscript commit beyond locked v1.0.22; no racing or moving-main changes.
+- Fixes reuse of valid UTC daily snapshots including delays, bounds/deduplication, and early HQ retry for a newly available comparable playtime sample, respecting the five-minute attempt limit. Adds local live estimate and sanitized diagnostics. No scoring formula, consent, access or backend schema changes.
+- Syntax, 24 targeted playtime assertions and existing stacking reminder/layout tests passed. Actual Torn API sample timing and member-to-HQ cohort score still require live verification. Hold both checkpoints for beta until the P0 evidence is reviewed. Beta remains v1.0.9. No worker deployed. Production worker subtotal is intentionally legacy/unadjusted; modern score display recomputes components. Adjusted stored subtotal migration needs independent verification.
+- Owner validation: https://raw.githubusercontent.com/kukulies/Renegade-HQ/release/v1.0.30/Renegade-HQ.user.js . Once validated, document this immutable commit as approved replacement checkpoint; preserve beta URLs. Future main owner builds must exceed v1.0.30 to avoid version conflicts. Preserve existing settings/reports.
+
 ## Released and verified
 
 Repository audit (static source inspection, not live gameplay test): beta userscript v1.0.0, blob `368c8418b1ddae26c0527e0e07481d2a6d15e427`; owner main v1.0.1, blob `8d33c80907c2eb06cb0454e0c4c9bc3a4f778bd8`. Owner confirms official faction v1.0.0 released. Both branches have distinct update URLs. No previous README or ROADMAP in either tree; existing GitHub issue #1 preserved below. No individual feature is claimed live-verified merely because it exists in source.
