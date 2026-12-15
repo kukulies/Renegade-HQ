@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.34
+// @version      1.0.35
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.34', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.35', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -177,7 +177,7 @@ function shareableText(r){
  const p=r.playtime??{}, pick=(x,keys)=>Object.fromEntries(keys.filter(k=>Number.isFinite(x?.[k])||typeof x?.[k]==='boolean').map(k=>[k,x[k]]));
  const window=x=>x?pick(x,['from','to','seconds','exact','retained']):null;
  const label=x=>{try{return playLabel(x);}catch{return 'Pending';}};
- const entries=a=>(Array.isArray(a)?a:[]).filter(x=>x&&Number.isSafeInteger(x.requested)).slice(-20).map(x=>({...pick(x,['requested','at','value']),...(['No valid historical sample','Historical request unavailable','Live sample accepted','Live sample cannot reconcile with baseline','No valid live sample','Live request unavailable'].includes(x.status)?{status:x.status}:{})}));
+ const entries=a=>(Array.isArray(a)?a:[]).filter(x=>x&&Number.isSafeInteger(x.requested)).slice(-20).map(x=>({...pick(x,['requested','at','value']),...( ['category','stat','historical'].includes(x.source)?{source:x.source}:{}),...(['array','activity.time','activity.time.value','other.time_played','other.timeplayed','timeplayed','time_played','useractivity','none'].includes(x.field)?{field:x.field}:{}),...(['array','null','object','undefined','number','string','boolean'].includes(x.shape)?{shape:x.shape}:{}),...(['missing','number','string','object','boolean','undefined'].includes(x.valueType)?{valueType:x.valueType}:{}),...(['missing','number','string','object','boolean','undefined'].includes(x.timestampType)?{timestampType:x.timestampType}:{}),...(['No valid historical sample','Historical request unavailable','Live sample accepted','Live sample cannot reconcile with baseline','No valid live sample','Live request unavailable','Missing playtime counter','Invalid playtime counter','Invalid playtime timestamp','Stale playtime timestamp'].includes(x.status)?{status:x.status}:{})}));
  const diagnostic={current:window(p.current),previous:window(p.previous),live:window(p.live),dailySamples:entries(p.diagnostic),observations:entries(p.observations)};
  let reportText='';
  try{reportText=summary(r);}catch{reportText='Full weekly summary unavailable; playtime diagnostic follows.';}
@@ -247,7 +247,7 @@ function ocPageLocation(path,search,hash){return /\/factions\.php$/i.test(path)&
 function safeBadgeLocation(path,search){return !(/attack/i.test(path)||(/loader\.php$/i.test(path)&&/sid=attack/i.test(search)));}
 function shouldBadge(s,now,hasKey){return Boolean(hasKey&&s&&s.faction===FACTION&&s.oc==='not enrolled'&&s.available===true&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<=180000);}
 function canPoll(last,now,manual){return manual||!Number.isFinite(last)||last>now||now-last>=60000;}
-if(typeof module!=='undefined'&&module.exports){module.exports={reconcileLivePlay,readLiveScore,livePlayFields,shareableText,dailyPlaySamples,dailyPlayWindow,playUploadStamp,hasNewPlayUpload,retainPreview,mergePlayWindows,choosePlayPoints,retainPlayScores,leaderHistorical,leaderHistoricalOrder,scorePace,playSample,livePlaySample,playDelta,mergeCohorts,memberPoints,observedOC,retainOCBackfill,reportPlayCohort,stackEnergyPoints,leaderTotal,stackCredit,recordStack,effectiveOC,energyTarget,reminder,setupStage,historyAverage,retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,ocPageLocation,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={reconcileLivePlay,readLiveScore,livePlayFields,shareableText,dailyPlaySamples,dailyPlayWindow,playUploadStamp,hasNewPlayUpload,retainPreview,mergePlayWindows,choosePlayPoints,retainPlayScores,leaderHistorical,leaderHistoricalOrder,scorePace,playSample,livePlaySample,playCounter,playDelta,mergeCohorts,memberPoints,observedOC,retainOCBackfill,reportPlayCohort,stackEnergyPoints,leaderTotal,stackCredit,recordStack,effectiveOC,energyTarget,reminder,setupStage,historyAverage,retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,ocPageLocation,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
 let native=null,nativeCache={},nativeQueue=Promise.resolve(),nativeFailed=false;
 const failNative=()=>{nativeFailed=true;nativeCache={};document.querySelector('.rrr-panel')?.remove();document.querySelector('.rrr-oc')?.remove();};
 const enqueueNative=(fn)=>{nativeQueue=nativeQueue.then(()=>nativeFailed?undefined:fn()).catch(failNative);};
@@ -263,14 +263,20 @@ const x=a.find(v=>['timeplayed','time_played'].includes(v?.name));
 if(!x||!Number.isSafeInteger(x.value)||x.value<0||!Number.isSafeInteger(x.timestamp)||Math.abs(x.timestamp-requested)>86400)return null;
 return {value:x.value,at:x.timestamp,requested};
 }
-function livePlaySample(payload,observed){
-const a=payload?.personalstats;
-const x=Array.isArray(a)?a.find(v=>['timeplayed','time_played'].includes(v?.name)):null;
-const value=x?.value??a?.other?.activity?.time??a?.other?.time_played??a?.other?.timeplayed??a?.timeplayed??a?.time_played??a?.useractivity;
-const at=x?.timestamp??observed;
-if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(at)||at>observed||at<observed-900)return null;
-return {value,at,requested:observed};
+function playCounter(payload,observed){
+ const a=payload?.personalstats;
+ const x=Array.isArray(a)?a.find(v=>['timeplayed','time_played','useractivity'].includes(v?.name)):null;
+ const candidates=[['array',x?.value],['activity.time',a?.other?.activity?.time],['activity.time.value',a?.other?.activity?.time?.value],['other.time_played',a?.other?.time_played],['other.timeplayed',a?.other?.timeplayed],['timeplayed',a?.timeplayed],['time_played',a?.time_played],['useractivity',a?.useractivity]];
+ const pair=candidates.find(([,v])=>v!==undefined&&v!==null&&typeof v!=='object');
+ const int=v=>typeof v==='string'&&/^\d{1,15}$/.test(v)?Number(v):v;
+ const value=int(pair?.[1]),ts=x?.timestamp??a?.other?.activity?.time?.timestamp,at=int(ts??observed);
+ const detail={field:pair?.[0]??'none',shape:Array.isArray(a)?'array':a===null?'null':typeof a,valueType:pair?typeof pair[1]:'missing',timestampType:ts==null?'missing':typeof ts};
+ if(Number.isSafeInteger(value)&&value>=0)detail.value=value;
+ if(ts!=null&&Number.isSafeInteger(at))detail.at=at;
+ const reason=!pair?'Missing playtime counter':!Number.isSafeInteger(value)||value<0?'Invalid playtime counter':!Number.isSafeInteger(at)||at>observed?'Invalid playtime timestamp':at<observed-900?'Stale playtime timestamp':'Valid playtime counter';
+ return {detail,reason,sample:reason==='Valid playtime counter'?{value,at,requested:observed}:null};
 }
+function livePlaySample(payload,observed){return playCounter(payload,observed).sample;}
 function dailyPlaySamples(samples,min,max){
  const indexed=new Map();
  for(const x of samples||[])if(x&&Number.isSafeInteger(x.at)&&x.at%86400===0&&x.at>=min&&x.at<=max&&Number.isSafeInteger(x.requested)&&Math.abs(x.at-x.requested)<=86400&&Number.isSafeInteger(x.value)&&x.value>=0){
@@ -344,10 +350,10 @@ async function readPlaytime(id,prev,w,key,cached=null,self=false){
  let live=null,liveRaw=null;
  // Only a key owner may request live personal stats. Leadership reads other members' daily snapshots only.
  if(self){
-  for(const path of ['/v2/user/'+id+'/personalstats?stat=timeplayed','/user/?selections=personalstats&stat=timeplayed']){
-   try{const payload=await api(path,key);const observed=Math.floor(Date.now()/1000);const sample=livePlaySample(payload,observed);
-    if(sample){const candidate=reconcileLivePlay(daily,start,day,sample,w.end/1000);observations.push({requested:observed,at:sample.at,value:sample.value,status:candidate?'Live sample accepted':'Live sample cannot reconcile with baseline'});if(!liveRaw||sample.at>=liveRaw.at)liveRaw=sample;if(candidate){live=candidate;liveRaw=sample;break;}}else observations.push({requested:observed,status:'No valid live sample'});
-   }catch{observations.push({requested:Math.floor(Date.now()/1000),status:'Live request unavailable'});}
+  for(const [source,path] of [['category','/v2/user/personalstats?cat=other'],['stat','/v2/user/'+id+'/personalstats?stat=timeplayed']]){
+   try{const payload=await api(path,key);const observed=Math.floor(Date.now()/1000);const result=playCounter(payload,observed),sample=result.sample;
+    if(sample){const candidate=reconcileLivePlay(daily,start,day,sample,w.end/1000);observations.push({requested:observed,source,...result.detail,at:sample.at,value:sample.value,status:candidate?'Live sample accepted':'Live sample cannot reconcile with baseline'});if(!liveRaw||sample.at>=liveRaw.at)liveRaw=sample;if(candidate){live=candidate;liveRaw=sample;break;}}else observations.push({requested:observed,source,...result.detail,status:result.reason});
+   }catch{observations.push({requested:Math.floor(Date.now()/1000),source,status:'Live request unavailable'});}
   }
  }
  return {previous:previous?.to===start?previous:null,current,live,liveRaw,diagnostic:daily,observations,dailyAttempts:Object.fromEntries(Object.entries(dailyAttempts).filter(([t])=>+t>=priorStart&&+t<=day))};
@@ -787,7 +793,7 @@ const keys=Object.keys(mine).sort().reverse();for(const k of keys.slice(53))dele
 function readURL(path){
 const u=new URL(path,'https://api.torn.com');
 if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
-const allowed={'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
+const allowed={'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
 const names=allowed[u.pathname]||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
 u.searchParams.delete('key');
 for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
@@ -796,7 +802,8 @@ const selection=u.searchParams.get('selections'),stat=u.searchParams.get('stat')
 if(selection==='personalstats'){if(stat!=='timeplayed'||u.searchParams.getAll('stat').length!==1||u.searchParams.getAll('selections').length!==1)throw Error('Unapproved selection');}
 else if(!['profile','bars','bars,cooldowns'].includes(selection)||stat!==null)throw Error('Unapproved selection');
 }
-if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
+if(u.pathname==='/v2/user/personalstats'){if(u.searchParams.get('cat')!=='other'||u.searchParams.getAll('cat').length!==1)throw Error('Unapproved selection');}
+else if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
 u.searchParams.set('comment','RRR Performance Tracker');return u;
 }
 function api(path,key){return new Promise((resolve,reject)=>{const u=readURL(path);u.searchParams.set('key',key);const timer=setTimeout(()=>reject(Error('Connection timed out')),25000);GM_xmlhttpRequest({method:'GET',url:u.href,timeout:20000,onload:r=>{clearTimeout(timer);try{if(r.status!==200)throw Error('API unavailable');const j=JSON.parse(r.responseText);if(j.error)throw Error('Torn API error '+j.error.code);resolve(j);}catch(e){reject(e);}},onerror:()=>{clearTimeout(timer);reject(Error('Connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('Connection timed out'));}});});}
