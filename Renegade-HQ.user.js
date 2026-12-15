@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.32
+// @version      1.0.33
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.32', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.33', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -247,7 +247,7 @@ function ocPageLocation(path,search,hash){return /\/factions\.php$/i.test(path)&
 function safeBadgeLocation(path,search){return !(/attack/i.test(path)||(/loader\.php$/i.test(path)&&/sid=attack/i.test(search)));}
 function shouldBadge(s,now,hasKey){return Boolean(hasKey&&s&&s.faction===FACTION&&s.oc==='not enrolled'&&s.available===true&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<=180000);}
 function canPoll(last,now,manual){return manual||!Number.isFinite(last)||last>now||now-last>=60000;}
-if(typeof module!=='undefined'&&module.exports){module.exports={shareableText,dailyPlaySamples,dailyPlayWindow,playUploadStamp,hasNewPlayUpload,retainPreview,mergePlayWindows,choosePlayPoints,retainPlayScores,leaderHistorical,leaderHistoricalOrder,scorePace,playSample,livePlaySample,playDelta,mergeCohorts,memberPoints,observedOC,retainOCBackfill,reportPlayCohort,stackEnergyPoints,leaderTotal,stackCredit,recordStack,effectiveOC,energyTarget,reminder,setupStage,historyAverage,retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,ocPageLocation,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={reconcileLivePlay,readLiveScore,livePlayFields,shareableText,dailyPlaySamples,dailyPlayWindow,playUploadStamp,hasNewPlayUpload,retainPreview,mergePlayWindows,choosePlayPoints,retainPlayScores,leaderHistorical,leaderHistoricalOrder,scorePace,playSample,livePlaySample,playDelta,mergeCohorts,memberPoints,observedOC,retainOCBackfill,reportPlayCohort,stackEnergyPoints,leaderTotal,stackCredit,recordStack,effectiveOC,energyTarget,reminder,setupStage,historyAverage,retainEventScores,mergeLeaderHistory,latestMemberReports,validDraft,leaderHistory,leaderOrder,leaderSnapshot,hqPayload,cachedReport,reportPreview,scorePreview,energyEvidence,windowFor,priorWindow,summarize,ocStatus,pace,summary,remember,scoreVerified,rememberOC,shouldBadge,canPoll,exportReport,weeklyPace,currentObservation,eventContext,eligibleDates,readURL,ocPageLocation,safeBadgeLocation,ocEvidence,factionPanelAnchor,leaderRoster,canFullPoll,cacheRows,cachePlan,mergeCache,needsReconciliation,keepPlaytime,provisionalOC,eventParticipation,collectEventHits};return;}
 let native=null,nativeCache={},nativeQueue=Promise.resolve(),nativeFailed=false;
 const failNative=()=>{nativeFailed=true;nativeCache={};document.querySelector('.rrr-panel')?.remove();document.querySelector('.rrr-oc')?.remove();};
 const enqueueNative=(fn)=>{nativeQueue=nativeQueue.then(()=>nativeFailed?undefined:fn()).catch(failNative);};
@@ -266,7 +266,7 @@ return {value:x.value,at:x.timestamp,requested};
 function livePlaySample(payload,observed){
 const a=payload?.personalstats;
 const x=Array.isArray(a)?a.find(v=>['timeplayed','time_played'].includes(v?.name)):null;
-const value=x?.value??a?.other?.time_played??a?.other?.timeplayed??a?.timeplayed??a?.time_played;
+const value=x?.value??a?.other?.time_played??a?.other?.timeplayed??a?.timeplayed??a?.time_played??a?.useractivity;
 const at=x?.timestamp??observed;
 if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(at)||at>observed||at<observed-900)return null;
 return {value,at,requested:observed};
@@ -292,17 +292,41 @@ function validPlayWindow(v,from){return v&&v.from===from&&Number.isSafeInteger(v
 function mergePlayWindows(fresh,saved,id,start){
 const old=saved?.id===id?saved.playtime:null,from=start/1000;
 const diagnostic=dailyPlaySamples([...(old?.diagnostic||[]),...(fresh?.diagnostic||[])],from-604800,Math.min(from+604800,Math.floor(Date.now()/86400000)*86400));
- const result={...fresh,diagnostic};
+ const result={...fresh,diagnostic,liveRaw:[fresh?.liveRaw,old?.liveRaw].filter(x=>x&&x.at>=from&&x.at<from+604800).sort((a,b)=>b.at-a.at)[0]??null};
 for(const [k,week] of [['current',from],['previous',from-604800],['live',from]]){
 const candidates=[fresh?.[k],old?.[k],...(k==='previous'?[old?.current]:[])].filter(v=>validPlayWindow(v,week));
 const best=candidates.sort((a,b)=>b.to-a.to||Number(b.exact===true)-Number(a.exact===true))[0];
 result[k]=best?(best===fresh?.[k]?best:{...best,retained:true}):null;
 }
+if(result.liveRaw)result.live=reconcileLivePlay(diagnostic,from,Math.floor(Date.now()/86400000)*86400,result.liveRaw,from+604800);
+if(result.current&&result.live&&result.current.to>=result.live.to)result.live={...result.current};
 return result;
 }
-function keepPlaytime(fresh,saved,id,start){return mergePlayWindows(fresh,saved,id,start);}
-function playLabel(v){return v?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seconds%3600/60)+'m (through '+new Date(v.to*1000).toISOString().slice(0,10)+' TCT; snapshot estimate'+(v.retained?'; retained after unavailable refresh':'')+')':'Pending';}
-async function readPlaytime(id,prev,w,key,cached=null){
+function reconcileLivePlay(daily,start,day,raw,end){
+ const baseline=daily.find(x=>x.at===start);
+ if(!baseline||!raw||raw.at>=end)return null;
+ const verified=dailyPlayWindow(daily,start,day);
+ // Rebase using Torn's exact cumulative counters. Reject impossible or stale live readings.
+ if(verified){
+  const latest=daily.find(x=>x.at===verified.to);
+  if(raw.at<verified.to)return null;
+  if(raw.at===verified.to)return {...verified,exact:true};
+  if(!playDelta(latest,raw))return null;
+ }
+ const delta=playDelta(baseline,raw);
+ return delta?{...delta,exact:false,verifiedThrough:verified?.to??start}:null;
+}
+function keepPlaytime(fresh,saved,id,start){
+ const result=mergePlayWindows(fresh,saved,id,start),old=saved?.id===id?saved.playtime:null;
+ const day=Math.floor(Date.now()/86400000)*86400,week=start/1000;
+ const raw=[fresh?.liveRaw,old?.liveRaw].filter(x=>x&&x.at>=week&&x.at<week+604800).sort((a,b)=>b.at-a.at)[0];
+ if(raw){result.liveRaw=raw;result.live=reconcileLivePlay(result.diagnostic,week,day,raw,week+604800);}
+ // Official snapshot is authoritative whenever it covers (or passes) the cached live observation.
+ if(result.current&&result.live&&result.current.to>=result.live.to)result.live={...result.current};
+ return result;
+}
+function playLabel(v){return v?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seconds%3600/60)+'m (through '+new Date(v.to*1000).toISOString().slice(0,16).replace('T',' ')+' TCT; '+(v.verifiedThrough!=null&&!v.exact?'live estimate':'snapshot estimate')+(v.retained?'; retained after unavailable refresh':'')+')':'Pending';}
+async function readPlaytime(id,prev,w,key,cached=null,self=false){
  const start=w.start/1000, priorStart=prev.start/1000, day=w.day/1000;
  const samples=dailyPlaySamples(cached?.diagnostic,priorStart,day);
  const attempted=new Set(),observations=[];
@@ -316,9 +340,16 @@ async function readPlaytime(id,prev,w,key,cached=null){
  if(!dailyPlayWindow(daily,start,day)&&day>start+86400){await fetchDay(day-86400);daily=dailyPlaySamples(samples,priorStart,day);}
  const current=dailyPlayWindow(daily,start,day);
  const previous=dailyPlayWindow(daily,priorStart,start);
- let live=null;
- try{const payload=await api('/v2/user/'+id+'/personalstats?stat=timeplayed',key);const observed=Math.floor(Date.now()/1000);const candidate=playDelta(daily.find(x=>x.at===start),livePlaySample(payload,observed));if(candidate&&candidate.to<w.end/1000&&(!current||candidate.to>=current.to))live={...candidate,exact:false};}catch{}
- return {previous:previous?.to===start?previous:null,current,live,diagnostic:daily,observations};
+ let live=null,liveRaw=null;
+ // Only a key owner may request live personal stats. Leadership reads other members' daily snapshots only.
+ if(self){
+  for(const path of ['/v2/user/'+id+'/personalstats?stat=timeplayed','/user/?selections=personalstats&stat=timeplayed']){
+   try{const payload=await api(path,key);const observed=Math.floor(Date.now()/1000);const sample=livePlaySample(payload,observed);
+    if(sample){const candidate=reconcileLivePlay(daily,start,day,sample,w.end/1000);if(candidate){live=candidate;liveRaw=sample;break;}}
+   }catch{}
+  }
+ }
+ return {previous:previous?.to===start?previous:null,current,live,liveRaw,diagnostic:daily,observations};
 }
 let playBusy=false,playAttempt=0;
 function savedPlay(id,start,existing=null){
@@ -334,7 +365,7 @@ const old=get('playCache',null),same=old?.id===r.id&&old.start===r.start;
 if(!force&&(now-playAttempt<900000||(same&&now-old.at<900000)))return;
 playBusy=true;playAttempt=now;
 try{
-const fresh=await readPlaytime(r.id,priorWindow(now),w,key,old?.id===r.id?old.playtime:null);
+const fresh=await readPlaytime(r.id,priorWindow(now),w,key,old?.id===r.id?old.playtime:null,true);
 if(epoch!==generation||key!==get('key','')||report?.id!==r.id||report.start!==r.start)return;
 const merged=keepPlaytime(fresh,{id:r.id,start:r.start,playtime:savedPlay(r.id,w.start,report.playtime)},r.id,w.start);
 set('playCache',{id:r.id,start:r.start,at:Date.now(),playtime:merged});
@@ -571,11 +602,21 @@ for(const id of Object.keys(c.values||{})){const next=choosePlayPoints(id,+week,
 }
 return result;
 }
+function readLiveScore(bundle,id,week,now){
+ if(!bundle||bundle.weekStart!==week||!Number.isSafeInteger(bundle.asOf)||bundle.asOf>now+60||now-bundle.asOf>3600||!Number.isInteger(bundle.count)||bundle.count<2)return null;
+ const x=bundle.scores?.[id];
+ return number(x)!==null&&x<=20*bundle.count?x:null;
+}
 function sharedPlayPoints(id,start){
 if(typeof module!=='undefined'&&module.exports)return null;
 if(!get('hqToken',''))return null;
 const week=Date.parse(start)/1000,c=get('sharedHQ',null),own=get('hqCohorts',null);
 const authorized=c?.owner===report?.id&&isHQLeader(report?.id),personal=own?.id===id&&id===report?.id;
+const liveScores=get('hqLivePlayScores',null);
+if(liveScores?.id===report?.id&&(id===report?.id||authorized)){
+ const score=readLiveScore(liveScores,id,week,Math.floor(Date.now()/1000));
+ if(score!==null)return score;
+}
 const sample=Date.parse(start)===Date.parse(report?.start)?report?.playtime?.current:report?.playtime?.previous;
 const serverSample=personal?own.ownReports?.find(x=>x.weekStart===week):null;
 const choices=[sample,serverSample&&{from:serverSample.playFrom,to:serverSample.playTo,seconds:serverSample.playSeconds}];
@@ -588,7 +629,13 @@ if(!r||!positiveId(r.id)||!key||!token||sharedBusy||document.hidden||(!force&&Da
 sharedBusy=true;sharedAttempt=Date.now();
 const active=()=>epoch===generation&&key===get('key','')&&token===get('hqToken','')&&report?.id===r.id;
 try{
-const data=await hqRequest('GET',token);if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');render();return;}set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||Date.now()/1000+900,checkedAt:Date.now()});if(data.role!=='leader'){del('sharedHQ');render();return;}
+const data=await hqRequest('GET',token);if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');del('hqLivePlayScores');render();return;}
+ if(data.capabilities?.livePlaytimeV1===true&&data.livePlaytime&&Number.isSafeInteger(data.livePlaytime.asOf)){
+ const b=data.livePlaytime,raw=b.scores||{},ids=data.role==='leader'?Object.keys(raw):[String(r.id)],scores={};
+ for(const id of ids){const value=readLiveScore(b,id,windowFor(Date.now()).start/1000,Math.floor(Date.now()/1000));if(value!==null)scores[id]=value;}
+ set('hqLivePlayScores',{id:r.id,weekStart:b.weekStart,asOf:b.asOf,count:b.count,scores});
+ }else del('hqLivePlayScores');
+set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||Date.now()/1000+900,checkedAt:Date.now()});if(data.role!=='leader'){del('sharedHQ');render();return;}
 const old=get('sharedHQ',null),history=mergeLeaderHistory(old?.owner===r.id?old.history:[],leaderHistory(data,Date.now()),Date.now());
 let roster=old?.owner===r.id&&Date.now()-(old.rosterAt??0)<900000?old.roster:null,rosterAt=old?.rosterAt??0;
 if(!roster){const [basic,members]=await Promise.all([api('/v2/faction/'+FACTION+'/basic',key),api('/v2/faction/'+FACTION+'/members',key)]);if(!active())return;roster=leaderRoster({player_id:r.id,faction:{faction_id:r.faction}},basic,members);if(!roster)return;rosterAt=Date.now();}
@@ -738,11 +785,15 @@ const keys=Object.keys(mine).sort().reverse();for(const k of keys.slice(53))dele
 function readURL(path){
 const u=new URL(path,'https://api.torn.com');
 if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
-const allowed={'/user/':['selections'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
+const allowed={'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
 const names=allowed[u.pathname]||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
 u.searchParams.delete('key');
 for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
-if(u.pathname==='/user/'&&!['profile','bars','bars,cooldowns'].includes(u.searchParams.get('selections')))throw Error('Unapproved selection');
+if(u.pathname==='/user/'){
+const selection=u.searchParams.get('selections'),stat=u.searchParams.get('stat');
+if(selection==='personalstats'){if(stat!=='timeplayed'||u.searchParams.getAll('stat').length!==1||u.searchParams.getAll('selections').length!==1)throw Error('Unapproved selection');}
+else if(!['profile','bars','bars,cooldowns'].includes(selection)||stat!==null)throw Error('Unapproved selection');
+}
 if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
 u.searchParams.set('comment','RRR Performance Tracker');return u;
 }
@@ -751,7 +802,7 @@ let panel,badge,busy=false,report=null,reportKey=null,generation=0,queued=false,
 function showProgress(message){progress=message;const line=document.getElementById('rrr-progress');if(line)line.textContent=message;const setup=document.getElementById('rrr-setup-progress');if(setup)setup.textContent=message;}
 function safeError(e){const m=e?.message||'';return /^Torn API error [0-9]+$/.test(m)||['API unavailable','Connection failed','Connection timed out','Unknown log response'].includes(m)?m:'Unexpected error (details withheld)';}
 const PREF_TEXT={oc:'Reminds you to join an organized crime. If your current OC score drops below 9.25 with sufficient evidence, reminders are re-enabled.',stack:'Choose how many hours before a chain or war your stacking reminders start (24–50, default 40). Reminders continue when drug cooldown ends or your energy reaches 1,000. Personal reminder timing and toggles do not change the official scoring allowance.'};
-const METRIC_TEXT={'Energy usage':'40 points at your applicable weekly energy target. Normally 600 E per day; verified stacking allowances reduce the target. Extra recorded energy earns more.','Crime nerve':'10 points at your weekly nerve target; extra nerve use earns additional points.','Playtime':'20 points at the average playtime of synced members over matching recorded periods. A new week needs a fresh comparable sample; saved earlier weeks are preserved. Extra playtime earns more; a comparison requires at least two members. Torn snapshots may update later than other metrics.','Organized crimes':'10 points for continuous recorded enrollment. Uncovered time reduces points; missing enrollment evidence is shown as pending; a valid saved result is retained while refreshing.','Donator':'5 points for active donator status.','War / chain':'15 baseline points for eligible war and chain participation; going beyond your 1% share earns extra points. Missing evidence remains pending.','Gym energy today':'Recorded gym energy compared with today\'s training target.','Gym energy this week':'Recorded gym energy against the applicable weekly training target.','Crime nerve today':'Recorded nerve spent on crimes against your daily target.'};
+const METRIC_TEXT={'Energy usage':'40 points at your applicable weekly energy target. Normally 600 E per day; verified stacking allowances reduce the target. Extra recorded energy earns more.','Crime nerve':'10 points at your weekly nerve target; extra nerve use earns additional points.','Playtime':'20 points at the average playtime of synced members. With live scoring enabled, actual playtime is compared per elapsed time since the weekly reset; daily Torn snapshots reconcile the live reading. A comparison requires at least two eligible members. Saved earlier weeks are preserved.','Organized crimes':'10 points for continuous recorded enrollment. Uncovered time reduces points; missing enrollment evidence is shown as pending; a valid saved result is retained while refreshing.','Donator':'5 points for active donator status.','War / chain':'15 baseline points for eligible war and chain participation; going beyond your 1% share earns extra points. Missing evidence remains pending.','Gym energy today':'Recorded gym energy compared with today\'s training target.','Gym energy this week':'Recorded gym energy against the applicable weekly training target.','Crime nerve today':'Recorded nerve spent on crimes against your daily target.'};
 function effectiveOC(enabled,score){return enabled!==false||(number(score)!==null&&score<9.25);}
 function stackReminderHours(value){return Number.isInteger(value)&&value>=24&&value<=50?value:40;}
 function reminderPrefs(){const p=get('reminderPrefs',null);return p&&report&&p.id===report.id?{oc:p.oc!==false,stack:p.stack!==false,stackHours:stackReminderHours(p.stackHours)}:{oc:true,stack:true,stackHours:40};}
@@ -805,12 +856,16 @@ out.append(card);bars(out,v.points);};select.onchange=()=>{historyRange=Number(s
 function cachedReport(saved){return {...saved,status:'Cached; awaiting refresh'};}
 
 const HQ_URL='https://renegade-hq.kukulies.workers.dev/v1/beta/report', HQ_HOUR=3600000;
-function hqPayload(r,supportsEnergy=false){
+function hqPayload(r,supportsEnergy=false,supportsLive=false){
 if(!positiveId(r?.id)||r.faction!==FACTION||!r.week||r.status?.startsWith('Cached'))return null;
 const weekStart=Date.parse(r.start)/1000,asOf=Math.floor(Date.parse(r.coverage?.asOf)/1000);
 if(!Number.isSafeInteger(weekStart)||!Number.isSafeInteger(asOf)||asOf<weekStart||asOf>=weekStart+604800)return null;
 const e=energyEvidence(r.week,r.attackEvidence?.current), metric=v=>number(v)!==null&&v<=10000000?v:null;
-return {weekStart,asOf,id:r.id,faction:r.faction,gym:metric(r.week.gym),nerve:metric(r.week.nerve),energy:metric(e.total),warEnergy:metric(e.war),chainEnergy:metric(e.chainEnergy),playSeconds:metric(r.playtime?.current?.seconds),ocSeconds:metric(r.ocBackfill?.current?.seconds),donator:['active','inactive'].includes(r.donator)?r.donator:'pending',...(supportsEnergy?{energyPoints:metric(reportPreview(r,false,false).points.energy)}:{}),nervePoints:metric(reportPreview(r,false,false).points.nerve),ocPoints:metric(reportPreview(r,false,false).points.oc),eventPoints:metric(reportPreview(r,false,false).points.event),playFrom:r.playtime?.current?.from??null,playTo:r.playtime?.current?.to??null,subtotal:metric((()=>{const p=reportPreview(r,false,false);return p.subtotal===null?null:p.subtotal-(p.points.playtime??0)-(p.points.energy??0)+(e.total===null?0:40*e.total/4200);})())};
+return {weekStart,asOf,id:r.id,faction:r.faction,gym:metric(r.week.gym),nerve:metric(r.week.nerve),energy:metric(e.total),warEnergy:metric(e.war),chainEnergy:metric(e.chainEnergy),playSeconds:metric(r.playtime?.current?.seconds),ocSeconds:metric(r.ocBackfill?.current?.seconds),donator:['active','inactive'].includes(r.donator)?r.donator:'pending',...(supportsEnergy?{energyPoints:metric(reportPreview(r,false,false).points.energy)}:{}),nervePoints:metric(reportPreview(r,false,false).points.nerve),ocPoints:metric(reportPreview(r,false,false).points.oc),eventPoints:metric(reportPreview(r,false,false).points.event),playFrom:r.playtime?.current?.from??null,playTo:r.playtime?.current?.to??null,...(supportsLive?livePlayFields(r,weekStart):{}),subtotal:metric((()=>{const p=reportPreview(r,false,false);return p.subtotal===null?null:p.subtotal-(p.points.playtime??0)-(p.points.energy??0)+(e.total===null?0:40*e.total/4200);})())};
+}
+function livePlayFields(r,week){
+ const live=r?.playtime?.live;
+ return validPlayWindow(live,week)?{livePlaySeconds:live.seconds,livePlayTo:live.to}:{livePlaySeconds:null,livePlayTo:null};
 }
 function hqError(e){const m=e?.message;return /^(HTTP [1-5][0-9]{2}|timeout|connection failed|invalid response|report not accepted)$/.test(m)?m:'unexpected error';}
 function hqRequest(method,token,payload,url=HQ_URL,scheme='Bearer'){return new Promise((resolve,reject)=>{
@@ -819,19 +874,19 @@ GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-T
 });}
 let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
-function clearHQ(){try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
+function clearHQ(){try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
 function playUploadStamp(payload){
- return payload&&Number.isSafeInteger(payload.playFrom)&&payload.playFrom===payload.weekStart&&Number.isSafeInteger(payload.playTo)&&payload.playTo>payload.playFrom&&payload.playTo<=payload.playFrom+604800&&number(payload.playSeconds)!==null&&payload.playSeconds<=payload.playTo-payload.playFrom?{id:payload.id,from:payload.playFrom,to:payload.playTo}:null;
+ return payload&&Number.isSafeInteger(payload.playFrom)&&payload.playFrom===payload.weekStart&&Number.isSafeInteger(payload.playTo)&&payload.playTo>payload.playFrom&&payload.playTo<=payload.playFrom+604800&&number(payload.playSeconds)!==null&&payload.playSeconds<=payload.playTo-payload.playFrom?{id:payload.id,from:payload.playFrom,to:payload.playTo,seconds:payload.playSeconds}:null;
 }
 function hasNewPlayUpload(payload,last){
  const p=playUploadStamp(payload);
- return Boolean(p&&(!last||p.id!==last.id||p.from!==last.from||p.to>last.to));
+ return Boolean(p&&(!last||p.id!==last.id||p.from!==last.from||p.to>last.to||(p.to===last.to&&p.seconds!==last.seconds)));
 }
 async function syncHQ(r){
 let token=get('hqToken','');let payload=hqPayload(r);const now=Date.now(),epoch=generation;
 if((!token&&!get('hqConsent',false))||hqBusy||nativeFailed||reportKey!==get('key','')||(get('hqUploadVersion','')===VERSION&&now-(get('hqLast',0)||0)<HQ_HOUR&&!hasNewPlayUpload(payload,get('hqPlayUpload',null)))||now-(get('hqAttempt',0)||0)<300000)return;
 hqBusy=true;set('hqAttempt',now);hqStatus('HQ sync: sending private aggregate...');
-try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(payload){try{const capability=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;if(capability.id===r.id&&capability.capabilities?.energyPoints===true)payload=hqPayload(r,true);}catch{if(epoch!==generation||token!==get('hqToken',''))return;}}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);const playStamp=playUploadStamp(payload);if(playStamp)set('hqPlayUpload',playStamp);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
+try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(payload){try{const capability=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;if(capability.id===r.id)payload=hqPayload(r,capability.capabilities?.energyPoints===true,capability.capabilities?.livePlaytimeV1===true);}catch{if(epoch!==generation||token!==get('hqToken',''))return;}}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);const playStamp=playUploadStamp(payload);if(playStamp)set('hqPlayUpload',playStamp);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
 catch(e){if(epoch===generation&&token===get('hqToken','')&&/HTTP (401|403)/.test(e?.message||'')){del('hqExpiry');del('hqRole');del('sharedHQ');del('hqCohorts');}if(epoch===generation&&token===get('hqToken',''))hqStatus('HQ upload failed: '+hqError(e)+'; retry in at least 5 minutes.');}finally{hqBusy=false;if(epoch===generation&&panel?.querySelector('#rrr-setup-hq-status'))render();}
 }
 function renderHQ(settings){
@@ -1151,7 +1206,9 @@ function renderCalendar(){
  for(let d=1;d<=last.getUTCDate();d++){
   const date=month+'-'+String(d).padStart(2,'0'), b=el('button',String(d));b.type='button';
   b.setAttribute('aria-label',date);b.setAttribute('aria-pressed',String(selected.has(date)));
-  b.style.cssText='margin:0;padding:6px 0;min-width:0;min-height:36px;border-radius:6px;font:inherit;background:'+(selected.has(date)?'#8c2738':'#242424')+';color:#fff;border:1px solid '+(selected.has(date)?'#ec4058':'#555')+';';
+  const excluded=selected.has(date);b.textContent=excluded?String(d)+' ×':String(d);b.setAttribute('aria-label',date+(excluded?' excluded':' included'));
+  b.style.cssText='margin:0;padding:6px 0;min-width:0;min-height:36px;border-radius:6px;font:inherit;';
+  for(const [k,v] of Object.entries(excluded?{'background':'#a31627','color':'#fff','border':'2px solid #ff596c','text-decoration':'line-through','font-weight':'700'}:{'background':'#242424','color':'#fff','border':'1px solid #555','text-decoration':'none','font-weight':'400'}))b.style.setProperty(k,v,'important');
   b.onclick=()=>{if(!allowed())return;if(selected.has(date))selected.delete(date);else selected.add(date);updatePlan('excluded',[...selected].sort().join(', '));};grid.append(b);
  }
  const clear=el('button','Clear dates'),done=el('button','Done');clear.type=done.type='button';clear.onclick=()=>{if(allowed())updatePlan('excluded','');};done.onclick=()=>{dateBox.open=false;state.calendarOpen=false;};
@@ -1237,3 +1294,4 @@ try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.se
 if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textContent='.rrr-panel .rrr-section{min-width:0;box-sizing:border-box}.rrr-panel .rrr-section h3{font-size:14px;margin:10px 0 6px}.rrr-panel [hidden]{display:none!important}.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:block;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:9999;background:#a31627;color:white!important;padding:10px 16px;border:2px solid #ff6a78;border-radius:10px;font:bold 14px system-ui;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px #0009;animation:rrrpulse 1.4s ease-in-out infinite}.rrr-oc.rrr-oc-join{top:50%;transform:translate(-50%,-50%);padding:20px 28px;min-width:180px;max-width:85vw;text-align:center;font:bold 22px system-ui;box-sizing:border-box}@keyframes rrrpulse{50%{background:#f04455;box-shadow:0 0 12px #f04455}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden],.rrr-panel .rrr-compact-score[hidden]{display:none!important}.rrr-panel .rrr-compact-score{font-weight:700;font-size:15px;white-space:nowrap;color:#eee;margin-left:auto}.rrr-panel .rrr-header h2{min-width:0;flex:1}.rrr-panel .rrr-actions{flex-shrink:0}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel label{display:block;margin:6px 0;color:#ddd}.rrr-panel label input,.rrr-panel label textarea{display:block;width:100%;margin:3px 0!important}.rrr-panel summary{cursor:pointer;font-weight:600}.rrr-panel .rrr-row{min-height:26px}.rrr-panel .rrr-draft{padding:8px;border:1px solid #38383c;border-radius:10px;background:#1b1b1d;min-width:0}.rrr-panel .rrr-draft label{font-size:12px;margin:8px 0}.rrr-panel .rrr-draft input,.rrr-panel .rrr-draft textarea{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;background:#252528!important;color:#f5f5f5!important;border:1px solid #45454a!important;border-radius:8px!important;padding:8px!important;font:inherit!important;color-scheme:dark;min-height:36px}.rrr-panel .rrr-draft input[type=date]{appearance:none;-webkit-appearance:none}.rrr-panel .rrr-draft input[type=date]::-webkit-date-and-time-value{text-align:left}.rrr-panel .rrr-draft button:first-of-type{background:#8e2635!important;border-color:#a93646!important}.rrr-panel .rrr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}.rrr-panel .rrr-nav button{margin:0!important;min-height:40px;font-weight:600!important}.rrr-panel .rrr-nav button[aria-pressed=true]{background:#8e2635!important;border-color:#f04455!important;color:#fff!important}.rrr-panel .rrr-pane{min-width:0}.rrr-panel .rrr-overview{background:linear-gradient(135deg,#292024,#1b1b1d);border:1px solid #483139;border-radius:12px;padding:12px!important;margin-bottom:8px}.rrr-panel .rrr-overview small{display:block;margin-top:4px}.rrr-panel .rrr-score{display:block;font-size:32px;color:#fff;letter-spacing:-.03em}.rrr-panel .rrr-pane>details{padding:8px;border:1px solid #38383c;border-radius:10px;background:#19191b}.rrr-panel .rrr-pane>.rrr-row{padding:8px;border-bottom:1px solid #38383c}.rrr-panel{display:flow-root!important;position:relative!important;float:none!important;clear:both!important;isolation:isolate;flex:0 0 auto;align-self:stretch;width:100%;height:auto!important;max-height:none!important;text-align:left!important;text-transform:none!important}.rrr-panel [hidden]{display:none!important}';css.textContent+='.rrr-panel .rrr-pace-dot{display:inline-block;font-size:.85em;line-height:1;vertical-align:baseline;color:#969696;margin-right:2px}.rrr-panel .rrr-pace-dot[data-pace=green]{color:#55d682}.rrr-panel .rrr-pace-dot[data-pace=yellow]{color:#f6c85f}.rrr-panel .rrr-pace-dot[data-pace=red]{color:#ff6676}';document.head.append(css);const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY){report=cachedReport(saved);reportKey=get('key','');}ensureHQPanel();renderBadge();autoRefresh();document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();autoRefresh();}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();autoRefresh();});setInterval(()=>{ensureHQPanel();renderBadge();autoRefresh();},15000);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
+
