@@ -292,7 +292,7 @@ function validPlayWindow(v,from){return v&&v.from===from&&Number.isSafeInteger(v
 function mergePlayWindows(fresh,saved,id,start){
 const old=saved?.id===id?saved.playtime:null,from=start/1000;
 const diagnostic=dailyPlaySamples([...(old?.diagnostic||[]),...(fresh?.diagnostic||[])],from-604800,Math.min(from+604800,Math.floor(Date.now()/86400000)*86400));
- const result={...fresh,diagnostic,liveRaw:[fresh?.liveRaw,old?.liveRaw].filter(x=>x&&x.at>=from&&x.at<from+604800).sort((a,b)=>b.at-a.at)[0]??null};
+ const result={...fresh,diagnostic,dailyAttempts:Object.fromEntries(Object.entries({...old?.dailyAttempts,...fresh?.dailyAttempts}).filter(([t])=>+t>=from-604800&&+t<=from+604800)),liveRaw:[fresh?.liveRaw,old?.liveRaw].filter(x=>x&&x.at>=from&&x.at<from+604800).sort((a,b)=>b.at-a.at)[0]??null};
 for(const [k,week] of [['current',from],['previous',from-604800],['live',from]]){
 const candidates=[fresh?.[k],old?.[k],...(k==='previous'?[old?.current]:[])].filter(v=>validPlayWindow(v,week));
 const best=candidates.sort((a,b)=>b.to-a.to||Number(b.exact===true)-Number(a.exact===true))[0];
@@ -329,10 +329,11 @@ function playLabel(v){return v?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seco
 async function readPlaytime(id,prev,w,key,cached=null,self=false){
  const start=w.start/1000, priorStart=prev.start/1000, day=w.day/1000;
  const samples=dailyPlaySamples(cached?.diagnostic,priorStart,day);
+ const dailyAttempts=self?{...(cached?.dailyAttempts||{})}:{};const checkAt=Math.floor(Date.now()/1000);
  const attempted=new Set(),observations=[];
  async function fetchDay(t){
-  if(attempted.has(t)||samples.some(x=>x.at===t))return;
-  attempted.add(t);
+  if(attempted.has(t)||samples.some(x=>x.at===t)||(self&&Number.isFinite(dailyAttempts[t])&&checkAt-dailyAttempts[t]<900))return;
+  attempted.add(t);if(self)dailyAttempts[t]=checkAt;
   try{const x=playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t);if(x){samples.push(x);observations.push({requested:t,at:x.at,value:x.value});}else observations.push({requested:t,status:'No valid historical sample'});}catch{observations.push({requested:t,status:'Historical request unavailable'});}
  }
  for(const t of [priorStart,start,day])await fetchDay(t);
@@ -349,7 +350,7 @@ async function readPlaytime(id,prev,w,key,cached=null,self=false){
    }catch{}
   }
  }
- return {previous:previous?.to===start?previous:null,current,live,liveRaw,diagnostic:daily,observations};
+ return {previous:previous?.to===start?previous:null,current,live,liveRaw,diagnostic:daily,observations,dailyAttempts:Object.fromEntries(Object.entries(dailyAttempts).filter(([t])=>+t>=priorStart&&+t<=day))};
 }
 let playBusy=false,playAttempt=0;
 function savedPlay(id,start,existing=null){
@@ -362,7 +363,7 @@ async function refreshPlaytime(force=false){
 const r=report,key=get('key',''),epoch=generation,now=Date.now(),w=windowFor(now);
 if(!r||!key||reportKey!==key||Date.parse(r.start)!==w.start||playBusy||document.hidden)return;
 const old=get('playCache',null),same=old?.id===r.id&&old.start===r.start;
-if(!force&&(now-playAttempt<900000||(same&&now-old.at<900000)))return;
+if(!force&&(now-playAttempt<300000||(same&&now-old.at<300000)))return;
 playBusy=true;playAttempt=now;
 try{
 const fresh=await readPlaytime(r.id,priorWindow(now),w,key,old?.id===r.id?old.playtime:null,true);
@@ -625,11 +626,12 @@ return choosePlayPoints(id,week,personal?own.cohorts:[],choices,authorized?c.pla
 let sharedBusy=false,sharedAttempt=0;
 async function refreshShared(force=false){
 const r=report,key=get('key',''),token=get('hqToken',''),epoch=generation;
-if(!r||!positiveId(r.id)||!key||!token||sharedBusy||document.hidden||(!force&&Date.now()-sharedAttempt<(isHQLeader(r.id)?60000:900000)))return;
+if(!r||!positiveId(r.id)||!key||!token||sharedBusy||document.hidden||(!force&&Date.now()-sharedAttempt<(isHQLeader(r.id)?60000:300000)))return;
 sharedBusy=true;sharedAttempt=Date.now();
 const active=()=>epoch===generation&&key===get('key','')&&token===get('hqToken','')&&report?.id===r.id;
 try{
-const data=await hqRequest('GET',token);if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');del('hqLivePlayScores');render();return;}
+const data=await hqRequest('GET',token);if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');del('hqLivePlayScores');del('hqLiveCapability');render();return;}
+ if(data.capabilities?.livePlaytimeV1===true)set('hqLiveCapability',r.id);else del('hqLiveCapability');
  if(data.capabilities?.livePlaytimeV1===true&&data.livePlaytime&&Number.isSafeInteger(data.livePlaytime.asOf)){
  const b=data.livePlaytime,raw=b.scores||{},ids=data.role==='leader'?Object.keys(raw):[String(r.id)],scores={};
  for(const id of ids){const value=readLiveScore(b,id,windowFor(Date.now()).start/1000,Math.floor(Date.now()/1000));if(value!==null)scores[id]=value;}
@@ -802,7 +804,7 @@ let panel,badge,busy=false,report=null,reportKey=null,generation=0,queued=false,
 function showProgress(message){progress=message;const line=document.getElementById('rrr-progress');if(line)line.textContent=message;const setup=document.getElementById('rrr-setup-progress');if(setup)setup.textContent=message;}
 function safeError(e){const m=e?.message||'';return /^Torn API error [0-9]+$/.test(m)||['API unavailable','Connection failed','Connection timed out','Unknown log response'].includes(m)?m:'Unexpected error (details withheld)';}
 const PREF_TEXT={oc:'Reminds you to join an organized crime. If your current OC score drops below 9.25 with sufficient evidence, reminders are re-enabled.',stack:'Choose how many hours before a chain or war your stacking reminders start (24–50, default 40). Reminders continue when drug cooldown ends or your energy reaches 1,000. Personal reminder timing and toggles do not change the official scoring allowance.'};
-const METRIC_TEXT={'Energy usage':'40 points at your applicable weekly energy target. Normally 600 E per day; verified stacking allowances reduce the target. Extra recorded energy earns more.','Crime nerve':'10 points at your weekly nerve target; extra nerve use earns additional points.','Playtime':'20 points at the average playtime of synced members. With live scoring enabled, actual playtime is compared per elapsed time since the weekly reset; daily Torn snapshots reconcile the live reading. A comparison requires at least two eligible members. Saved earlier weeks are preserved.','Organized crimes':'10 points for continuous recorded enrollment. Uncovered time reduces points; missing enrollment evidence is shown as pending; a valid saved result is retained while refreshing.','Donator':'5 points for active donator status.','War / chain':'15 baseline points for eligible war and chain participation; going beyond your 1% share earns extra points. Missing evidence remains pending.','Gym energy today':'Recorded gym energy compared with today\'s training target.','Gym energy this week':'Recorded gym energy against the applicable weekly training target.','Crime nerve today':'Recorded nerve spent on crimes against your daily target.'};
+const METRIC_TEXT={'Energy usage':'40 points at your applicable weekly energy target. Normally 600 E per day; verified stacking allowances reduce the target. Extra recorded energy earns more.','Crime nerve':'10 points at your weekly nerve target; extra nerve use earns additional points.','Playtime':'20 points at the average cumulative weekly playtime of synced members. Latest recorded totals count even when a member is offline; Torn snapshots reconcile the live reading. At least two eligible members are required. Saved earlier weeks are preserved.','Organized crimes':'10 points for continuous recorded enrollment. Uncovered time reduces points; missing enrollment evidence is shown as pending; a valid saved result is retained while refreshing.','Donator':'5 points for active donator status.','War / chain':'15 baseline points for eligible war and chain participation; going beyond your 1% share earns extra points. Missing evidence remains pending.','Gym energy today':'Recorded gym energy compared with today\'s training target.','Gym energy this week':'Recorded gym energy against the applicable weekly training target.','Crime nerve today':'Recorded nerve spent on crimes against your daily target.'};
 function effectiveOC(enabled,score){return enabled!==false||(number(score)!==null&&score<9.25);}
 function stackReminderHours(value){return Number.isInteger(value)&&value>=24&&value<=50?value:40;}
 function reminderPrefs(){const p=get('reminderPrefs',null);return p&&report&&p.id===report.id?{oc:p.oc!==false,stack:p.stack!==false,stackHours:stackReminderHours(p.stackHours)}:{oc:true,stack:true,stackHours:40};}
@@ -874,19 +876,23 @@ GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-T
 });}
 let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
-function clearHQ(){try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
+function clearHQ(){try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
 function playUploadStamp(payload){
- return payload&&Number.isSafeInteger(payload.playFrom)&&payload.playFrom===payload.weekStart&&Number.isSafeInteger(payload.playTo)&&payload.playTo>payload.playFrom&&payload.playTo<=payload.playFrom+604800&&number(payload.playSeconds)!==null&&payload.playSeconds<=payload.playTo-payload.playFrom?{id:payload.id,from:payload.playFrom,to:payload.playTo,seconds:payload.playSeconds}:null;
+ if(!payload||!Number.isSafeInteger(payload.weekStart))return null;
+ const from=payload.weekStart,valid=(to,seconds)=>Number.isSafeInteger(to)&&to>from&&to<=from+604800&&number(seconds)!==null&&seconds<=to-from;
+ const daily=payload.playFrom===from&&valid(payload.playTo,payload.playSeconds),live=valid(payload.livePlayTo,payload.livePlaySeconds);
+ if(!daily&&!live)return null;
+ return {id:payload.id,from,to:daily?payload.playTo:null,seconds:daily?payload.playSeconds:null,liveTo:live?payload.livePlayTo:null,liveSeconds:live?payload.livePlaySeconds:null};
 }
 function hasNewPlayUpload(payload,last){
  const p=playUploadStamp(payload);
- return Boolean(p&&(!last||p.id!==last.id||p.from!==last.from||p.to>last.to||(p.to===last.to&&p.seconds!==last.seconds)));
+ return Boolean(p&&(!last||p.id!==last.id||p.from!==last.from||(p.to!==null&&(last.to==null||p.to>last.to||p.to===last.to&&p.seconds!==last.seconds))||(p.liveTo!==null&&(last.liveTo==null||p.liveTo>=last.liveTo&&p.liveSeconds!==last.liveSeconds))));
 }
 async function syncHQ(r){
-let token=get('hqToken','');let payload=hqPayload(r);const now=Date.now(),epoch=generation;
+let token=get('hqToken','');let payload=hqPayload(r,false,get('hqLiveCapability',null)===r?.id);const now=Date.now(),epoch=generation;
 if((!token&&!get('hqConsent',false))||hqBusy||nativeFailed||reportKey!==get('key','')||(get('hqUploadVersion','')===VERSION&&now-(get('hqLast',0)||0)<HQ_HOUR&&!hasNewPlayUpload(payload,get('hqPlayUpload',null)))||now-(get('hqAttempt',0)||0)<300000)return;
 hqBusy=true;set('hqAttempt',now);hqStatus('HQ sync: sending private aggregate...');
-try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(payload){try{const capability=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;if(capability.id===r.id)payload=hqPayload(r,capability.capabilities?.energyPoints===true,capability.capabilities?.livePlaytimeV1===true);}catch{if(epoch!==generation||token!==get('hqToken',''))return;}}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);const playStamp=playUploadStamp(payload);if(playStamp)set('hqPlayUpload',playStamp);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
+try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(payload){try{const capability=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;if(capability.id===r.id){if(capability.capabilities?.livePlaytimeV1===true)set('hqLiveCapability',r.id);else del('hqLiveCapability');payload=hqPayload(r,capability.capabilities?.energyPoints===true,capability.capabilities?.livePlaytimeV1===true);}}catch{if(epoch!==generation||token!==get('hqToken',''))return;}}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);const playStamp=playUploadStamp(payload);if(playStamp)set('hqPlayUpload',playStamp);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
 catch(e){if(epoch===generation&&token===get('hqToken','')&&/HTTP (401|403)/.test(e?.message||'')){del('hqExpiry');del('hqRole');del('sharedHQ');del('hqCohorts');}if(epoch===generation&&token===get('hqToken',''))hqStatus('HQ upload failed: '+hqError(e)+'; retry in at least 5 minutes.');}finally{hqBusy=false;if(epoch===generation&&panel?.querySelector('#rrr-setup-hq-status'))render();}
 }
 function renderHQ(settings){
@@ -1279,7 +1285,7 @@ section.replaceChildren(el('summary','Shared schedule (owner test)'),el('small',
 return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan};
 })();
 
-function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report),get('hqPlayUpload',null)))void syncHQ(report);if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
+function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
 async function mount(){if(!document.body||window.top!==window.self)return;
 const bridge=typeof PDA_storage!=='undefined'?PDA_storage:window.PDA_storage;
 const pda=typeof PDA_httpGet==='function'||typeof window.PDA_httpGet==='function'||typeof bridge!=='undefined'||Boolean(window.flutter_inappwebview);
