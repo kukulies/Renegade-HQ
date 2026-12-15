@@ -204,6 +204,10 @@ Simple faction fund requests; leadership approval/management; display only in re
 
 ### Armory and equipment
 Display currently loaned faction gear, identify missing equipment (visual warning when appropriate), only on relevant armory pages.
+- Owner requirement: assess actual equipped/owned personal equipment alongside faction loans before flagging a missing loan. A member already equipped with equivalent or superior gear does not need a redundant faction loan; no missing-loan/upgrade alert for that slot. Distinguish owned, borrowed, equipped, unequipped, available, reserved and unknown evidence; do not assume no loan means no equipment.
+- Compare each relevant slot (primary, secondary, melee and individual armor slots) against genuinely available faction stock. Notify both member and authorized leadership when a meaningful upgrade is available, with concise current-vs-proposed comparison and reason; suppress alerts for equal/superior current equipment, stale/unknown comparisons and unavailable/reserved gear. Consider personal owned but unequipped alternatives before suggesting loans. Re-evaluate when inventory/equipment/availability changes; deduplicate and dismiss resolved notifications. Manual loan/equip/return only.
+- Evaluate weapons and armor by permitted reliable evidence, including relevant stats, bonuses, protection/coverage, set effects, role and situation (e.g. warlord utility); avoid universal rankings when tradeoffs exist. Show sidegrades as optional comparisons, not urgent warnings. Verify data access, consent and freshness before implementing; distinguish confirmed equipment from estimates. Reuse cached armory/loadout data and keep recommendations contextual; no redundant polling or disclosure of private inventory beyond authorized scope.
+- Consider fair allocation of limited upgrades across eligible members by marginal benefit and leadership priorities; prevent conflicting recommendations or reservations. No automatic allocation. Acceptance: member with superior/equivalent gear receives no unnecessary loan prompt, meaningful available secondary/armor upgrade visible to member and leadership, unknown evidence neutral, equipment changes and loans reconcile accurately on desktop/PDA.
 
 ### Probation and mentoring
 Assign new members mentor/buddy, convenient communication link, leadership management of probation and promotion.
@@ -229,6 +233,7 @@ Backlog after core scoring, member tools, interface and beta readiness. Research
 For each future feedback item record date, feature, status, affected branch/version, evidence and acceptance criteria; retain earlier requirements unless owner explicitly supersedes them. Mark unverified assumptions, separate confirmed bugs from risks, and record why priorities change. Review this file before changing code or releasing. Keep planning changes on main; no experimental implementation unless owner explicitly requests it.
 
 ### Change log
+- 2026-12-15: Owner expands future armory feature to compare personal/equipped and faction gear, suppress redundant alerts, and notify members and leadership of meaningful available upgrades. Documentation only.
 - 2026-12-14: Locked v1.0.22 candidate, verified syntax and targeted logic, updated scheduled release selection and documented remaining live verification/design discrepancies. No beta publication or racing implementation.
 - 2026-12-14: Owner specifies racing reminder lead-time options: 30 minutes, then hourly from 1 through 12 hours. Documentation only.
 - 2026-12-14: Owner approves racing suggestions, requires default OFF and support for members guesting elsewhere; documented scoped guest-only authorization and optional alerts. Documentation only.
