@@ -23,11 +23,14 @@ test('backend daily wins when later',()=>a.equal(b.mergeLivePlay(r(1,now,9000),r
 test('backend rejects impossible live correction',()=>a.equal(b.mergeLivePlay(null,r(1,now,7000),r(1,now,7000)).livePlaySeconds,null));
 test('backend same timestamp corrected down',()=>a.equal(b.mergeLivePlay(r(1,now,10000),r(1,now,9000),r(1,now,9000)).livePlaySeconds,9000));
 let rows=[r(1,now,9000),r(2,now-3600,8000)];
-test('live normalized rates sum to 40',()=>{let x=b.livePlayBundle(rows,week,now,1,true,[1,2]);a.ok(Math.abs(x.scores[1]+x.scores[2]-40)<1e-9);a.ok(x.scores[1]>20)});
+test('cumulative weekly scores sum to 40',()=>{let x=b.livePlayBundle(rows,week,now,1,true,[1,2]);a.ok(Math.abs(x.scores[1]+x.scores[2]-40)<1e-9);a.ok(x.scores[1]>20)});
 test('member and leader identical score',()=>{let x=b.livePlayBundle(rows,week,now,1,true,[1,2]),y=b.livePlayBundle(rows,week,now,1,false,[1,2]);a.equal(x.scores[1],y.scores[1]);a.equal(y.scores[2],undefined);a.equal(u.readLiveScore(y,1,week,now),x.scores[1])});
 test('exclude unauthorized account',()=>a.deepEqual(b.livePlayBundle(rows,week,now,1,true,[1]).scores,{}));
 test('exclude stale score bundle',()=>a.equal(u.readLiveScore(b.livePlayBundle(rows,week,now,1,false,[1,2]),1,week,now+3601),null));
 test('do not extrapolate on empty cohort',()=>a.deepEqual(b.livePlayBundle([],week,now,1,true,[1,2]).scores,{}));
 test('existing stacking boundary',()=>a.equal(u.reminder({start:now+3600,hours:40},now,1000,true,{}),'full'));
 test('calendar explicit styling and accessible state',()=>{let s=require('fs').readFileSync('Renegade-HQ.user.js','utf8');a.ok(s.includes("excluded?' excluded':' included'"));a.ok(s.includes("b.style.setProperty(k,v,'important')"));a.ok(s.includes("'text-decoration':'line-through'"));});
+test('offline 3 hours counts unchanged',()=>{const t=week+2*86400;const values=[{...r(1,t,43200),playTo:day,playSeconds:8000},{...r(2,t-10800,28800),playTo:day,playSeconds:8000},{...r(3,t-300,36000),playTo:day,playSeconds:8000}];const x=b.livePlayBundle(values,week,t,1,true,[1,2,3]);a.deepEqual(x.scores,{1:24,2:16,3:20});values[1]={...values[1],livePlayTo:t+7200,livePlaySeconds:36000};const y=b.livePlayBundle(values,week,t+7200,1,true,[1,2,3]);a.ok(y.scores[2]>16);});
+test('offline over 24h retained and unknown excluded',()=>{const t=week+3*86400;const x=b.livePlayBundle([r(1,t,10000),r(2,day+7200,9000)],week,t,1,true,[1,2,3]);a.equal(x.count,2);a.ok(x.scores[2]>0);a.equal(x.scores[3],undefined);});
+test('live-only report triggers early sync even without daily snapshot',()=>{const p={id:1,weekStart:week,livePlayTo:now,livePlaySeconds:1000};a.equal(u.hasNewPlayUpload(p,null),true);a.equal(u.hasNewPlayUpload({...p,livePlayTo:now+300},u.playUploadStamp(p)),false);a.equal(u.hasNewPlayUpload({...p,livePlayTo:now+300,livePlaySeconds:1100},u.playUploadStamp(p)),true);});
 console.log(n+' targeted assertions passed');
