@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.37
+// @version      1.0.38
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.37', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.38', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1144,7 +1144,7 @@ const label=el('label','Season'),sel=el('select');const months=[...new Set([new 
 const rows=raceStandings(records,month),names=raceNames(id);racePanel.append(el('small',records.filter(x=>new Date(x.start*1000).toISOString().slice(0,7)===month).length+' locally verified races · partial season until imported'));
 if(rows.length){const table=el('table');table.style.cssText='width:100%;font-size:12px;border-collapse:collapse;color:#f5f5f5';const head=el('tr');for(const t of ['Rank','Driver','Races','Wins','Pts'])head.append(el('th',t));table.append(head);for(const a of rows){const row=el('tr');if(a.id===id)row.style.background='#264536';for(const v of [a.rank,names.get(a.id)||('#'+a.id),a.races,a.places[0],a.points]){const td=el('td',String(v));td.style.cssText='padding:5px 2px;border-bottom:1px solid #444;overflow-wrap:anywhere';row.append(td);}table.append(row);}racePanel.append(table);const copy=el('button','Copy standings');copy.type='button';copy.onclick=()=>{const text=['Renegade Racing League '+month+' (local pilot)',...rows.map(x=>x.rank+'. '+(names.get(x.id)||'#'+x.id)+' — '+x.points+' pts')].join('\n');if(navigator.clipboard?.writeText)navigator.clipboard.writeText(text).then(()=>{copy.textContent='Copied';}).catch(()=>{copy.textContent='Copy unavailable';});};racePanel.append(copy);}else racePanel.append(el('p','No finished races imported for this season.'));
 if(id!==HQ_OWNER||!isHQLeader(id))return;const edit=el('details'),field=el('input'),b=el('button','Check finished race'),status=el('p'),verify=el('button','Import reviewed race');edit.append(el('summary','Import result by race ID'),el('small','Save league scoring rules first. Only import actual league races; imports stay on this device.'),field,b,status,verify);field.type='text';field.inputMode='numeric';field.placeholder='Race ID';b.type=verify.type='button';verify.disabled=true;let candidate=null;field.oninput=()=>{candidate=null;verify.disabled=true;status.textContent='';};
-b.onclick=async()=>{const raw=field.value.trim(),rules=league(id).rules,prefix=league(id).plan?.prefix||'R3 league',epoch=generation,key=get('key','');if(!/^[1-9]\d{0,11}$/.test(raw)||!validRules(rules)){status.textContent='Enter a valid race ID and save scoring rules first.';return;}candidate=null;verify.disabled=true;b.disabled=true;try{const res=await api('/v2/racing/'+raw+'/race',key);if(identity()!==id||generation!==epoch||get('key','')!==key||!isRacePage()||!edit.isConnected||field.value.trim()!==raw)return;const rec=raceResult(res.race,rules),meta=raceRecord(res.race),plan=league(id).plan;if(!rec||rec.id!==Number(raw)||!rec.title.startsWith(prefix+' ')||!/^\d{2}-\d{2}-\d{2}$/.test(rec.title.slice(prefix.length+1))||meta.laps!==Number(plan?.laps??15)||meta.stock!==((plan?.restriction??'Stock')==='Stock')||meta.fee!==Number(plan?.fee??0))throw Error();candidate=rec;status.textContent=rec.title+' · '+rec.rows.length+' results · '+new Date(rec.start*1000).toISOString().slice(0,16)+' TCT. Confirm this is the official league race, vehicle and eligibility are correct, and these saved rules apply.';verify.disabled=false;}catch{status.textContent='No complete eligible result verified. Check ID, race completion and scoring evidence.';}finally{b.disabled=false;}};
+b.onclick=async()=>{const raw=field.value.trim(),rules=league(id).rules,epoch=generation,key=get('key','');if(!/^[1-9]\d{0,11}$/.test(raw)||!validRules(rules)){status.textContent='Enter a valid race ID and save scoring rules first.';return;}candidate=null;verify.disabled=true;b.disabled=true;try{const res=await api('/v2/racing/'+raw+'/race',key);if(identity()!==id||generation!==epoch||get('key','')!==key||!isRacePage()||!edit.isConnected||field.value.trim()!==raw)return;const rec=raceResult(res.race,rules),meta=raceRecord(res.race);if(!rec||!meta)throw Error();const month=new Date(rec.start*1000).toISOString().slice(0,7),plan=savedPlans(league(id))[month],prefix=plan?.prefix||'R3 league';if(rec.id!==Number(raw)||!rec.title.startsWith(prefix+' ')||!/^\d{2}-\d{2}-\d{2}$/.test(rec.title.slice(prefix.length+1))||meta.laps!==Number(plan?.laps??15)||meta.stock!==((plan?.restriction??'Stock')==='Stock')||meta.fee!==Number(plan?.fee??0))throw Error();candidate=rec;status.textContent=rec.title+' · '+rec.rows.length+' results · '+new Date(rec.start*1000).toISOString().slice(0,16)+' TCT. Confirm this is the official league race, vehicle and eligibility are correct, and these saved rules apply.';verify.disabled=false;}catch{status.textContent='No complete eligible result verified. Check ID, race completion and scoring evidence.';}finally{b.disabled=false;}};
 verify.onclick=()=>{if(!candidate||identity()!==id||!isHQLeader(id)||!isRacePage())return;const list=raceStore(id);if(list.some(r=>r.id!==candidate.id&&r.title===candidate.title)){status.textContent='A result with this title exists. Resolve replacement before importing.';return;}if(list.some(r=>r.id===candidate.id)){status.textContent='Already imported; existing scoring retained.';return;}if(!confirm('Import '+candidate.title+' using the saved scoring rules?'))return;set('racingResults',{id,records:[...list,candidate]});seasonView=new Date(candidate.start*1000).toISOString().slice(0,7);panelStamp='';renderRacePage(id,e);};racePanel.append(edit);}
 function tick(force=false){
 const id=identity();if(!id||!prefs(id).enabled){if(card||highlight||racePanel)clear();return;}
@@ -1189,7 +1189,7 @@ fields[key]=input;const l=el('label',label);l.append(input);draft.append(l);
 }
 fields.date.onchange=()=>{if(!fields.name.value&&fields.date.value)fields.name.value='R3 league '+fields.date.value.slice(2);};
 const msg=el('small'),button=el('button','Save local race');button.type='button';
-button.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!prefs(id).enabled)return;const time=fields.time.value.trim();if(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)){msg.textContent='Enter start time as HH:MM (24-hour TCT).';return;}const e={start:Date.parse(fields.date.value+'T'+time+':00Z')/1000,name:fields.name.value.trim(),track:fields.track.value.trim(),car:fields.car.value.trim(),laps:Number(fields.laps.value),maxDrivers:Number(fields.maxDrivers.value),minDrivers:Number(fields.minDrivers.value),fee:Number(fields.fee.value),password:fields.password.value};if(!valid(e)||e.start<=Date.now()/1000){msg.textContent='Choose a future TCT date/time, race name, track and valid lap count.';return;}const next=events(id).filter(x=>valid(x)&&x.start>Date.now()/1000&&x.start!==e.start);if(next.length>=60){msg.textContent='Limit of 60 upcoming local drafts.';return;}set('racingDraft',{id,events:[...next,e]});render();tick(true);};
+button.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!prefs(id).enabled)return;const time=fields.time.value.trim();if(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)){msg.textContent='Enter start time as HH:MM (24-hour TCT).';return;}const e={start:Date.parse(fields.date.value+'T'+time+':00Z')/1000,name:fields.name.value.trim(),track:fields.track.value.trim(),car:fields.car.value.trim(),laps:Number(fields.laps.value),maxDrivers:Number(fields.maxDrivers.value),minDrivers:Number(fields.minDrivers.value),fee:Number(fields.fee.value),password:fields.password.value};if(!valid(e)||e.start<=Date.now()/1000){msg.textContent='Choose a future TCT date/time, race name, track and valid lap count.';return;}const next=events(id).filter(x=>x.start!==e.start);if(next.filter(x=>valid(x)&&x.start>Date.now()/1000).length>=366){msg.textContent='Limit of 366 upcoming local drafts.';return;}set('racingDraft',{id,events:[...next,e]});render();tick(true);};
 draft.append(button,msg);
 for(const x of events(id).filter(x=>valid(x)&&x.start>Date.now()/1000)){const r=el('div');r.className='rrr-row';const remove=el('button','Delete');remove.type='button';remove.onclick=()=>{if(identity()!==id||!isHQLeader(id))return;set('racingDraft',{id,events:events(id).filter(y=>y.start!==x.start)});render();tick(true);};r.append(el('span',x.name+' · '+new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),remove);draft.append(r);}box.append(draft);
 }
@@ -1209,11 +1209,16 @@ return r.start+bonus+(place<=Math.floor(starters*r.topPct/100)?r.topBonus:place<
 }
 const defaultPlan=()=>({month:new Date(Date.now()).toISOString().slice(0,7),time:'01:00',prefix:'R3 league',track:'Docks',rotation:'Rotate tracks',vehicle:'Trident',restriction:'Stock',laps:'15',maxDrivers:'100',minDrivers:'2',fee:'0',password:'',excluded:''});
 const league=id=>{const s=get('racingLeague',null);return s?.id===id?s:{};};
+const validMonth=m=>typeof m==='string'&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(m);
+function savedPlans(s){const out={};if(validMonth(s?.plan?.month))out[s.plan.month]={...s.plan};for(const [m,p] of Object.entries(s?.plansByMonth||{}))if(validMonth(m)&&p?.month===m)out[m]={...p};return out;}
+function mergeSavedPlan(s,id,p){return {...s,id,plan:{...p},plansByMonth:{...savedPlans(s),[p.month]:{...p}}};}
+function switchPlan(state,m){const old=state.plan;if(m===old.month)return;state.monthEdits??={};if(validMonth(old.month))state.monthEdits[old.month]={...old};if(!validMonth(m)){state.plan={...old,month:m};return;}const found=state.monthEdits[m]||state.savedMonths?.[m];state.plan=found?{...defaultPlan(),...found,month:m}:{...old,month:m,excluded:''};}
+function selectedMonthEvent(e,m,now){return e?.leagueMonth===m&&Number.isFinite(e.start)&&e.start>now&&new Date(e.start*1000).toISOString().slice(0,7)===m;}
 function planMonth(p,existing,now){
 if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p.month)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time)||!tracks.includes(p.track)||!cars.includes(p.vehicle)||!['Stock','Upgrades allowed'].includes(p.restriction)||!['Rotate tracks','Same track'].includes(p.rotation)||!p.prefix.trim()||p.prefix.trim().length>65||!/^\d+$/.test(p.laps)||Number(p.laps)<1||Number(p.laps)>100||p.password.length>80||!raceCapacity({maxDrivers:Number(p.maxDrivers??100),minDrivers:Number(p.minDrivers??2)})||!raceFee({fee:Number(p.fee??0)}))throw Error('Check month, time, title and race settings.');
 const exclusions=new Set(p.excluded.split(/[\s,;]+/).filter(Boolean));
 for(const d of exclusions){const ms=Date.parse(d+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==d||!d.startsWith(p.month+'-'))throw Error('Excluded dates must be valid YYYY-MM-DD dates in the chosen month.');}
-const kept=existing.filter(e=>e.leagueMonth!==p.month||e.start<=now);
+const kept=existing.filter(e=>!selectedMonthEvent(e,p.month,now));
 const race=[],skipped=[];let n=0;
 for(let d=1;d<=31;d++){const date=p.month+'-'+String(d).padStart(2,'0'),start=Date.parse(date+'T'+p.time+':00Z')/1000;if(!Number.isFinite(start)||new Date(start*1000).toISOString().slice(0,10)!==date)continue;
 if(start<=now)continue;
@@ -1222,18 +1227,20 @@ if(kept.some(e=>e.start===start)){skipped.push(date+' · existing race kept');co
 const track=tracks[(tracks.indexOf(p.track)+(p.rotation==='Rotate tracks'?n:0))%tracks.length];n++;
 race.push({start,name:p.prefix.trim()+' '+date.slice(2),track,car:(p.restriction==='Stock'?'Stock ':'')+p.vehicle,laps:Number(p.laps),maxDrivers:Number(p.maxDrivers??100),minDrivers:Number(p.minDrivers??2),fee:Number(p.fee??0),password:p.password,leagueMonth:p.month});
 }
-if(kept.filter(e=>valid(e)&&e.start>now).length+race.length>60)throw Error('Limit of 60 upcoming local races. Remove some first.');
-return {race,skipped,all:[...kept,...race],replaced:existing.filter(e=>e.leagueMonth===p.month&&e.start>now).length};
+if(kept.filter(e=>valid(e)&&e.start>now).length+race.length>366)throw Error('Limit of 366 upcoming local races. Remove some first.');
+return {race,skipped,all:[...kept,...race],replaced:existing.filter(e=>selectedMonthEvent(e,p.month,now)).length};
 }
-let plannerEdits=null;
+let plannerEdits=null,plannerNode=null;
 function renderPlanner(parent){
 const id=identity(),allowed=()=>identity()===id&&id===HQ_OWNER&&isHQLeader(id);if(!allowed())return;
 const saved=league(id);
-if(plannerEdits?.id!==id)plannerEdits={id,plan:{...defaultPlan(),...saved.plan},rules:validRules(saved.rules)?{...saved.rules}:defaultRules()};
-const state=plannerEdits,box=el('details');box.className='rrr-draft';box.append(el('summary','Racing league planner (owner test)'),el('small','Local drafts only. No races are created or shared automatically.'));
+if(plannerEdits?.id!==id||plannerEdits?.epoch!==generation){plannerNode=null;plannerEdits={id,epoch:generation,plan:{...defaultPlan(),...saved.plan},savedMonths:savedPlans(saved),monthEdits:{},status:'',preview:null,saving:false,rules:validRules(saved.rules)?{...saved.rules}:defaultRules()};}
+if(plannerNode){parent.append(plannerNode);return;}
+const state=plannerEdits,box=el('details');plannerNode=box;box.className='rrr-draft';box.append(el('summary','Racing league planner (owner test)'),el('small','Local drafts only. No races are created or shared automatically.'));
 const control=(parent,label,key,value,options,type='text',change)=>{const l=el('label',label),i=el(options?'select':'input');i.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;background:#242424;color:#f5f5f5;border:1px solid #444;border-radius:8px;padding:8px;font:inherit';if(options){for(const v of options){const o=el('option',v);o.value=v;i.append(o);}}else i.type=type;i.value=String(value);i.oninput=i.onchange=()=>change(key,i.value);l.append(i);parent.append(l);return i;};
 const fields=[['month','Month (YYYY-MM)'],['time','Start time (24-hour TCT)'],['prefix','Race name prefix'],['rotation','Track schedule',['Rotate tracks','Same track']],['track','Starting / fixed track',tracks],['vehicle','Vehicle',cars],['restriction','Restrictions',['Stock','Upgrades allowed']],['laps','Laps',null,'number'],['maxDrivers','Maximum drivers',null,'number'],['minDrivers','Required drivers',null,'number'],['fee','Entry fee',null,'number'],['password','Race password (optional)']];
-const output=el('div'),preview=el('button','Preview month'),commit=el('button','Save local schedule');preview.type=commit.type='button';commit.disabled=true;
+const output=el('div'),preview=el('button','Preview month'),commit=el('button','Save local schedule'),fieldControls={};preview.type=commit.type='button';commit.disabled=state.saving;
+const showOutput=()=>{output.replaceChildren();if(state.status)output.append(el('p',state.status));const result=state.preview;if(!result)return;output.append(el('p',result.race.length+' races · '+result.skipped.length+' skipped · '+result.replaced+' upcoming generated drafts replaced'));for(const e of result.race)output.append(el('small',new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT · '+e.track+' · '+e.maxDrivers+' slots'));for(const x of result.skipped)output.append(el('small',x));};
 const dateBox=el('details'), dateSummary=el('summary'), calendar=el('div');
 dateBox.append(dateSummary,calendar);
 dateBox.open=Boolean(state.calendarOpen);dateBox.ontoggle=()=>{state.calendarOpen=dateBox.open;};
@@ -1262,20 +1269,35 @@ function renderCalendar(){
  calendar.append(grid,clear,done);
 }
 function updatePlan(k,v){
- if(k==='month'&&v!==state.plan.month){state.exclusionsByMonth??={};state.exclusionsByMonth[state.plan.month]=state.plan.excluded;state.plan.excluded=state.exclusionsByMonth[v]||'';}
- state.plan[k]=v;commit.disabled=true;output.replaceChildren();if(k==='month'||k==='excluded')renderCalendar();
+ if(state.saving||!allowed())return;
+ if(k==='month'){if(v===state.plan.month)return;switchPlan(state,v);for(const [key,input] of Object.entries(fieldControls))if(key!=='month')input.value=String(state.plan[key]??'');}
+ else {if(state.plan[k]===v)return;state.plan[k]=v;}
+ state.preview=null;state.status='';commit.disabled=false;showOutput();if(k==='month'||k==='excluded')renderCalendar();
 }
-for(const [k,l,o,t] of fields)control(box,l,k,state.plan[k],o,t,updatePlan);
-box.append(dateBox);renderCalendar();
-preview.onclick=()=>{if(!allowed())return;output.replaceChildren();commit.disabled=true;try{const result=planMonth(state.plan,events(id),Date.now()/1000);output.append(el('p',result.race.length+' races · '+result.skipped.length+' skipped · '+result.replaced+' upcoming generated drafts replaced'));for(const e of result.race)output.append(el('small',new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT · '+e.track+' · '+e.maxDrivers+' slots'));for(const s of result.skipped)output.append(el('small',s));commit.disabled=false;}catch(e){output.append(el('p',e.message));}};
-commit.onclick=()=>{if(!allowed()||commit.disabled)return;try{const result=planMonth(state.plan,events(id),Date.now()/1000);set('racingDraft',{id,events:result.all});set('racingLeague',{...league(id),id,plan:{...state.plan}});commit.disabled=true;output.replaceChildren(el('p','Local schedule saved.'));tick(true);}catch(e){output.replaceChildren(el('p',e.message));}};
+for(const [k,l,o,t] of fields)fieldControls[k]=control(box,l,k,state.plan[k],o,t,updatePlan);
+box.append(dateBox);renderCalendar();showOutput();
+preview.onclick=()=>{if(!allowed()||state.saving)return;try{state.preview=planMonth(state.plan,events(id),Date.now()/1000);state.status='Preview for '+state.plan.month+' — other months unchanged.';}catch(e){state.preview=null;state.status=e.message;}showOutput();};
+commit.onclick=async()=>{if(!allowed()||state.saving)return;const epoch=generation,key=get('key',''),p={...state.plan};try{
+const result=planMonth(p,events(id),Date.now()/1000);
+if(result.replaced>0&&!confirm('Replace '+result.replaced+' upcoming generated races for '+p.month+' ONLY? All other months and completed races will remain.'))return;
+state.saving=true;commit.disabled=true;preview.disabled=true;for(const input of Object.values(fieldControls))input.disabled=true;
+state.preview=null;state.status='Saving '+p.month+'…';showOutput();
+const draft={id,events:result.all},meta=mergeSavedPlan(league(id),id,p);
+set('racingDraft',draft);set('racingLeague',meta);
+await nativeQueue;
+if(!allowed()||epoch!==generation||key!==get('key',''))return;
+const persisted=native?await native.get('rrr.racingDraft',null):get('racingDraft',null),settings=native?await native.get('rrr.racingLeague',null):get('racingLeague',null);
+if(!allowed()||epoch!==generation||key!==get('key',''))return;
+if(nativeFailed||persisted?.id!==id||JSON.stringify(persisted.events)!==JSON.stringify(draft.events)||settings?.id!==id||JSON.stringify(savedPlans(settings)[p.month])!==JSON.stringify(p))throw Error('Save could not be confirmed. Refresh and check the selected month before retrying.');
+state.savedMonths=savedPlans(settings);state.monthEdits[p.month]={...p};state.status=p.month+' saved: '+result.race.length+' generated races. All other months unchanged.';showOutput();tick(true);
+}catch(e){state.status=e.message||'Save failed. Check your schedule before retrying.';state.preview=null;showOutput();}finally{state.saving=false;commit.disabled=false;preview.disabled=false;for(const input of Object.values(fieldControls))input.disabled=false;}};
 box.append(preview,output,commit);
 const scoring=el('details');scoring.append(el('summary','League scoring'),el('small','Place bonuses are added to starting points. Crash adjustment is added to ordinary DNF points, only for confirmed crashes. Percentage bonuses apply exclusively to finishers and use the number of starters. These rules are for racing only.'));
 const sample=el('p'),message=el('small');const updateSample=()=>{const r=state.rules;sample.textContent=validRules(r)?'Base totals: 1st '+(r.start+r.first)+' · 2nd '+(r.start+r.second)+' · 3rd '+(r.start+r.third)+' · 4th '+(r.start+r.fourth)+' · 5th '+(r.start+r.fifth)+' · DNF '+(r.start+r.dnf)+' · Crash '+(r.start+r.dnf+r.crash):'Enter valid whole-number points and percentage tiers.';};
 for(const [k,l] of Object.entries(ruleNames))control(scoring,l,k,state.rules[k],null,'number',(key,v)=>{state.rules[key]=v.trim()===''?null:Number(v);updateSample();});
 updateSample();const saveRules=el('button','Save scoring rules'),reset=el('button','Reset to standard rules');saveRules.type=reset.type='button';
 saveRules.onclick=()=>{if(!allowed())return;if(!validRules(state.rules)){message.textContent='Use whole numbers from -1000 to 1000; tiers must be ordered from 0 to 100%.';return;}set('racingLeague',{...league(id),id,rules:{...state.rules}});message.textContent='Local scoring rules saved.';};
-reset.onclick=()=>{if(!allowed())return;state.rules=defaultRules();render();};scoring.append(sample,saveRules,reset,message,el('small','Tie-break: most wins, then seconds through fifths, then race-off. Results are not imported in this pilot.'));box.append(scoring);parent.append(box);box.append(el('small','Shared hosting remains staged; no racing server changes in this owner build.'));
+reset.onclick=()=>{if(!allowed()||state.saving)return;state.rules=defaultRules();plannerNode=null;render();};scoring.append(sample,saveRules,reset,message,el('small','Tie-break: most wins, then seconds through fifths, then race-off. Results can be reviewed and imported locally on the racing page.'));box.append(scoring);parent.append(box);box.append(el('small','Shared hosting remains staged; no racing server changes in this owner build.'));
 }
 let shareBusy=false,shareRevision=null;
 function shareControls(box,id,state){
