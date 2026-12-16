@@ -1,6 +1,6 @@
 # Renegade HQ — Master Roadmap
 
-Last reviewed: 2026-12-15 (TCT). Canonical planning document on `main`. This is a living backlog, not authorization to implement experimental features. Preserve previous requirements and update this document after owner feedback; move completed items between sections rather than deleting them. Record disputes, decisions, test evidence and regressions. Owner: Kukulies / Rabbit River Renegades.
+Last reviewed: 2026-12-16 (TCT). Canonical planning document on `main`. This is a living backlog, not authorization to implement experimental features. Preserve previous requirements and update this document after owner feedback; move completed items between sections rather than deleting them. Record disputes, decisions, test evidence and regressions. Owner: Kukulies / Rabbit River Renegades.
 
 ## Development and release philosophy
 
@@ -18,6 +18,10 @@ Last reviewed: 2026-12-15 (TCT). Canonical planning document on `main`. This is 
 - Coalesce concurrent requests across modules, cache by identity/scope, use cursors/checkpoints and idempotent writes; never repeat completed collection without a demonstrated reconciliation, freshness or correctness reason. Respect Torn/third-party rate limits and approved collection rules; prioritize work within supported active sessions and infrastructure.
 - Design for long-term growth: bounded resource usage, mobile responsiveness, faction isolation, least privilege, historical retention, periodic profiling/refactoring, automated regression tests and safe migrations. New feature proposals must state data dependencies, freshness/priority, cache reuse, API cost, failure behavior and relevant UI location. Keep code and data ownership explicit; do not silently change scoring or discard history.
 - Owner direction: optimize readiness and efficient reuse continuously, not only during performance releases. No guarantee of instantaneous fresh external data when sources are delayed, offline or unavailable; display accurate freshness and gracefully degrade.
+
+### Owner racing hotfix v1.0.40 — 2026-12-16 TCT
+- Owner reports the Reminders > Local race setup form clearing fields during background refreshes and generated race title not following changed TCT date. Owner-only correction: retain account-scoped form edits locally across re-renders/reloads, defer panel rebuild during active field focus, synchronize auto-generated race name with TCT date and saved monthly prefix while retaining bespoke names, confirm exact-time replacement/deletion, verify local storage before reporting success. Other race drafts, other months, scoring, API behavior and worker unchanged. No race is created automatically.
+- Immutable tested branch `release/v1.0.40-owner`, commit `36f48a874a035aa3965ed3475ac8c187a6f8d9cc`, script blob `fa61194c44a4d5fd441241fea5821aee245c7521`. Published to owner main at `524297dbac2df189cba467231c691f3d07605165`. Syntax + 124 local assertions (23 new single-race form, 28 monthly planner, 64 racing/core, 9 visual); live PDA/desktop validation remains required. Beta remains 1.0.36; no backend changes. Screenshot showed no upcoming local race; actual persisted phone schedule is not independently verified and is not regenerated/overwritten by this update.
 
 ## Active release checkpoint (2026-12-14)
 
