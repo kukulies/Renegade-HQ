@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const file=process.argv[2]||__dirname+'/Renegade-HQ.user.js';const source=fs.readFileSync(file,'utf8');const m=require(file);
+let count=0;function check(x,msg){assert.ok(x,msg);count++;}function eq(a,b,msg){assert.equal(a,b,msg);count++;}function reject(fn){assert.throws(fn);count++;}
+const body=source.slice(source.indexOf('const racing=(()=>{'),source.indexOf('\nfunction autoRefresh()')).replace('return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan};','return {raceCapacity,raceFee,raceRecord,raceCatalog,raceCompare,raceDiscovery,raceResult,raceStandings,planMonth,scoreRace,defaultRules,defaultPlan};');
+const q=vm.runInNewContext(body+'\nracing',{Date,Number,Math,Set,Map,JSON,Array,Object,String});
+const at=Date.parse('2026-12-17T01:00:00Z')/1000;
+const e={start:at,name:'R3 league 26-12-17',track:'Docks',car:'Stock Trident',laps:15,password:'test',maxDrivers:100,minDrivers:2,fee:0};
+const r={id:123,title:e.name,track_id:4,creator_id:3765043,status:'open',laps:15,is_official:false,participants:{minimum:2,maximum:100,current:18},schedule:{start:at,join_until:at},requirements:{car_item_id:99,requires_stock_car:true,requires_password:true,join_fee:0}};
+const c=q.raceCatalog({tracks:[{id:4,title:'Docks'}]},{cars:[{car_item_id:99,car_item_name:'Trident'}]});
+eq(c.tracks.docks,4);eq(c.cars.trident,99);reject(()=>q.raceCatalog({},{}));
+const norm=q.raceRecord(r);eq(norm.max,100);eq(norm.count,18);eq(q.raceRecord({...r,participants:{minimum:2,maximum:15,current:18}}),null);
+eq(q.raceDiscovery(e,[norm],c,at-100).state,'matched');eq(q.raceDiscovery(e,[norm,norm],c,at-100).state,'ambiguous');eq(q.raceDiscovery(e,[],c,at-100).state,'unknown');eq(q.raceDiscovery(e,[norm],c,at-100,true).state,'partial');
+const bad=q.raceRecord({...r,participants:{minimum:2,maximum:15,current:15}});eq(q.raceDiscovery(e,[bad],c,at-100).state,'mismatch');check(q.raceCompare(e,bad,c).includes('driver limits'));
+eq(q.raceDiscovery(e,[{...norm,count:100}],c,at-100).state,'unavailable');eq(q.raceDiscovery(e,[norm],c,at).state,'unavailable');
+for(const [k,v] of [['track',5],['car',10],['stock',false],['fee',1],['laps',14],['password',false],['min',3],['start',at+3600]])check(q.raceCompare(e,{...norm,[k]:v},c).length>0,k);
+check(q.raceCompare(e,norm,{}).length>0);
+const results=[{driver_id:3765043,position:1,has_crashed:false,race_time:100},{driver_id:7,position:2,has_crashed:false,race_time:101},{driver_id:8,position:null,has_crashed:true,race_time:null}];
+const finished={...r,status:'finished',participants:{minimum:2,maximum:100,current:3},results};const rules=q.defaultRules();let rec=q.raceResult(finished,rules);check(rec);eq(rec.rows[0].points,7);eq(rec.rows[2].points,1);eq(q.raceResult({...finished,status:'open'},rules),null);eq(q.raceResult({...finished,results:[...results.slice(0,2),{...results[2],has_crashed:null}]},rules),null);eq(q.raceResult({...finished,results:[results[0],results[0],results[2]]},rules),null);eq(q.raceResult({...finished,results:results.slice(0,2)},rules),null);
+let standings=q.raceStandings([rec,rec],'2026-12');eq(standings.length,3);eq(standings[0].points,7);eq(standings[0].races,1);eq(standings[0].rank,1);eq(q.raceStandings([rec],'2026-11').length,0);
+const ties=q.raceStandings([{...rec,rows:[{id:1,points:2,place:3},{id:2,points:2,place:3},{id:3,points:1,place:4}]}],'2026-12');eq(ties[0].rank,1);eq(ties[1].rank,1);eq(ties[2].rank,3);
+const p={...q.defaultPlan(),month:'2026-12',excluded:'2026-12-18'};const planned=q.planMonth(p,[],at-86400);check(planned.race.every(x=>x.maxDrivers===100&&x.minDrivers===2&&x.fee===0));check(planned.race.every(x=>!x.name.endsWith('26-12-18')));reject(()=>q.planMonth({...p,maxDrivers:'101'},[],at-86400));reject(()=>q.planMonth({...p,minDrivers:'7'},[],at-86400));reject(()=>q.planMonth({...p,fee:'-1'},[],at-86400));
+for(const path of ['/v2/racing/races?cat=available&limit=100','/v2/racing/tracks','/v2/racing/cars','/v2/racing/123/race','/user/?selections=bars,cooldowns','/v2/user/personalstats?cat=other'])eq(m.readURL(path).hostname,'api.torn.com');
+for(const path of ['/v2/racing/races?cat=custom&limit=100','/v2/racing/races?cat=available&limit=100&cat=available','/v2/racing/races?cat=available&limit=99','/v2/racing/races?cat=available&limit=100&timestamp=1','/v2/racing/123/race?timestamp=1','/v2/racing/0/race','https://evil.example/v2/racing/tracks','/v2/user/personalstats?cat=other&cat=other'])reject(()=>m.readURL(path));
+eq(m.actionableStack({start:at,hours:40},at-10,950,0,true),true);eq(m.actionableStack({start:at,hours:40},at-10,1000,0,true),false);eq(m.actionableStack({start:at,hours:40},at-10,950,1,true),false);eq(m.actionableStack({start:at,hours:40},at-10,950,0,false),false);
+check(source.includes("'racingCatalog','racingResults'"));check(source.includes("if(!isRacePage()&&racePanel)"));check(source.includes("if(!isRacePage()||identity()!==id||!prefs(id).enabled"));
+console.log(count+' assertions passed; syntax and core racing API contracts, matching, score/retention and stacking smoke. Fixtures only.');
