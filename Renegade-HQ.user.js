@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.41
+// @version      1.0.42
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.41', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.42', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1140,7 +1140,7 @@ catch{if(active())discovery={key:k,at:Date.now(),state:'unknown',note:'Race disc
 function renderRacePage(id,e){if(!isRacePage()||identity()!==id||!prefs(id).enabled||document.hidden){racePanel?.remove();racePanel=null;return;}const anchor=document.getElementById('racingMainContainer')||document.getElementById('racing-leaderboard-header-root');if(!anchor?.parentNode)return;
 if(!racePanel?.isConnected||racePanelId!==id){racePanel?.remove();racePanel=el('details');racePanel.id='rrr-racing-panel';racePanel.className='rrr-panel rrr-race-panel';anchor.parentNode.insertBefore(racePanel,anchor);racePanelId=id;panelStamp='';}
 const month=seasonView||new Date().toISOString().slice(0,7),records=raceStore(id),s=e&&discovery?.key===id+':'+e.start+':'+e.name?discovery:null,stamp=JSON.stringify([month,e?.start,e?.name,e?.kind,e?.prize,s?.at,records.map(x=>[x.id,x.at]),queryBusy]);if(stamp===panelStamp)return;panelStamp=stamp;const wasOpen=racePanel.open;const header=el('summary'),mark=el('span','R3'),title=el('span','Renegade Racing League'),chevron=el('span');header.className='rrr-race-header';mark.className='rrr-race-mark';mark.setAttribute('aria-hidden','true');title.className='rrr-race-title';chevron.className='rrr-race-chevron';chevron.setAttribute('aria-hidden','true');header.append(mark,title,chevron);const note=el('small','Owner test · local results, not shared');note.className='rrr-race-note';racePanel.replaceChildren(header,note);racePanel.open=wasOpen;
-if(e){const info=el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(11,16)+' TCT');info.className='rrr-race-event';const discoveryNote=el('small',s?((Date.now()-s.at>300000?'Last checked · ':'')+s.note+(s.race?' · Race #'+s.race.id+' · '+s.race.count+'/'+s.race.max:'')):'Race not checked yet');discoveryNote.className='rrr-race-discovery';racePanel.append(info,discoveryNote);if(e.kind==='oneOff')racePanel.append(el('small','One-off race · not league scoring'));if(e.prize)racePanel.append(el('p','Host prize: '+e.prize));const check=el('button',queryBusy?'Checking…':'Check race'),link=el('a','Open custom races');check.type='button';check.disabled=queryBusy;check.onclick=()=>void scanRace(id,e,true);link.href=URL;const actions=el('div');actions.className='rrr-race-actions';check.className='rrr-race-primary';link.className='rrr-race-link';actions.append(check,link);racePanel.append(actions);const setup=el('details');setup.append(el('summary','Race setup reference'),el('p',e.name+' · '+e.track+' · '+e.car+' · '+e.laps+' laps'),el('p',(e.maxDrivers??100)+' maximum / '+(e.minDrivers??2)+' required · $'+(e.fee??0)+' fee'),el('small','Start '+new Date(e.start*1000).toISOString().slice(0,16)+' TCT. Manually verify race absence and settings on Torn before creating.'));racePanel.append(setup);}
+if(e){const info=el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(11,16)+' TCT');info.className='rrr-race-event';const discoveryNote=el('small',s?((Date.now()-s.at>300000?'Last checked · ':'')+s.note+(s.race?' · Race #'+s.race.id+' · '+s.race.count+'/'+s.race.max:'')):'Race not checked yet');discoveryNote.className='rrr-race-discovery';racePanel.append(info,discoveryNote);if(e.kind==='oneOff')racePanel.append(el('small','One-off race · not league scoring'));if(e.prize)racePanel.append(el('p','Host prize: '+e.prize));const check=el('button',queryBusy?'Checking…':'Check race'),link=racingLink();check.type='button';check.disabled=queryBusy;check.onclick=()=>void scanRace(id,e,true);link.href=URL;const actions=el('div');actions.className='rrr-race-actions';check.className='rrr-race-primary';link.className='rrr-race-link';actions.append(check,link);racePanel.append(actions);const setup=el('details');setup.append(el('summary','Race setup reference'),el('p',e.name+' · '+e.track+' · '+e.car+' · '+e.laps+' laps'),el('p',(e.maxDrivers??100)+' maximum / '+(e.minDrivers??2)+' required · $'+(e.fee??0)+' fee'),el('small','Start '+new Date(e.start*1000).toISOString().slice(0,16)+' TCT. Manually verify race absence and settings on Torn before creating.'));racePanel.append(setup);}
 const label=el('label','Season'),sel=el('select');label.className='rrr-race-season';const months=[...new Set([new Date().toISOString().slice(0,7),...records.map(x=>new Date(x.start*1000).toISOString().slice(0,7))])].sort().reverse();for(const m of months){const o=el('option',m);o.value=m;sel.append(o);}sel.value=month;sel.onchange=()=>{seasonView=sel.value;panelStamp='';renderRacePage(id,e);};label.append(sel);racePanel.append(label);
 const rows=raceStandings(records,month),names=raceNames(id);racePanel.append(el('small',records.filter(x=>new Date(x.start*1000).toISOString().slice(0,7)===month).length+' locally verified races · partial season until imported'));
 if(rows.length){const table=el('table');table.className='rrr-race-standings';const head=el('tr');for(const t of ['Rank','Driver','Races','Wins','Pts'])head.append(el('th',t));table.append(head);for(const a of rows){const row=el('tr');if(a.id===id)row.classList.add('rrr-race-own');if(a.rank<=3)row.dataset.podium=String(a.rank);for(const v of [a.rank,names.get(a.id)||('#'+a.id),a.races,a.places[0],a.points]){const td=el('td',String(v));td.className='rrr-race-cell';row.append(td);}table.append(row);}racePanel.append(table);const copy=el('button','Copy standings');copy.type='button';copy.onclick=()=>{const text=['Renegade Racing League '+month+' (local pilot)',...rows.map(x=>x.rank+'. '+(names.get(x.id)||'#'+x.id)+' — '+x.points+' pts')].join('\n');if(navigator.clipboard?.writeText)navigator.clipboard.writeText(text).then(()=>{copy.textContent='Copied';}).catch(()=>{copy.textContent='Copy unavailable';});};racePanel.append(copy);}else racePanel.append(el('p','No finished races imported for this season.'));
@@ -1160,10 +1160,11 @@ if(seen(e,id)||document.getElementById('rrr-stack-preview')||document.querySelec
 const k=id+':'+e.start+':'+e.name;if(card&&cardKey===k&&card.isConnected)return;clearReminder();
 card=el('aside');card.id='rrr-racing-reminder';cardKey=k;
 card.style.cssText='position:fixed;z-index:9998;bottom:calc(env(safe-area-inset-bottom,0px) + 100px);left:50%;transform:translateX(-50%);width:min(85vw,340px);box-sizing:border-box;background:#202024;color:#f5f5f5;border:1px solid #53535a;border-radius:12px;padding:12px;font:14px/1.4 system-ui;box-shadow:0 4px 14px #0008;text-align:center';
-const found=discovery?.key===id+':'+e.start+':'+e.name&&Date.now()-discovery.at<300000?discovery:null;const title=el('strong','Upcoming race'),info=el('div',e.name+' · '+new Date(e.start*1000).toISOString().slice(11,16)+' TCT'+(found?' · '+found.note+(found.race?' #'+found.race.id+' '+found.race.count+'/'+found.race.max:''):'')),link=el('a','Open custom races'),dismiss=el('button','Dismiss');
-link.href=URL;link.style.cssText='display:inline-block;padding:9px;margin:4px;color:#90caff';dismiss.type='button';dismiss.style.cssText='padding:9px;margin:4px;border:1px solid #53535a;border-radius:8px;background:#303036;color:white';
+const found=discovery?.key===id+':'+e.start+':'+e.name&&Date.now()-discovery.at<300000?discovery:null;const title=el('strong','Upcoming race'),info=el('div',e.name+' · '+new Date(e.start*1000).toISOString().slice(11,16)+' TCT'+(found?' · '+found.note+(found.race?' #'+found.race.id+' '+found.race.count+'/'+found.race.max:''):'')),link=racingLink(),dismiss=el('button','Dismiss');
+link.style.margin='4px';dismiss.type='button';dismiss.style.cssText='padding:9px;margin:4px;border:1px solid #53535a;border-radius:8px;background:#303036;color:white';
 const done=()=>{if(identity()===id)mark(e,id);clearReminder();};link.onclick=done;dismiss.onclick=done;card.append(title,info);if(e.prize)card.append(el('p','Host prize: '+e.prize));card.append(link,dismiss);document.body.append(card);
 }
+function racingLink(){const a=el('a','Open custom races');a.href=URL;a.className='rrr-race-link';a.style.cssText='display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:36px;padding:8px 10px;border:1px solid #666269;border-radius:8px;background:#29292e;color:#fff!important;text-decoration:none!important;font-weight:600;line-height:1.3;white-space:normal;text-align:center';return a;}
 function renderSettings(parent){
 const id=identity();if(!id)return;
 const box=el('section');box.className='rrr-section';const row=el('div');row.className='rrr-row';
@@ -1179,7 +1180,7 @@ select.onchange=()=>{if(identity()!==id)return;save(id,{...prefs(id),lead:Number
 controls.append(toggle);row.append(caption,controls);box.append(row);parent.append(box);
 if(!p.enabled)return;
 const e=upcoming(id,Math.floor(Date.now()/1000));
-if(e){box.append(el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',e.track+' · '+e.laps+' laps · '+e.car));const a=el('a','Open custom races');a.href=URL;box.append(a);}else box.append(el('small','No upcoming local race saved on this device.'));
+if(e){box.append(el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',e.track+' · '+e.laps+' laps · '+e.car));box.append(racingLink());}else box.append(el('small','No upcoming local race saved on this device.'));
 }
 function renderSingleRace(box){
 const id=identity();if(!id)return;
@@ -1195,10 +1196,10 @@ singleForm={id,epoch:generation,values,auto:saved?.id===id?saved.auto!==false:tr
 const state=singleForm;
 if(!ownerAllowed())return;
 if(!canLeague()&&state.values.kind==='league'){singleForm=null;return renderSingleRace(box);}
-if(state.node){state.refreshList();box.append(state.node);return;}
+if(state.node){state.refreshList();box.append(state.schedule,state.node);return;}
 const draft=el('details');state.node=draft;draft.className='rrr-draft';draft.style.cssText='max-width:100%;box-sizing:border-box;overflow:hidden';draft.append(el('summary','Set up a race'),el('small','Local draft only. Create the race in Torn manually; copy an announcement to invite others.'));
 const allowed=()=>ownerAllowed()&&state===singleForm&&state.epoch===generation;
-const fields={},msg=el('small'),button=el('button','Save local race'),list=el('div');
+const fields={},msg=el('small'),button=el('button','Save local race'),schedule=el('section'),list=el('div'),scheduleStatus=el('small');state.schedule=schedule;schedule.className='rrr-section';schedule.append(list,scheduleStatus);schedule.hidden=true;
 const generatedName=date=>{if(!/^20\d{2}-\d{2}-\d{2}$/.test(date))return '';const ms=Date.parse(date+'T00:00:00Z');if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==date)return '';const prefix=state.values.kind==='oneOff'?'R3 race '+id:(savedPlans(league(id))[date.slice(0,7)]?.prefix?.trim()||'R3 league');return prefix+' '+date.slice(2);};
 const persist=()=>{if(!allowed())return;const value={id,values:{...state.values},auto:state.auto};if(JSON.stringify(get('racingForm',null))!==JSON.stringify(value))set('racingForm',value);};
 function edit(k,v){
@@ -1228,8 +1229,8 @@ try{set('racingDraft',value);await nativeQueue;if(!allowed()||epoch!==generation
 const stored=native?await native.get('rrr.racingDraft',null):get('racingDraft',null);
 if(!allowed()||epoch!==generation||key!==get('key',''))return;
 if(nativeFailed||stored?.id!==id||JSON.stringify(stored.events)!==JSON.stringify(next))throw Error('Save could not be confirmed. Check the local schedule before retrying.');
-msg.textContent=success;state.refreshList();render();tick(true);
-}catch(e){msg.textContent=e.message||'Could not save. Check the local schedule before retrying.';}finally{state.saving=false;button.disabled=false;for(const field of Object.values(fields))field.disabled=false;}
+msg.textContent=success;scheduleStatus.textContent=success;state.refreshList();render();tick(true);
+}catch(e){msg.textContent=e.message||'Could not save. Check the local schedule before retrying.';scheduleStatus.textContent=msg.textContent;schedule.hidden=false;}finally{state.saving=false;button.disabled=false;for(const field of Object.values(fields))field.disabled=false;}
 }
 button.onclick=async()=>{if(!allowed()||state.saving)return;
 for(const [k,field] of Object.entries(fields))if(state.values[k]!==field.value)edit(k,field.value);
@@ -1248,10 +1249,26 @@ const next=existing.filter(x=>x.start!==e.start);
 if(next.filter(x=>valid(x)&&x.start>Date.now()/1000).length>=366){msg.textContent='Limit of 366 upcoming local drafts.';return;}
 persist();await writeSchedule([...next,e],e.name+' saved locally. Other races unchanged.');
 };
-let listStamp=null;
-state.refreshList=()=>{const upcoming=events(id).filter(x=>valid(x)&&x.start>Date.now()/1000).sort((a,b)=>a.start-b.start),stamp=JSON.stringify(upcoming);if(stamp===listStamp)return;listStamp=stamp;list.replaceChildren();
-for(const x of upcoming){if(!canLeague()&&x.kind!=='oneOff')continue;const r=el('div');r.className='rrr-draft';const remove=el('button','Delete'),copy=el('button','Copy announcement'),link=el('a','Open custom races');remove.type=copy.type='button';link.href=URL;remove.onclick=async()=>{if(!allowed()||state.saving||(!canLeague()&&x.kind!=='oneOff')||!confirm('Delete only '+x.name+' from local drafts?'))return;await writeSchedule(events(id).filter(y=>y.start!==x.start),x.name+' deleted locally.');};copy.onclick=()=>{if(!allowed())return;const announcement=[x.name,new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT',x.track+' · '+x.car+' · '+x.laps+' laps',(x.maxDrivers??100)+' maximum drivers · $'+(x.fee??0)+' entry fee',x.prize?'Prizes offered by host #'+x.hostId+': '+x.prize:'', 'Check Torn custom races to join.'].filter(Boolean).join('\n');const manualCopy=()=>{const manual=el('textarea');manual.value=announcement;manual.readOnly=true;r.append(manual);manual.select?.();copy.textContent='Select and copy';};if(navigator.clipboard?.writeText)navigator.clipboard.writeText(announcement).then(()=>{copy.textContent='Copied';}).catch(manualCopy);else manualCopy();};r.append(el('strong',x.name+' · '+new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'));if(x.kind==='oneOff')r.append(el('small','One-off race · not league scoring'));if(x.prize)r.append(el('p','Host prize: '+x.prize));r.append(link,copy,remove);list.append(r);}};
-draft.append(button,msg,list);state.refreshList();box.append(draft);
+let listStamp=null;const openMonths=new Set();
+function raceCard(x,heading){
+const r=el('div');r.className='rrr-draft rrr-race-event-card';r.style.cssText='margin:6px 0;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere';
+if(heading){const h=el('small',heading);h.style.cssText='color:#ff909d;font-weight:700;letter-spacing:.02em';r.append(h);}
+const title=el('strong',x.name);title.style.cssText='display:block;line-height:1.35';r.append(title,el('p',new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',x.track+' · '+x.laps+' laps · '+x.car));
+if(x.kind==='oneOff')r.append(el('small','One-off race · not league scoring'));if(x.prize)r.append(el('p','Host prize: '+x.prize));
+const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';const remove=el('button','Delete'),copy=el('button','Copy announcement'),link=racingLink();remove.type=copy.type='button';
+remove.onclick=async()=>{if(!allowed()||state.saving||(!canLeague()&&x.kind!=='oneOff')||!confirm('Delete only '+x.name+' from local drafts?'))return;await writeSchedule(events(id).filter(y=>y.start!==x.start),x.name+' deleted locally.');};
+copy.onclick=()=>{if(!allowed())return;const announcement=[x.name,new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT',x.track+' · '+x.car+' · '+x.laps+' laps',(x.maxDrivers??100)+' maximum drivers · $'+(x.fee??0)+' entry fee',x.prize?'Prizes offered by host #'+x.hostId+': '+x.prize:'','Check Torn custom races to join.'].filter(Boolean).join('\n');const manualCopy=()=>{const manual=el('textarea');manual.value=announcement;manual.readOnly=true;r.append(manual);manual.select?.();copy.textContent='Select and copy';};if(navigator.clipboard?.writeText)navigator.clipboard.writeText(announcement).then(()=>{copy.textContent='Copied';}).catch(manualCopy);else manualCopy();};
+actions.append(link,copy,remove);r.append(actions);return r;
+}
+state.refreshList=()=>{const upcoming=events(id).filter(x=>valid(x)&&x.start>Date.now()/1000&&(canLeague()||x.kind==='oneOff')).sort((a,b)=>a.start-b.start),stamp=JSON.stringify(upcoming);if(stamp===listStamp)return;listStamp=stamp;list.replaceChildren();
+schedule.hidden=!upcoming.length&&!scheduleStatus.textContent;if(!upcoming.length)return;
+list.append(el('h3','Upcoming races'),el('small','Local schedule · not shared yet'));
+const first=upcoming[0],special=upcoming.find(x=>x.kind==='oneOff');list.append(raceCard(first,'🏁 Next race'));
+if(special&&special!==first)list.append(raceCard(special,'🏆 Next one-off race'));
+const groups=new Map();for(const x of upcoming){if(x===first||x===special)continue;const month=new Date(x.start*1000).toISOString().slice(0,7);if(!groups.has(month))groups.set(month,[]);groups.get(month).push(x);}
+for(const [month,races] of groups){const group=el('details'),summary=el('summary',new Date(month+'-01T00:00:00Z').toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})+' · '+races.length+' more '+(races.length===1?'race':'races')),content=el('div');group.className='rrr-draft';group.style.margin='6px 0';group.append(summary,content);list.append(group);let populated=false;const populate=()=>{if(populated)return;populated=true;for(const x of races)content.append(raceCard(x,''));};group.open=openMonths.has(month);if(group.open)populate();group.ontoggle=()=>{if(group.open){openMonths.add(month);populate();}else openMonths.delete(month);};}
+};
+draft.append(button,msg);state.refreshList();box.append(schedule,draft);
 }
 let singleForm=null;
 renderSettings.eventSetup=renderSingleRace;
@@ -1353,7 +1370,7 @@ if(!allowed()||epoch!==generation||key!==get('key',''))return;
 const persisted=native?await native.get('rrr.racingDraft',null):get('racingDraft',null),settings=native?await native.get('rrr.racingLeague',null):get('racingLeague',null);
 if(!allowed()||epoch!==generation||key!==get('key',''))return;
 if(nativeFailed||persisted?.id!==id||JSON.stringify(persisted.events)!==JSON.stringify(draft.events)||settings?.id!==id||JSON.stringify(savedPlans(settings)[p.month])!==JSON.stringify(p))throw Error('Save could not be confirmed. Refresh and check the selected month before retrying.');
-state.savedMonths=savedPlans(settings);state.monthEdits[p.month]={...p};state.status=p.month+' saved: '+result.race.length+' generated races. All other months unchanged.';showOutput();tick(true);
+state.savedMonths=savedPlans(settings);state.monthEdits[p.month]={...p};state.status=p.month+' saved: '+result.race.length+' generated races. All other months unchanged.';showOutput();if(singleForm?.id===id&&singleForm.epoch===generation)singleForm.refreshList?.();tick(true);
 }catch(e){state.status=e.message||'Save failed. Check your schedule before retrying.';state.preview=null;showOutput();}finally{state.saving=false;commit.disabled=false;preview.disabled=false;for(const input of Object.values(fieldControls))input.disabled=false;}};
 box.append(preview,output,commit);
 const scoring=el('details');scoring.append(el('summary','League scoring'),el('small','Place bonuses are added to starting points. Crash adjustment is added to ordinary DNF points, only for confirmed crashes. Percentage bonuses apply exclusively to finishers and use the number of starters. These rules are for racing only.'));
