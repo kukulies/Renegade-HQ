@@ -4,6 +4,8 @@ Last reviewed: 2026-12-16 (TCT). Canonical planning document on `main`. This is 
 
 ## Development and release philosophy
 
+- Owner explicitly encourages proactive priority challenges: if evidence suggests a different task should come first due to reliability, dependencies, deadlines, security/compliance, user impact or architectural leverage, raise the recommendation promptly, explain the tradeoff and proposed order. Do not silently change agreed priorities or implement unapproved features; record owner decisions. Critical blockers should be surfaced immediately.
+
 - Clean, simple, intuitive, lightweight and mobile-friendly. Show information only where relevant; favor visual score bars, optional information buttons and minimal screen space. Preserve mobile placement.
 - All Torn actions remain manual. Verify current Torn rules, API permissions and mechanics before developing new helpers; no hidden endpoints, unattended scraping, automated actions or unauthorized multi-action clicks. Obtain staff clarification where uncertain.
 - Save automatically, fetch incrementally where possible, retain historical reports, keys, permissions and settings through updates and failures. Never treat missing data as zero. Detect bugs, loopholes, unfair scoring and stale evidence proactively.
@@ -329,6 +331,7 @@ Backlog after core scoring, member tools, interface and beta readiness. Research
 For each future feedback item record date, feature, status, affected branch/version, evidence and acceptance criteria; retain earlier requirements unless owner explicitly supersedes them. Mark unverified assumptions, separate confirmed bugs from risks, and record why priorities change. Review this file before changing code or releasing. Keep planning changes on main; no experimental implementation unless owner explicitly requests it.
 
 ### Change log
+- 2026-12-16: Owner explicitly encourages proactive reprioritization recommendations with reasons, rather than blindly following existing order. Documentation only.
 - 2026-12-16: Owner prioritizes unified faction calendar before retaliation/new modules, linking confirmed wars, chains, racing, Torn events and personal event/reminder timing. Official documentation confirms calendar and wars API selections and Tuesday matching; live payload and personal slot source remain validation tasks. Documentation only.
 - 2026-12-16 TCT: Owner authorizes next controlled increment; published v1.0.48 owner-only visible text-field prefill. Live PDA validation pending; beta/backend unchanged.
 - 2026-12-16 TCT: Published owner-only v1.0.47 navigation-only candidate from v1.0.46 recovery baseline; live PDA test pending. No beta/backend changes.
