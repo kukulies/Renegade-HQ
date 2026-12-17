@@ -327,6 +327,8 @@ Backlog after core scoring, member tools, interface and beta readiness. Research
 
 ## Ideas requiring discussion
 
+- Unopened cache/supply-pack research: owner wonders whether contents can be determined before opening. Official Wiki documents possible rewards, not a supported per-package reveal; outcome generation timing remains unverified. Do not attempt hidden-data extraction or exploit bugs; seek Torn staff clarification before any feature. Safe alternative for later discussion: opt-in pack-opening outcome ledger, observed reward distributions/confidence, current market value and estimated expected value versus selling unopened; manual openings only, no claim of individual outcome prediction. Not approved for implementation.
+
 - Potential licensing to other factions: previously proposed 1 Xanax per 14 days or 26 per year; explore permitted in-game payment/verification and access expiry only after Torn rules review. Strict faction isolation, permissions and data retention; no automatic game transactions.
 - Historical lifetime average was previously floated; retain as optional beyond existing 52-week range.
 - Define event scoring thresholds, neutral treatment during weeks without designated events, approved AFK and stacking credit policy with owner; don't silently change current scoring.
@@ -338,6 +340,7 @@ Backlog after core scoring, member tools, interface and beta readiness. Research
 For each future feedback item record date, feature, status, affected branch/version, evidence and acceptance criteria; retain earlier requirements unless owner explicitly supersedes them. Mark unverified assumptions, separate confirmed bugs from risks, and record why priorities change. Review this file before changing code or releasing. Keep planning changes on main; no experimental implementation unless owner explicitly requests it.
 
 ### Change log
+- 2026-12-17 TCT: Recorded unopened pack question and compliant aggregate expected-value alternative for discussion only. Documentation only.
 - 2026-12-17 TCT: Owner approves recording Recruit Scout for future design discussion; deferred until its turn. Documentation only.
 - 2026-12-17 TCT: Owner proposes contextual recruit fit score from available public data; added separate estimate, proposed weights, evidence quality and privacy safeguards. Documentation only.
 - 2026-12-16: Owner explicitly encourages proactive reprioritization recommendations with reasons, rather than blindly following existing order. Documentation only.
