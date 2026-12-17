@@ -1,6 +1,6 @@
 # Renegade HQ — Master Roadmap
 
-Last reviewed: 2026-12-16 (TCT). Canonical planning document on `main`. This is a living backlog, not authorization to implement experimental features. Preserve previous requirements and update this document after owner feedback; move completed items between sections rather than deleting them. Record disputes, decisions, test evidence and regressions. Owner: Kukulies / Rabbit River Renegades.
+Last reviewed: 2026-12-17 (TCT). Canonical planning document on `main`. This is a living backlog, not authorization to implement experimental features. Preserve previous requirements and update this document after owner feedback; move completed items between sections rather than deleting them. Record disputes, decisions, test evidence and regressions. Owner: Kukulies / Rabbit River Renegades.
 
 ## Development and release philosophy
 
@@ -50,6 +50,11 @@ Last reviewed: 2026-12-16 (TCT). Canonical planning document on `main`. This is 
 ### Owner racing basic prefill v1.0.48 — 2026-12-16 TCT
 - Owner gives green light to continue controlled racing development after v1.0.47. No detailed live fixture result supplied. Adds explicit Fill basic race details on the visible native form only following a complete, fresh no-match race check. Fills visible race title, min/max drivers, lap count and passcode; validates all selected fields before writing; checks active race, duplicate check freshness, form identity and readback; no automatic native click/submit, additional API call, persistence or scope changes. Track, car, stock restriction, fee and start time remain manual until this increment is live-confirmed. No match does not prove absence. Review native list and all settings before creating.
 - Owner main `ddc23ec88eaa19544984242dfa851a46cc663257`, immutable branch `release/v1.0.48-owner` commit `1a571d18d0701834407c94053e3744f49d1df2c1`, blob `e73739638da6e4ac0dcb82e43a2e518b7a61dad6`. 237 local assertions (213 previous, 24 new native basic input and guard fixtures); actual iOS form behavior remains unverified. Beta v1.0.36 and immutable recovery v1.0.46 unchanged. Next: live owner verification of full startup, Members permission refresh, manual input filling, then native dropdown and fee/time handling in a separate increment. No race creation needed for testing.
+
+### Owner racing full visible form prefill v1.0.49 — 2026-12-17 TCT
+- Owner screenshots confirm v1.0.48 native form opens and fills title, drivers (2/100), 15 laps and passcode on TornPDA. Track, allowed car, upgrades and start time remained defaults, as expected for the basic-only build; owner requests completion.
+- v1.0.49 extends only the explicit form-fill action to exact native track, car, stock/upgrades, entry fee and scheduled start selections. Checks resulting native and visible widget values; never silently substitutes ASAP or an ambiguous option, never writes hidden fields or submits/joins races. Displays any setting needing manual selection. Retains the recent complete race-list check and explicit manual native start/join. No extra API calls, settings migration, scoring, permissions, shared schedule or backend changes.
+- Owner main commit `cbbd5196b60b334369db21bab8d5a30fd026a5d5`, immutable branch `release/v1.0.49-owner` commit `a03203e97da59a76cc83d2160416b92fc178b5b8`, userscript blob `13206258c0c58d307df9e5ad3c6daa64bbdb63ac`. Node syntax and 278 fixture assertions (237 earlier, 41 new dropdown/widget, exact time, fee mirror and readback checks). Byte-identical owner publication verified; beta v1.0.36 and v1.0.48 checkpoint unchanged. Live PDA dropdown selections remain unverified; test without committing a race, confirm HQ and Members persist, and report any manual fields. Do not promote to beta until owner approves a tested immutable checkpoint.
 
 ## Active release checkpoint (2026-12-14)
 
@@ -345,6 +350,7 @@ For each future feedback item record date, feature, status, affected branch/vers
 - 2026-12-17 TCT: Owner proposes contextual recruit fit score from available public data; added separate estimate, proposed weights, evidence quality and privacy safeguards. Documentation only.
 - 2026-12-16: Owner explicitly encourages proactive reprioritization recommendations with reasons, rather than blindly following existing order. Documentation only.
 - 2026-12-16: Owner prioritizes unified faction calendar before retaliation/new modules, linking confirmed wars, chains, racing, Torn events and personal event/reminder timing. Official documentation confirms calendar and wars API selections and Tuesday matching; live payload and personal slot source remain validation tasks. Documentation only.
+- 2026-12-17 TCT: Owner confirms basic native input prefill works in PDA; published v1.0.49 owner-only dropdown and remaining-field extension, pending live verification. Beta/backend unchanged.
 - 2026-12-16 TCT: Owner authorizes next controlled increment; published v1.0.48 owner-only visible text-field prefill. Live PDA validation pending; beta/backend unchanged.
 - 2026-12-16 TCT: Published owner-only v1.0.47 navigation-only candidate from v1.0.46 recovery baseline; live PDA test pending. No beta/backend changes.
 - 2026-12-16 TCT: Owner confirms v1.0.46 recovery and return of Members after refresh; prioritizes fast data updates as prerequisite for future time-sensitive features. Recorded recovery anchor, measured-latency targets and architecture gate. Roadmap only; no script or backend change.
