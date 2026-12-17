@@ -1,0 +1,17 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync(process.argv[2]||__dirname+'/Renegade-HQ.user.js','utf8');
+const body=source.slice(source.indexOf('const racing=(()=>{'),source.indexOf('\nfunction autoRefresh()')).replace('return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan};','return {findRaceButton,readRaceFindIntent,forgetRaceFindIntent,raceFingerprint,setDiscovery:s=>discovery=s};');
+const canonical='https://www.torn.com/page.php?sid=racing&tab=customrace',now=Date.parse('2026-12-17T22:39:00Z'),id=3765043,start=now/1000+8400,e={name:'R3 league 26-12-18',start,track:'Withdrawal',car:'Stock Trident',laps:15,password:'test',fee:0,minDrivers:2,maxDrivers:100};
+let n=0,nav=[],enabled=true;const memory=new Map(),loc={pathname:'/page.php',search:'?sid=racing',href:'https://www.torn.com/page.php?sid=racing',assign:u=>nav.push(['assign',u]),reload:()=>nav.push(['reload'])};
+const context={positiveId:v=>Number.isSafeInteger(v)&&v>0,Date:class extends Date{static now(){return now}},FACTION:1,report:{id,faction:1},get:(k,d)=>({key:'dummy',racingDraft:{id,events:[e]},racingPrefs:{id,enabled}}[k]??d),location:loc,URLSearchParams,document:{hidden:false,getElementById:()=>null},el:(tag,text)=>({textContent:text}),sessionStorage:{getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)},clearTimeout:()=>{}};
+const x=vm.runInNewContext(body+';racing',context),eq=(a,b)=>{assert.equal(a,b);n++};
+const result={key:id+':'+start+':'+e.name,fingerprint:x.raceFingerprint(e),at:now,state:'matched',race:{id:22039349,max:100,count:4,status:'open',joinUntil:start,password:true}};
+x.setDiscovery(result);
+let [button,status]=x.findRaceButton(id,e,result);button.onclick();eq(nav.length,1);eq(nav[0][0],'assign');eq(nav[0][1],canonical);eq(x.readRaceFindIntent().result.race.id,22039349);
+loc.href=canonical;loc.search='?sid=racing&tab=customrace';button.onclick();eq(nav.length,2);eq(nav[1][0],'reload');eq(x.readRaceFindIntent().id,id);
+loc.href=canonical+'#other';button.onclick();eq(nav.length,3);eq(nav[2][0],'assign');eq(nav[2][1],canonical);
+x.setDiscovery({...result,state:'unknown'});button.onclick();eq(nav.length,3);eq(x.readRaceFindIntent(),null);eq(status.textContent.includes('expired'),true);
+x.setDiscovery(result);enabled=false;button.onclick();eq(nav.length,3);eq(x.readRaceFindIntent(),null);
+eq(source.includes('actions.append(check);if(!locate)actions.append(link);if(locate)'),true);
+eq(source.includes("status.textContent='Opening Custom Races and locating the scheduled race...';openNativeRaceList(id,s);return;"),true);
+console.log(n+' native navigation and redundant button checks passed.');
