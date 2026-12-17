@@ -1,0 +1,26 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync(process.argv[2]||__dirname+'/Renegade-HQ.user.js','utf8');
+const body=source.slice(source.indexOf('const racing=(()=>{'),source.indexOf('\nfunction autoRefresh()')).replace('return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan};','return {trackRaceResult,raceWatches,raceStore,raceFingerprint,watchEvent,nextRaceWatch,patchRaceWatch,evaluateWatchedRace,pollRaceWatch,defaultRules};');
+let now=Date.parse('2026-12-17T22:45:00Z'),id=3765043,start=now/1000+8100,raceId=22039349,e={name:'R3 league 26-12-18',kind:'league',start,track:'Withdrawal',car:'Stock Trident',laps:15,password:'private fixture',fee:0,minDrivers:2,maxDrivers:100};
+const catalog={id,tracks:{withdrawal:2},cars:{trident:5}},state=new Map([['key','dummy'],['racingPrefs',{id,enabled:true}],['racingDraft',{id,events:[e]}],['racingCatalog',catalog]]);
+let requests=[],response,leader=true,n=0;
+const context={HQ_OWNER:id,FACTION:1,report:{id,faction:1},generation:1,isHQLeader:()=>leader,positiveId:v=>Number.isSafeInteger(v)&&v>0,Date:class extends Date{static now(){return now}},get:(k,d)=>state.has(k)?state.get(k):d,set:(k,v)=>state.set(k,v),location:{pathname:'/page.php',search:'?sid=racing'},URLSearchParams,document:{hidden:false,getElementById:()=>null},api:async(path,key)=>{requests.push(path);return {race:response}}};
+const x=vm.runInNewContext(body+';racing',context),eq=(a,b)=>{assert.equal(a,b);n++};const rules=x.defaultRules();state.set('racingLeague',{id,rules});
+const make=(status='open')=>({id:raceId,title:e.name,track_id:2,creator_id:123,status,laps:15,is_official:false,participants:{minimum:2,maximum:100,current:3},schedule:{start,join_until:start},requirements:{car_item_id:5,requires_stock_car:true,requires_password:true,join_fee:0},results:[{driver_id:11,position:1,has_crashed:false,race_time:123},{driver_id:12,position:2,has_crashed:false,race_time:124},{driver_id:13,position:3,has_crashed:true,race_time:0}]});
+(async()=>{
+eq(x.trackRaceResult(id,e,raceId).startsWith('Result tracked'),true);eq(x.raceWatches(id).length,1);eq(JSON.stringify(x.raceWatches(id)).includes(e.password),false);eq(x.trackRaceResult(id,e,raceId),'Result already tracked.');eq(x.raceWatches(id).length,1);
+eq(x.trackRaceResult(id,{...e,kind:'oneOff'},42),'Not an eligible saved league race.');eq(x.trackRaceResult(id+1,e,42),'Not an eligible saved league race.');
+const w=x.raceWatches(id)[0];eq(x.nextRaceWatch(id,now),null);eq(x.nextRaceWatch(id,start*1000+299999),null);
+eq(x.evaluateWatchedRace(w,e,make(),catalog,rules).state,'pending');eq(x.evaluateWatchedRace(w,e,{...make('finished'),track_id:7},catalog,rules).state,'review');eq(x.evaluateWatchedRace(w,e,{...make('finished'),id:999},catalog,rules).state,'pending');
+eq(x.evaluateWatchedRace(w,e,{...make('finished'),results:make().results.slice(0,2)},catalog,rules).state,'pending');
+const rec=x.evaluateWatchedRace(w,e,make('finished'),catalog,rules).record;eq(rec.rows.length,3);eq(rec.rows[0].points,7);eq(rec.rows[2].crash,true);eq(rec.id,raceId);
+now=start*1000+300000;response=make();await x.pollRaceWatch(id);eq(requests.length,1);eq(requests[0],'/v2/racing/'+raceId+'/race');eq(x.raceWatches(id)[0].state,'pending');await x.pollRaceWatch(id);eq(requests.length,1);
+now+=300000;state.set('racingLeague',{id});await x.pollRaceWatch(id);eq(requests.length,1);state.set('racingLeague',{id,rules});
+leader=false;await x.pollRaceWatch(id);eq(requests.length,1);leader=true;
+response=make('finished');await x.pollRaceWatch(id);eq(requests.length,2);eq(x.raceWatches(id)[0].state,'ready');eq(x.raceWatches(id)[0].record.rows.length,3);eq(x.raceStore(id).length,0);
+now+=300000;await x.pollRaceWatch(id);eq(requests.length,2);
+const ready=x.raceWatches(id)[0];eq(x.patchRaceWatch(id,ready,{},ready.record),true);eq(x.raceStore(id).length,1);eq(x.raceWatches(id).length,0);eq(x.trackRaceResult(id,e,raceId),'Race already imported.');
+state.delete('racingResults');x.trackRaceResult(id,e,raceId);eq(x.trackRaceResult(id,e,raceId+1).includes('Conflicting'),true);eq(x.raceWatches(id)[0].state,'review');eq(x.nextRaceWatch(id,now),null);
+state.delete('racingResults');x.trackRaceResult(id,e,raceId);state.set('racingDraft',{id,events:[{...e,laps:16}]});eq(x.watchEvent(id,x.raceWatches(id)[0]),null);await x.pollRaceWatch(id);eq(x.raceWatches(id)[0].state,'review');eq(requests.length,2);
+console.log(n+' automatic result queue, exact settings, completion, scoring, duplicates, review and polling checks passed.');
+})().catch(e=>{console.error(e);process.exit(1)});
