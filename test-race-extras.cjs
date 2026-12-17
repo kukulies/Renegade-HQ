@@ -1,0 +1,33 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync(process.argv[2]||__dirname+'/Renegade-HQ.user.js','utf8');
+const body=source.slice(source.indexOf('const racing=(()=>{'),source.indexOf('\nfunction autoRefresh()')).replace('return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan};','return {fillRaceBasics,fillRaceExtras};');
+let n=0;const eq=(a,b)=>{assert.equal(a,b);n++},ok=a=>{assert.ok(a);n++};
+const start=Date.parse('2026-12-18T01:00:00Z')/1000,now=start-14400;
+const e={name:'R3 league 26-12-18',start,track:'Vector',car:'Stock Trident',laps:15,password:'test',maxDrivers:100,minDrivers:2,fee:0};
+function fixture({jquery=false,eventsUpdate=false,missingTime=false,mirrorUpdates=true,widgetInside=true,fee=0}={}){
+ const fields={},widgets={},events=[];let clicks=0,hiddenWrites=0;
+ const style=x=>({setProperty(k,v){x[k]=v}});
+ const text=(selector,value,type='text')=>{const x={value:String(value),type,disabled:false,isConnected:true,readOnly:false,maxLength:-1,getClientRects(){return type==='hidden'?[]:[1]},dispatchEvent(ev){events.push(ev.type);if(selector==='input.input-money[type="text"]'&&mirrorUpdates)mirrorValue=this.value.replace(/[^0-9]/g,'');}};fields[selector]=x;return x};
+ const select=(selector,id,opts,initial)=>{const x={id,value:initial,options:opts.map(([value,textContent])=>({value,textContent})),disabled:false,isConnected:true,getClientRects(){return this.display==='inline-block'?[1]:[]},dispatchEvent(ev){events.push(ev.type);if(eventsUpdate)status.textContent=this.options.find(o=>o.value===this.value)?.textContent||''}};x.style=style(x);const status={textContent:opts.find(o=>o[0]===initial)[1]},w={isConnected:true,getClientRects(){return this.display==='none'?[]:[1]},querySelector(s){return s==='.ui-selectmenu-status'?status:null},status};w.style=style(w);widgets[id+'-button']=w;fields[selector]=x;return x};
+ const title=text('input[name="title"][type="text"]',e.name),min=text('input[name="minDrivers"]',2),max=text('input[name="maxDrivers"]',100),laps=text('input[name="laps"]',15),pass=text('input[name="passcode_temp"]',e.password),money=text('input.input-money[type="text"]',fee);
+ let mirrorValue=String(fee);
+ const mirror={isConnected:true,disabled:false,type:'hidden',get value(){return mirrorValue},set value(v){hiddenWrites++;throw Error('never write hidden field')}};
+ fields['input[type="hidden"][name="betAmount"]']=mirror;
+ const track=select('select#select-racing-track','select-racing-track',[['6','Uptown'],['16','Vector']],'6'),car=select('select#select-racing-cars','select-racing-cars',[['5','Any Class'],['94','Trident']],'5'),stock=select('select#select-allow-upgrades','select-allow-upgrades',[['1','Allow upgrades'],['2','Stock cars only']],'1'),time=select('select#wait-time','wait-time',[[String(now),'ASAP'],...(missingTime?[]:[[String(start),'Tomorrow 01:00 TCT']])],String(now));
+ const form={isConnected:true,querySelectorAll:s=>fields[s]?[fields[s]]:[],contains:x=>Object.values(fields).includes(x)||(widgetInside&&Object.values(widgets).includes(x)),submit(){clicks++;throw Error('must not submit')},click(){clicks++;throw Error('must not click')}};
+ const win=jquery?{jQuery(input){return {selectmenu(method,value){if(method==='value')input.value=value;widgets[input.id+'-button'].status.textContent=input.options.find(o=>o.value===input.value).textContent}}}}:{};
+ const q=vm.runInNewContext(body+'\nracing',{Date,Number,Math,JSON,Set,Map,Array,Object,String,positiveId:x=>Number.isSafeInteger(x)&&x>0,document:{getElementById:id=>widgets[id]},window:win,Event:class{constructor(type,opts){if(!['input','change'].includes(type)||!opts.bubbles)throw Error('unexpected event');this.type=type;}}});
+ return {q,form,fields,widgets,track,car,stock,time,money,mirror,max,title,events,stats:()=>({clicks,hiddenWrites})};
+}
+const a=fixture({jquery:true});ok(a.q.fillRaceExtras(a.form,e).startsWith('All race settings filled'));eq(a.track.value,'16');eq(a.car.value,'94');eq(a.stock.value,'2');eq(a.time.value,String(start));eq(a.widgets['select-racing-track-button'].status.textContent,'Vector');eq(a.money.value,'0');eq(a.mirror.value,'0');eq(a.stats().hiddenWrites,0);eq(a.stats().clicks,0);
+const b=fixture({eventsUpdate:true});ok(b.q.fillRaceExtras(b.form,e).startsWith('All race settings filled'));eq(b.widgets['wait-time-button'].status.textContent,'Tomorrow 01:00 TCT');eq(b.track.display,undefined);
+const c=fixture();ok(c.q.fillRaceExtras(c.form,e).startsWith('All race settings filled'));eq(c.track.display,'inline-block');eq(c.widgets['select-racing-track-button'].display,'none');eq(c.time.value,String(start));eq(c.stats().clicks,0);
+const d=fixture({jquery:true,missingTime:true});const note=d.q.fillRaceExtras(d.form,e);ok(note.includes('start time'));ok(note.includes('2026-12-18 01:00 TCT'));eq(d.time.value,String(now));eq(d.track.value,'16');ok(!note.startsWith('All'));
+const f=fixture({jquery:true,fee:100,mirrorUpdates:true});ok(f.q.fillRaceExtras(f.form,{...e,fee:250}).startsWith('All'));eq(f.money.value,'250');eq(f.mirror.value,'250');eq(f.stats().hiddenWrites,0);
+const g=fixture({jquery:true,mirrorUpdates:false});ok(g.q.fillRaceExtras(g.form,{...e,fee:100}).includes('entry fee'));eq(g.mirror.value,'0');eq(g.stats().hiddenWrites,0);
+const h=fixture({widgetInside:false});ok(h.q.fillRaceExtras(h.form,e).includes('track'));eq(h.track.value,'6');ok(h.widgets['select-racing-track-button'].display!=='none');
+const i=fixture({jquery:true});i.track.options.push({value:'99',textContent:'Vector'});ok(i.q.fillRaceExtras(i.form,e).includes('track'));eq(i.track.value,'6');
+const j=fixture({jquery:true});j.car.dispatchEvent=()=>{j.max.value='15'};ok(j.q.fillRaceExtras(j.form,e).includes('maximum drivers'));eq(j.max.value,'15');
+const k=fixture({jquery:true});k.time.options=[{value:String(start),textContent:'ASAP'}];ok(k.q.fillRaceExtras(k.form,e).includes('start time'));eq(k.time.value,String(now));
+const l=fixture({jquery:true});l.stock.disabled=true;ok(l.q.fillRaceExtras(l.form,e).includes('stock restriction'));eq(l.stock.value,'1');
+console.log(n+' remaining-race-settings checks: native select widget updates, visible native fallback, exact scheduled start, fee mirror, ambiguous fields and post-fill validation; no clicks/submits or hidden writes.');
