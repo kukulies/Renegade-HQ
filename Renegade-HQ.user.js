@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.54
+// @version      1.0.55
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.54', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.55', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1109,7 +1109,7 @@ const upcoming=(id,now)=>events(id).filter(e=>valid(e)&&e.start>now).sort((a,b)=
 const due=(e,now,lead)=>Boolean(e&&e.start>now&&e.start-now<=lead*60);
 const isRacePage=()=>location.pathname==='/page.php'&&new URLSearchParams(location.search).get('sid')==='racing';
 let card=null,cardKey='',highlight=null,highlightStyles=[],tickAt=0,racePanel=null,racePanelId=null,discovery=null,queryBusy=false,queryAt=0,scanContext='',seasonView='',panelStamp='';
-function clearHighlight(){for(const [node,outline,offset] of highlightStyles){node.style.outline=outline;node.style.outlineOffset=offset;}highlightStyles=[];highlight=null;}
+function clearHighlight(){clearPasscodeAssist();for(const [node,outline,offset] of highlightStyles){node.style.outline=outline;node.style.outlineOffset=offset;}highlightStyles=[];highlight=null;}
 function clearReminder(){card?.remove();card=null;cardKey='';clearHighlight();}
 function clear(){forgetRaceFindIntent();clearReminder();racePanel?.remove();racePanel=null;racePanelId=null;panelStamp='';discovery=null;scanContext='';queryAt=0;seasonView='';}
 function mark(e,id){set('racingSeen',{id,start:e.start,name:e.name});}
@@ -1162,7 +1162,65 @@ function locateNativeRace(root,e,r){
   const protectedRow=Boolean(row.classList?.contains('protected')||row.querySelector('.password.protected'));
   if(value!==(e.fee??0)||protectedRow!==Boolean(e.password))return {note:'Native race ID was not exposed and fee/password protection could not be verified. Check manually.'};
  }
- return {row,track,car,note:idVerified?'Exact race highlighted. Use the native Torn Join control and verify the password.':'Matching race highlighted by unique title and settings. Native ID not exposed; verify the password before joining.',idVerified};
+ return {row,track,car,join,note:idVerified?'Exact race highlighted. Use the native Torn Join control and verify the password.':'Matching race highlighted by unique title and settings. Native ID not exposed; verify the password before joining.',idVerified};
+}
+// Only assist after the player opens the verified native race passcode prompt.
+let passcodeAssist=null,passcodeTimer=null;
+function clearPasscodeAssist(){
+ if(passcodeTimer!==null){clearTimeout(passcodeTimer);passcodeTimer=null;}
+ if(passcodeAssist){document.removeEventListener('click',passcodeAssist.handler,true);passcodeAssist=null;}
+}
+function fillNativeJoinPasscode(root,row,raceId,name,passcode){
+ if(!root||!row?.isConnected||!positiveId(raceId)||typeof passcode!=='string'||!passcode.length||passcode.length>80)return 'stop';
+ const visible=x=>Boolean(x?.isConnected&&x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden');
+ const forms=Array.from(root.querySelectorAll('form[id="joinPasswordForm'+raceId+'"]'));
+ if(forms.length>1)return 'stop';
+ let form=forms[0];
+ if(!form){
+  // A mobile form without an exposed ID is accepted only inside a single-title verified row.
+  const names=[...new Set([...row.querySelectorAll('ul.event-info > li.name'),...row.querySelectorAll('.event-info > .name')])];
+  const local=Array.from(row.querySelectorAll('form.join-password-form'));
+  if(names.length!==1||String(names[0].textContent).replace(/\s+/g,' ').trim()!==name||local.length>1)return 'stop';
+  if(!local.length)return 'wait';
+  if(local[0].id)return 'stop';
+  form=local[0];
+ }
+ if(!visible(form))return 'wait';
+ const fields=Array.from(form.querySelectorAll('input[type="password"],input[type="text"],input:not([type])')).filter(visible);
+ if(!fields.length)return 'wait';
+ if(fields.length!==1)return 'stop';
+ const input=fields[0];
+ if(!form.contains(input)||input.disabled||input.readOnly||input.value!==''||(input.maxLength>=0&&passcode.length>input.maxLength))return 'stop';
+ input.value=passcode;
+ input.dispatchEvent(new Event('input',{bubbles:true}));
+ // Do not click, submit or invoke a native join handler.
+ return input.value===passcode?'filled':'stop';
+}
+function armPasscodeAssist(id,e,s,result){
+ clearPasscodeAssist();
+ if(!e?.password||s.race?.password!==true||!result.join||!document.addEventListener)return;
+ const active=()=>{const current=upcoming(id,Math.floor(Date.now()/1000));return identity()===id&&prefs(id).enabled&&!document.hidden&&isRacePage()&&!queryBusy&&discovery===s&&canLocateRace(id,current,s,Date.now())?current:null;};
+ const handler=ev=>{
+  if(ev.isTrusted!==true)return;
+  const tapped=ev.target?.closest?.('a');
+  if(!tapped||!/join this race/i.test(tapped.textContent||''))return;
+  try{
+   const current=active();if(!current)return;
+   const fresh=nativeRaceResult(current,s);
+   if(fresh.join!==tapped||!fresh.row)return;
+   document.removeEventListener('click',handler,true);
+   const ends=Date.now()+2500;
+   let tries=25;
+   const attempt=()=>{passcodeTimer=null;try{const live=active();if(!live||passcodeAssist?.handler!==handler||!fresh.row.isConnected||Date.now()>ends){clearPasscodeAssist();return;}
+    const root=document.getElementById('racingMainContainer')||document.getElementById('racingAdditionalContainer');
+    const state=fillNativeJoinPasscode(root,fresh.row,s.race.id,live.name,live.password);
+    if(state==='wait'&&--tries>0){passcodeTimer=setTimeout(attempt,100);return;}
+    clearPasscodeAssist();
+   }catch{clearPasscodeAssist();}};
+   passcodeTimer=setTimeout(attempt,0);
+  }catch{clearPasscodeAssist();}
+ };
+ passcodeAssist={handler};document.addEventListener('click',handler,true);
 }
 // The mobile outer list row can span many races. Target the verified track/car cells instead.
 function focusNativeRace(result){
@@ -1195,9 +1253,10 @@ function resumeRaceFind(id,e){
  forgetRaceFindIntent();
  if(!result.row||!focusNativeRace(result))return false;
  discovery=s;queryAt=s.at;scanContext=s.key;
+ armPasscodeAssist(id,e,s,result);
  return true;
 }
-function findRaceButton(id,e,s){const b=el('button','Find exact race'),status=el('small','');b.type='button';b.className='rrr-race-primary';b.onclick=()=>{try{clearHighlight();forgetRaceFindIntent();const current=upcoming(id,Math.floor(Date.now()/1000));if(identity()!==id||!prefs(id).enabled||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canLocateRace(id,current,s,Date.now())){status.textContent='Race check expired or changed. Check race again.';return;}const result=nativeRaceResult(current,s);status.textContent=result.note;if(result.needsList){if(new URLSearchParams(location.search).get('tab')!=='customrace'){saveRaceFindIntent(id,s);location.assign(URL);return;}saveRaceFindIntent(id,s);const p=readRaceFindIntent();if(p)retryRaceFind(p);status.textContent='Waiting for the native list. If it does not load, open Custom Events and check again.';return;}if(result.row){if(focusNativeRace(result))status.textContent='Race cells highlighted in pink. Tap the native row arrow, verify the title and password, then join manually.';else status.textContent='Matched race but could not safely focus its visible cells. Verify manually.';}}catch{clearHighlight();status.textContent='Could not locate the native row. Verify manually.';}};return [b,status];}
+function findRaceButton(id,e,s){const b=el('button','Find exact race'),status=el('small','');b.type='button';b.className='rrr-race-primary';b.onclick=()=>{try{clearHighlight();forgetRaceFindIntent();const current=upcoming(id,Math.floor(Date.now()/1000));if(identity()!==id||!prefs(id).enabled||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canLocateRace(id,current,s,Date.now())){status.textContent='Race check expired or changed. Check race again.';return;}const result=nativeRaceResult(current,s);status.textContent=result.note;if(result.needsList){if(new URLSearchParams(location.search).get('tab')!=='customrace'){saveRaceFindIntent(id,s);location.assign(URL);return;}saveRaceFindIntent(id,s);const p=readRaceFindIntent();if(p)retryRaceFind(p);status.textContent='Waiting for the native list. If it does not load, open Custom Events and check again.';return;}if(result.row){if(focusNativeRace(result)){armPasscodeAssist(id,current,s,result);status.textContent='Race cells highlighted in pink. Expand the race and tap Join this Race. Review the passcode and confirm manually.';}else status.textContent='Matched race but could not safely focus its visible cells. Verify manually.';}}catch{clearHighlight();status.textContent='Could not locate the native row. Verify manually.';}};return [b,status];}
 function nativeRaceForm(){try{const f=document.getElementById('createCustomRace');return f&&f.isConnected&&f.getClientRects().length?f:null;}catch{return null;}}
 function fillRaceBasics(form,e){
  if(!valid(e)||e.name.length>25||e.password.length>25)return 'Check race name and passcode limits. No fields changed.';
