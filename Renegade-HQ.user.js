@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.52
+// @version      1.0.53
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.52', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.53', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1141,18 +1141,30 @@ function canPrepareRace(id,e,result,now){return Boolean(e&&valid(e)&&e.start>Mat
 
 function raceFingerprint(e){return JSON.stringify([e.start,e.name,e.track,e.car,e.laps,e.minDrivers??2,e.maxDrivers??100,e.fee??0,Boolean(e.password)]);}
 function canLocateRace(id,e,result,now){return Boolean(e&&valid(e)&&e.start>Math.floor(now/1000)&&result&&result.key===id+':'+e.start+':'+e.name&&result.fingerprint===raceFingerprint(e)&&result.state==='matched'&&positiveId(result.race?.id)&&result.race.status==='open'&&result.race.count<result.race.max&&Math.floor(now/1000)<result.race.joinUntil&&Number.isFinite(result.at)&&result.at<=now&&now-result.at<300000);}
+function nativeRaceRows(root){
+ if(!root)return [];
+ return [...new Set([...root.querySelectorAll('ul.events-list > li'),...root.querySelectorAll('.events-list > li')])].filter(x=>x.isConnected&&x.getClientRects().length);
+}
 function locateNativeRace(root,e,r){
- if(!root||!positiveId(r?.id)||!e)return {note:'Open the Torn Custom Events list first.'};
- const rows=Array.from(root.querySelectorAll('ul.events-list > li')).filter(x=>x.isConnected&&x.getClientRects().length);
- const matching=rows.filter(row=>Array.from(row.querySelectorAll('ul.event-info > li.name')).some(x=>x.textContent.trim()===e.name));
- const byId=rows.filter(row=>Array.from(row.querySelectorAll('form.join-password-form[id]')).some(f=>f.id==='joinPasswordForm'+r.id));
- if(byId.length!==1||matching.length!==1||byId[0]!==matching[0])return {note:matching.length>1?'Multiple native rows share this title. Verify manually.':'Exact race ID is not visible on this list. Refresh/check the race and verify manually.'};
- const row=byId[0],drivers=row.querySelector('ul.event-info > li.drivers'),count=drivers?.textContent.match(/(\d+)\s*\/\s*(\d+)/),track=row.querySelector('li.track'),car=row.querySelector('li.car'),join=row.querySelector('ul.event-info > li.join a'),clean=v=>String(v||'').replace(/\s+/g,' ').trim();
+ if(!root||!positiveId(r?.id)||!e)return {note:'Open the Torn Custom Events list first.',needsList:true};
+ const rows=nativeRaceRows(root);
+ if(!rows.length)return {note:'Custom Events list is not loaded.',needsList:true};
+ const clean=v=>String(v||'').replace(/\s+/g,' ').trim(),field=(row,selector,alternate)=>row.querySelector(selector)||row.querySelector(alternate),names=row=>[...new Set([...row.querySelectorAll('ul.event-info > li.name'),...row.querySelectorAll('.event-info > .name')])],ids=row=>Array.from(row.querySelectorAll('form.join-password-form[id]')).map(f=>f.id).filter(v=>/^joinPasswordForm\d+$/.test(v));
+ const matching=rows.filter(row=>names(row).some(x=>clean(x.textContent)===e.name)),byId=rows.filter(row=>ids(row).includes('joinPasswordForm'+r.id));
+ if(matching.length!==1||byId.length>1||(byId.length===1&&byId[0]!==matching[0]))return {note:matching.length>1?'Multiple native rows share this title. Verify manually.':'Race not found in this native list. Refresh the list and check again. (Rows: '+rows.length+', title matches: '+matching.length+', ID matches: '+byId.length+')'};
+ const row=matching[0],rowIds=ids(row),idVerified=byId.length===1&&rowIds.length===1;
+ if(rowIds.length&&!idVerified)return {note:'Native race ID differs or is ambiguous. Verify manually.'};
+ const drivers=field(row,'ul.event-info > li.drivers','.event-info > .drivers'),count=drivers?.textContent.match(/(\d+)\s*\/\s*(\d+)/),track=field(row,'li.track','.track'),car=field(row,'li.car','.car'),join=field(row,'ul.event-info > li.join a','.event-info > .join a');
  if(!count||Number(count[2])!==r.max||Number(count[1])>=Number(count[2]))return {note:'Native race capacity changed or race is full. Check again.'};
  if(!track||clean(track.textContent)!==e.track+' ('+e.laps+' '+(e.laps===1?'lap':'laps')+')'||!car||!(clean(car.textContent)===e.car||clean(car.textContent).startsWith(e.car+' '))||!join||join.getAttribute('aria-disabled')==='true')return {note:'Native race settings or join control could not be verified. Check manually.'};
- return {row,note:'Exact race highlighted. Use the native Torn Join control and verify the password.'};
+ if(!idVerified){
+  const fee=field(row,'ul.event-info > li.fee','.event-info > .fee'),fm=clean(fee?.textContent).match(/\$\s*([\d,.]+)\s*([kmb])?$/i),value=fm?Number(fm[1].replace(/,/g,''))*({k:1000,m:1000000,b:1000000000}[String(fm[2]||'').toLowerCase()]||1):NaN;
+  const protectedRow=Boolean(row.classList?.contains('protected')||row.querySelector('.password.protected'));
+  if(value!==(e.fee??0)||protectedRow!==Boolean(e.password))return {note:'Native race ID was not exposed and fee/password protection could not be verified. Check manually.'};
+ }
+ return {row,note:idVerified?'Exact race highlighted. Use the native Torn Join control and verify the password.':'Matching race highlighted by unique title and settings. Native ID not exposed; verify the password before joining.',idVerified};
 }
-function findRaceButton(id,e,s){const b=el('button','Find exact race'),status=el('small','');b.type='button';b.className='rrr-race-primary';b.onclick=()=>{try{clearHighlight();const current=upcoming(id,Math.floor(Date.now()/1000));if(identity()!==id||!prefs(id).enabled||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canLocateRace(id,current,s,Date.now())){status.textContent='Race check expired or changed. Check race again.';return;}const result=locateNativeRace(document.getElementById('racingAdditionalContainer'),current,s.race);status.textContent=result.note;if(result.row){highlight=result.row;oldOutline=highlight.style.outline;highlight.style.outline='3px solid #ff4a62';highlight.scrollIntoView({block:'center',behavior:'auto'});}}catch{clearHighlight();status.textContent='Could not locate the exact native row. Verify manually.';}};return [b,status];}
+function findRaceButton(id,e,s){const b=el('button','Find exact race'),status=el('small','');b.type='button';b.className='rrr-race-primary';b.onclick=()=>{try{clearHighlight();const current=upcoming(id,Math.floor(Date.now()/1000));if(identity()!==id||!prefs(id).enabled||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canLocateRace(id,current,s,Date.now())){status.textContent='Race check expired or changed. Check race again.';return;}const inner=document.getElementById('racingAdditionalContainer'),outer=document.getElementById('racingMainContainer'),result=locateNativeRace(nativeRaceRows(inner).length?inner:outer,current,s.race);status.textContent=result.note;if(result.needsList){if(new URLSearchParams(location.search).get('tab')!=='customrace'){location.assign(URL);return;}status.textContent='Custom Events list not loaded. Open the native Custom Events tab, then check and find the race.';return;}if(result.row){highlight=result.row;oldOutline=highlight.style.outline;highlight.style.outline='3px solid #ff4a62';highlight.scrollIntoView({block:'center',behavior:'auto'});}}catch{clearHighlight();status.textContent='Could not locate the native row. Verify manually.';}};return [b,status];}
 function nativeRaceForm(){try{const f=document.getElementById('createCustomRace');return f&&f.isConnected&&f.getClientRects().length?f:null;}catch{return null;}}
 function fillRaceBasics(form,e){
  if(!valid(e)||e.name.length>25||e.password.length>25)return 'Check race name and passcode limits. No fields changed.';
