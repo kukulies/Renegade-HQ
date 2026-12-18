@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.60
+// @version      1.0.61
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -1124,9 +1124,9 @@ if(!p||!q||!r||!int(p.minimum,1,100)||!int(p.maximum,p.minimum,100)||!int(p.curr
 return {id:x.id,title:x.title,track:x.track_id,creator:x.creator_id,status:x.status,laps:x.laps,official:x.is_official,min:p.minimum,max:p.maximum,count:p.current,start:q.start,joinUntil:q.join_until,car:r.car_item_id,stock:r.requires_stock_car,password:r.requires_password,fee:r.join_fee,driverClass:r.driver_class??null,carClass:r.car_class??null};
 }
 function raceCatalog(t,c){const build=(a,id,name)=>{if(!Array.isArray(a))throw Error('Catalog unavailable');const m={};for(const x of a)if(Number.isSafeInteger(x?.[id])&&x[id]>0&&typeof x[name]==='string')m[x[name].trim().toLowerCase()]=x[id];return m;};const tracks=build(t?.tracks,'id','title'),cars=build(c?.cars,'car_item_id','car_item_name');if(!Object.keys(tracks).length||!Object.keys(cars).length)throw Error('Catalog unavailable');return {tracks,cars};}
-function raceCompare(e,r,c){const stock=e.car.startsWith('Stock '),carName=e.car.replace(/^Stock /,'').trim().toLowerCase(),track=c?.tracks?.[e.track.trim().toLowerCase()],car=c?.cars?.[carName];const errors=[];
+function raceCompare(e,r,c,trackedStarted=false){const stock=e.car.startsWith('Stock '),carName=e.car.replace(/^Stock /,'').trim().toLowerCase(),track=c?.tracks?.[e.track.trim().toLowerCase()],car=c?.cars?.[carName];const errors=[];
 if(!track||!car)return ['track/car catalog unknown'];
-if(r.official)errors.push('official race');if(r.track!==track)errors.push('track');if(r.car!==car||r.stock!==stock)errors.push('vehicle/stock');if(r.laps!==e.laps)errors.push('laps');if(r.max!==(e.maxDrivers??100)||r.min!==(e.minDrivers??2))errors.push('driver limits');if(r.fee!==(e.fee??0))errors.push('entry fee');if(r.password!==(e.passwordRequired??Boolean(e.password)))errors.push('password required');if(Math.abs(r.start-e.start)>60)errors.push('start time');return errors;}
+if(r.official)errors.push('official race');if(r.track!==track)errors.push('track');if(r.car!==car||r.stock!==stock)errors.push('vehicle/stock');if(r.laps!==e.laps)errors.push('laps');if(r.max!==(e.maxDrivers??100)||r.min!==(e.minDrivers??2))errors.push('driver limits');if(r.fee!==(e.fee??0))errors.push('entry fee');if(r.password!==(e.passwordRequired??Boolean(e.password)))errors.push('password required');if(r.start-e.start< -60||r.start-e.start>(trackedStarted&&['in_progress','finished'].includes(r.status)?300:60))errors.push('start time');return errors;}
 function raceDiscovery(e,rows,c,now,partial=false){const candidates=rows.filter(x=>x.title===e.name&&!x.official);if(candidates.length===0)return {state:'unknown',notFound:!partial,note:partial?'Race not found on checked page; more races may exist.':'No joinable match found; absence is not proof no race exists.'};if(candidates.length!==1)return {state:'ambiguous',note:'Multiple races use this title. Verify manually.'};const r=candidates[0],diff=raceCompare(e,r,c);if(diff.length)return {state:'mismatch',note:'Race settings differ: '+diff.join(', '),race:r};if(r.status!=='open'||r.count>=r.max||now>=r.joinUntil)return {state:'unavailable',note:r.count>=r.max?'Matching race is full.':r.status!=='open'?'Matching race has already started or finished.':'Race joining window has closed.',race:r};if(partial)return {state:'partial',note:'Settings match on checked page; uniqueness not confirmed. Verify manually.',race:r};return {state:'matched',note:'Settings match; verify password and join manually.',race:r};}
 function raceResult(x,rules){const r=raceRecord(x);if(!r||r.official||r.status!=='finished'||!validRules(rules)||!Array.isArray(x.results)||x.results.length===0||x.results.length>r.max)return null;
 const ids=new Set(),places=new Set(),rows=[];const starters=x.results.length;for(const v of x.results){if(!Number.isSafeInteger(v?.driver_id)||v.driver_id<=0||ids.has(v.driver_id))return null;ids.add(v.driver_id);const place=v.position,finish=Number.isSafeInteger(place)&&place>=1&&place<=starters&&v.has_crashed===false&&Number.isFinite(v.race_time)&&v.race_time>0,crash=v.has_crashed===true;if(!finish&&!crash)return null;if(finish&&places.has(place))return null;if(finish)places.add(place);const pts=scoreRace(rules,finish?'finish':'crash',finish?place:null,starters);if(!Number.isFinite(pts))return null;rows.push({id:v.driver_id,place:finish?place:null,points:pts,crash});}
@@ -1172,7 +1172,8 @@ function patchRaceWatch(id,w,patch,record=null){
 function evaluateWatchedRace(w,e,response,c,rules){
  const meta=raceRecord(response);
  if(!meta||meta.id!==w.raceId)return {state:'pending',note:'Race details unavailable.'};
- const differences=raceCompare(e,meta,c);if(meta.title!==e.name)differences.unshift('title');
+ // Torn can report the actual start after a short delay. Only a tracked race ID uses the bounded late-start allowance.
+ const differences=raceCompare(e,meta,c,true);if(meta.title!==e.name)differences.unshift('title');
  if(differences.length){const details=differences.map(k=>{
   if(k==='title')return 'title: expected '+e.name+'; returned '+meta.title;
   if(k==='track')return 'track ID: expected '+c?.tracks?.[e.track.trim().toLowerCase()]+'; returned '+meta.track;
@@ -1186,7 +1187,8 @@ function evaluateWatchedRace(w,e,response,c,rules){
  });return {state:'review',note:'Settings differ: '+details.join(' | ')+'. No result imported.'};}
  if(meta.status!=='finished')return {state:'pending',note:'Race has not finished.'};
  const record=raceResult(response,rules);
- return record?{record}:{state:'pending',note:'Finished race result is not complete yet.'};
+ // Anchor league results to the verified scheduled event for scoring/month matching; preserve actual Torn start separately.
+ return record?{record:{...record,actualStart:record.start,start:e.start}}:{state:'pending',note:'Finished race result is not complete yet.'};
 }
 async function pollRaceWatch(id,retryId=null){
  if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||!prefs(id).enabled||document.hidden||!isRacePage())return;
@@ -1599,6 +1601,7 @@ return;
  }
  if(racingView==='review'){
   const w=selected;body.append(back('manage'),el('strong',w.name+' - review result'),el('small',w.record.rows.length+' drivers. Confirm eligibility and captured scoring rules.'));
+  if(Number.isSafeInteger(w.record.actualStart)&&w.record.actualStart!==w.start){body.append(el('small','Scheduled '+new Date(w.start*1000).toISOString().slice(11,19)+' TCT; actual '+new Date(w.record.actualStart*1000).toISOString().slice(11,19)+' TCT ('+(w.record.actualStart-w.start)+'s difference).'));}
   const drivers=raceNames(id);for(const v of w.record.rows)body.append(el('small',(drivers.get(v.id)||'#'+v.id)+' | '+(v.crash?'Crash':'Place '+v.place)+' | '+v.points+' pts'));
   const accept=raceViewButton('Add reviewed result',()=>{},true);accept.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!watchEvent(id,w))return;const latest=raceWatches(id).find(x=>x.raceId===w.raceId&&x.state==='ready'&&x.fingerprint===w.fingerprint);if(!latest||!latest.record)return;if(!confirm('Add '+w.name+' ('+latest.record.rows.length+' drivers) using the captured scoring rules? Confirm driver eligibility before importing.'))return;patchRaceWatch(id,latest,{},latest.record);racingView='manage';reviewRaceId=null;panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));};body.append(accept);return;
  }
