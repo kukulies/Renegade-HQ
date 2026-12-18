@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.62
+// @version      1.0.63
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -799,11 +799,15 @@ const keys=Object.keys(mine).sort().reverse();for(const k of keys.slice(53))dele
 function readURL(path){
 const u=new URL(path,'https://api.torn.com');
 if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
-const allowed={'/v2/racing/races':['cat','limit'],'/v2/racing/tracks':[],'/v2/racing/cars':[],'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
+const allowed={'/v2/user/races':['limit','from','to'],'/v2/racing/races':['cat','limit'],'/v2/racing/tracks':[],'/v2/racing/cars':[],'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
 const names=allowed[u.pathname]||(/^\/v2\/racing\/[1-9]\d{0,11}\/race$/.test(u.pathname)?[]:null)||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
 u.searchParams.delete('key');
 if(u.pathname==='/v2/racing/races'&&(u.searchParams.getAll('cat').length!==1||u.searchParams.get('cat')!=='available'||u.searchParams.getAll('limit').length!==1||u.searchParams.get('limit')!=='100'))throw Error('Unapproved race list request');
 for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
+if(u.pathname==='/v2/user/races'){
+const from=Number(u.searchParams.get('from')),to=Number(u.searchParams.get('to')),allowedDates=[1,2,3,7,8,9,10,14,15,16,17,18].map(d=>Date.UTC(2026,11,d)/1000-1);
+if(!['limit','from','to'].every(k=>u.searchParams.getAll(k).length===1)||u.searchParams.get('limit')!=='100'||!allowedDates.includes(from)||to!==from+86400)throw Error('Unapproved historical race window');
+}
 if(u.pathname==='/user/'){
 const selection=u.searchParams.get('selections'),stat=u.searchParams.get('stat');
 if(selection==='personalstats'){if(stat!=='timeplayed'||u.searchParams.getAll('stat').length!==1||u.searchParams.getAll('selections').length!==1)throw Error('Unapproved selection');}
@@ -1112,7 +1116,7 @@ let racingView='home',reviewRaceId=null;
 let card=null,cardKey='',highlight=null,highlightStyles=[],tickAt=0,racePanel=null,racePanelId=null,discovery=null,queryBusy=false,queryAt=0,scanContext='',seasonView='',panelStamp='';
 function clearHighlight(){clearPasscodeAssist();for(const [node,outline,offset] of highlightStyles){node.style.outline=outline;node.style.outlineOffset=offset;}highlightStyles=[];highlight=null;}
 function clearReminder(){card?.remove();card=null;cardKey='';clearHighlight();}
-function clear(){raceSharedCache.clear();raceSharedAttempt.clear();guestAccess=null;clearQuick();racingView='home';reviewRaceId=null;watchDraft=null;forgetRaceFindIntent();clearReminder();racePanel?.remove();racePanel=null;racePanelId=null;panelStamp='';discovery=null;scanContext='';queryAt=0;seasonView='';}
+function clear(){historyDraft=null;raceSharedCache.clear();raceSharedAttempt.clear();guestAccess=null;clearQuick();racingView='home';reviewRaceId=null;watchDraft=null;forgetRaceFindIntent();clearReminder();racePanel?.remove();racePanel=null;racePanelId=null;panelStamp='';discovery=null;scanContext='';queryAt=0;seasonView='';}
 function mark(e,id){set('racingSeen',{id,start:e.start,name:e.name});}
 function seen(e,id){const d=get('racingSeen',null);return d?.id===id&&d.start===e.start&&d.name===e.name;}
 function raceCapacity(e){const v=e.maxDrivers??100,m=e.minDrivers??2;return Number.isInteger(v)&&v>=2&&v<=100&&Number.isInteger(m)&&m>=1&&m<=6&&m<=v;}
@@ -1473,6 +1477,74 @@ function renderSharedOneOffs(parent,id){
  if(localRaceIdentity()===id&&(e.hostId===id||isHQLeader(id))){const b=el('button','Cancel shared race'),status=el('small');b.type='button';b.onclick=async()=>{if(!confirm('Cancel this shared schedule entry? This does not cancel the Torn race.'))return;b.disabled=true;try{const m=sharedMonthAt(e.start),r=await sharedRead(id,m,true);if(!r)throw Error();await sharedWrite(id,m,{action:'cancelOneOff',eventKey:e.start+'|'+e.name},r.revision);line.remove();tick(true);}catch{status.textContent='Not cancelled; check shared revision.';b.disabled=false;}};line.append(b,status);}
  box.append(line);}parent.append(box);
 }
+// One-time December 2026 historical reconciliation, read-only until the owner approves a separate migration.
+const decemberHistory=Object.freeze([[1,'Speedway'],[2,'Mudpit'],[3,'Uptown'],[7,'Two Islands'],[8,'Commerce'],[9,'Hammerhead'],[10,'Underdog'],[14,'Stone Park'],[15,'Docks'],[16,'Parkland'],[17,'Vector'],[18,'Withdrawal']]);
+const historyDate=d=>'2026-12-'+String(d).padStart(2,'0');
+function historyParse(raw){
+ const found=new Map(),ids=new Set();
+ for(const line of raw.trim().split(/\n/)){
+  if(!line.trim())continue;
+  const m=/^(\d{1,2})\s*:\s*(.*?)\s*$/.exec(line.trim()),day=Number(m?.[1]);
+  if(!m||!decemberHistory.some(x=>x[0]===day)||found.has(day))throw Error('Use one line per listed date: day: race ID(s).');
+  const values=m[2]?m[2].split(/[ ,]+/):[];
+  if(values.length>(day===16?2:1)||values.some(v=>!/^[1-9]\d{0,11}$/.test(v)||ids.has(Number(v))))throw Error('Invalid or repeated race ID; only Dec 16 can have two IDs.');
+  const nums=values.map(Number);for(const n of nums){if(ids.has(n))throw Error('Repeated race ID.');ids.add(n);}found.set(day,nums);
+ }
+ return decemberHistory.map(([day,track])=>({day,track,ids:found.get(day)||[]}));
+}
+function historyHeat(raw,day,track,id,c,rules){
+ const meta=raceRecord(raw),result=raceResult(raw,rules),date=historyDate(day),title='R3 league '+date.slice(2);
+ if(!meta||!result||meta.id!==id||!c?.tracks?.[track.toLowerCase()]||meta.track!==c.tracks[track.toLowerCase()]||!c?.cars?.trident||meta.car!==c.cars.trident||!meta.stock||meta.laps!==15||meta.fee!==0||meta.max>100||meta.title!==title||new Date(meta.start*1000).toISOString().slice(0,10)!==date)throw Error('Race title, date, car, track or result did not match.');
+ return {id,day,track,start:meta.start,title,rows:result.rows.map(r=>({...r,time:r.crash?null:raw.results.find(x=>x.driver_id===r.id).race_time}))};
+}
+function historyCombine(day,heats,rules){
+ if(!validRules(rules)||heats.length!==(day===16?2:1)||heats.some(h=>h.day!==day)||new Set(heats.map(h=>h.id)).size!==heats.length)throw Error('Missing or repeated heat.');
+ const all=heats.flatMap(h=>h.rows),n=all.length;
+ if(!n||n>100||new Set(all.map(r=>r.id)).size!==n)throw Error('Repeated driver or invalid field size; manual review required.');
+ const finish=all.filter(r=>!r.crash);
+ if(heats.length===2){finish.sort((a,b)=>a.time-b.time);if(finish.some((r,i)=>!Number.isFinite(r.time)||r.time<=0||(i&&r.time===finish[i-1].time)))throw Error('Equal or missing times; manual review required.');}
+ else finish.sort((a,b)=>a.place-b.place);
+ const rows=[...finish.map((r,i)=>({id:r.id,place:heats.length===2?i+1:r.place,crash:false})),...all.filter(r=>r.crash).map(r=>({id:r.id,place:null,crash:true}))].map(r=>({...r,points:scoreRace(rules,r.crash?'crash':'finish',r.place,n)}));
+ return {id:heats[0].id,sourceRaceIds:heats.map(h=>h.id),title:heats[0].title,start:Math.min(...heats.map(h=>h.start)),rules:{...rules},rows,track:heats[0].track};
+}
+let historyDraft=null;
+function renderHistoryBackfill(body,id){
+ if(id!==HQ_OWNER||identity()!==id||!isHQLeader(id))return;
+ const epoch=generation,key=get('key',''),rules=league(id).rules,stamp=JSON.stringify(rules);
+ if(historyDraft?.id!==id||historyDraft.epoch!==epoch||historyDraft.key!==key||historyDraft.stamp!==stamp)historyDraft={id,epoch,key,stamp,raw:decemberHistory.map(([d])=>d+': '+(d===1?'21809066':d===18?'22039349':'')).join('\n'),heats:new Map(),busy:false,status:'',records:[]};
+ const state=historyDraft,section=el('details'),input=el('textarea'),status=el('p'),preview=el('div'),check=el('button','Check historical races'),discover=el('button','Find IDs in my race history'),copy=el('button','Copy reconciliation');
+ section.id='rrr-history-backfill';section.open=state.open===true;section.ontoggle=()=>{state.open=section.open;};input.value=state.raw;input.rows=12;input.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit';input.setAttribute('aria-label','December race IDs by day');check.type=copy.type=discover.type='button';
+ function show(){status.textContent=state.status;preview.replaceChildren();const rows=state.records;preview.append(el('p',rows.length+'/'+decemberHistory.length+' race dates verified. Preview only; no results saved or shared.'));
+  for(const r of rows)preview.append(el('div',r.title+' | '+r.track+' | '+r.rows.length+' drivers'+(r.sourceRaceIds.length===2?' | combined heats':'')));
+  if(rows.length){const names=raceNames(id);for(const a of raceStandings(rows,'2026-12'))preview.append(el('div',(names.get(a.id)||'#'+a.id)+' | '+a.races+' starts | '+a.points+' pts'));}
+  copy.disabled=!rows.length;check.disabled=discover.disabled=input.disabled=state.busy;}
+ const active=()=>historyDraft===state&&identity()===id&&generation===epoch&&get('key','')===key&&JSON.stringify(league(id).rules)===stamp&&isHQLeader(id)&&isRacePage()&&!document.hidden&&section.isConnected;
+ input.oninput=()=>{state.raw=input.value;state.records=[];state.status='IDs changed. Check again.';show();};
+ discover.onclick=async()=>{if(!active()||state.busy||queryBusy||raceWatchBusy||quickBusy)return;let groups;try{groups=historyParse(state.raw);}catch(e){state.status=e.message;show();return;}state.busy=true;state.status='Looking for missing IDs in your Torn race history...';show();const notes=[];
+  try{for(const g of groups){if(!active())return;if(nextRaceWatch(id,Date.now())){notes.push('Paused for live race results; retry missing dates later.');break;}const needed=g.day===16?2:1;if(g.ids.length===needed)continue;
+   const date=historyDate(g.day),from=Date.parse(date+'T00:00:00Z')/1000-1,to=from+86400,title='R3 league '+date.slice(2);
+   const res=await api('/v2/user/races?limit=100&from='+from+'&to='+to,key);if(!active())return;
+   if(!Array.isArray(res.races)||res.races.length>=100||res._metadata?.links?.next){notes.push('Dec '+g.day+': history incomplete');continue;}
+   const candidates=res.races.filter(x=>x?.title===title&&positiveId(x.id)&&Number.isSafeInteger(x.schedule?.start)&&sharedMonthAt(x.schedule.start)==='2026-12'&&new Date(x.schedule.start*1000).toISOString().slice(0,10)===date).map(x=>x.id),all=[...new Set([...g.ids,...candidates])];
+   if(all.length>needed){notes.push('Dec '+g.day+': ambiguous IDs, review manually');continue;}g.ids=all;if(all.length<needed)notes.push('Dec '+g.day+': still needs '+(needed-all.length)+' ID(s)');
+   // User race history includes details. Reuse verified normalized rows rather than refetching the same race.
+   const catalog=get('racingCatalog',null);if(catalog?.id===id&&Date.now()-catalog.at<=7*DAY&&validRules(rules))for(const rx of res.races){if(!all.includes(rx?.id))continue;try{state.heats.set(g.day+':'+rx.id,historyHeat(rx,g.day,g.track,rx.id,catalog,rules));}catch{}}
+   state.raw=groups.map(x=>x.day+': '+x.ids.join(', ')).join('\n');input.value=state.raw;
+  }state.records=[];state.status=notes.length?notes.join(' | '):'IDs located. Check historical races to verify details.';}catch{if(active())state.status='Race history unavailable; retained IDs already found. Enter missing IDs manually.';}finally{state.busy=false;if(active())show();}};
+ check.onclick=async()=>{if(!active()||state.busy)return;let groups;try{groups=historyParse(state.raw);if(!validRules(rules))throw Error('Save December scoring rules first.');}catch(e){state.status=e.message;show();return;}
+  if(queryBusy||raceWatchBusy||quickBusy){state.status='Live racing check in progress; try again shortly.';show();return;}
+  state.busy=true;state.status='Checking completed races...';state.records=[];show();let c=get('racingCatalog',null),issues=[];
+  try{if(c?.id!==id||!c.tracks||!c.cars||Date.now()-c.at>7*DAY){const t=await api('/v2/racing/tracks',key);if(!active())return;const a=await api('/v2/racing/cars',key);if(!active())return;c={id,at:Date.now(),...raceCatalog(t,a)};set('racingCatalog',c);}
+   for(const g of groups){if(!active())return;if(nextRaceWatch(id,Date.now())){issues.push('Paused for live race results; retry missing dates later.');break;}if(g.ids.length!==(g.day===16?2:1)){issues.push('Dec '+g.day+': missing ID(s)');continue;}
+    const heats=[];try{for(const rid of g.ids){if(!active())return;const cacheKey=g.day+':'+rid;let h=state.heats.get(cacheKey);if(!h){const res=await api('/v2/racing/'+rid+'/race',key);if(!active())return;h=historyHeat(res.race,g.day,g.track,rid,c,rules);state.heats.set(cacheKey,h);}heats.push(h);}state.records.push(historyCombine(g.day,heats,rules));}catch(e){issues.push('Dec '+g.day+': '+(e.message||'check failed'));}}
+   // Preserve on-device existing reviewed records; report conflicts instead of altering them.
+   for(const rec of state.records){const old=raceStore(id).find(r=>r.title===rec.title);if(old&&(old.id!==rec.id||JSON.stringify([...old.rows].sort((a,b)=>a.id-b.id))!==JSON.stringify([...rec.rows].sort((a,b)=>a.id-b.id))))issues.push(rec.title+': differs from local reviewed result');}
+   if(active())state.status=issues.length?issues.join(' | '):'All 12 dates checked. Compare totals with the existing December leaderboard before any publication.';
+  }catch{if(active())state.status='Race catalog or result service unavailable. Retry only missing checks.';}finally{state.busy=false;if(active())show();}};
+ copy.onclick=()=>{if(!active()||!state.records.length)return;const names=raceNames(id),lines=raceStandings(state.records,'2026-12').map(a=>(names.get(a.id)||'#'+a.id)+' ['+a.id+'] | '+a.races+' starts | '+a.places[0]+' wins | '+a.points+' pts');const value=['December reconciliation: '+state.records.length+'/12 dates',state.status,...state.records.map(r=>r.title+' '+r.sourceRaceIds.join(',')),...lines].join('\n');if(navigator.clipboard?.writeText)navigator.clipboard.writeText(value).then(()=>{copy.textContent='Copied';}).catch(()=>{copy.textContent='Copy unavailable';});};
+ section.append(el('summary','December historical import preview'),el('small','Enter race IDs by date, two IDs for Dec 16. This checks results only; nothing is published. Missing or conflicting evidence stays unresolved.'),input,discover,check,status,preview,copy);body.append(section);show();
+}
+
 function renderPublishResults(body,id,records){
  if(localRaceIdentity()!==id||!isHQLeader(id))return;
  const available=records.filter(r=>{const c=sharedFresh(id,sharedMonthAt(r.start));const e=c?.data.events.find(e=>e.kind==='league'&&e.name===r.title&&Math.abs(e.start-r.start)<=60);return e&&!c.data.results.some(x=>x.id===r.id||x.eventKey===e.start+'|'+e.name)&&JSON.stringify(e.rules)===JSON.stringify(r.rules)&&r.rows.every(x=>x.points===scoreRace(e.rules,x.crash?'crash':'finish',x.place,r.rows.length));});
@@ -1556,7 +1628,7 @@ function renderRacePage(id,e){
  const stamp=JSON.stringify([racingView,reviewRaceId,owner,month,quickState?.at,quickState?.state,quickFresh(id,quickState),quickBusy,sharedSnapshots.map(c=>[c.data.month,c.data.revision]),e?raceFingerprint(e):null,e?.kind,e?.prize,s?.at,s?.state,fresh,records.map(x=>[x.id,x.at]),watch.map(x=>[x.raceId,x.state,x.note,x.nextAt,raceWatchAttention(x,now)]),queryBusy,prepare,locate,Boolean(nativeForm),ruleReady,catalogReady]);
  if(stamp===panelStamp)return;
  // Do not disrupt owner-entered text or a reviewed manual import while its view is open.
- if(racingView==='manage'&&racePanel.querySelector('#rrr-race-manage')&&(racePanel.contains(document.activeElement)&&document.activeElement?.tagName==='INPUT'||racePanel.querySelector('#rrr-race-import')?.dataset.busy==='true'))return;
+ if(racingView==='manage'&&racePanel.querySelector('#rrr-race-manage')&&(racePanel.contains(document.activeElement)&&document.activeElement?.tagName==='INPUT'||racePanel.querySelector('#rrr-race-import')?.dataset.busy==='true'||historyDraft?.busy||racePanel.querySelector('#rrr-history-backfill')?.contains(document.activeElement)))return;
  panelStamp=stamp;const wasOpen=racePanel.open;
  const header=el('summary'),mark=el('span','R3'),title=el('span','Renegade Racing League'),chevron=el('span');header.className='rrr-race-header';mark.className='rrr-race-mark';mark.setAttribute('aria-hidden','true');title.className='rrr-race-title';chevron.className='rrr-race-chevron';chevron.setAttribute('aria-hidden','true');header.append(mark,title,chevron);
  const body=el('div');body.className='rrr-race-body';racePanel.replaceChildren(header,body);racePanel.open=wasOpen;
@@ -1618,7 +1690,7 @@ return;
 
  const edit=el('section'),field=el('input'),b=el('button','Check finished race'),status=el('p'),verify=el('button','Import reviewed race');edit.id='rrr-race-import';edit.append(el('strong','Import result by race ID'),el('small','Save league scoring rules first. Only import actual league races; imports stay on this device.'),field,b,status,verify);field.type='text';field.inputMode='numeric';field.placeholder='Race ID';b.type=verify.type='button';verify.disabled=true;let candidate=null;field.oninput=()=>{candidate=null;verify.disabled=true;status.textContent='';};
 b.onclick=async()=>{const raw=field.value.trim(),rules=league(id).rules,epoch=generation,key=get('key','');if(!/^[1-9]\d{0,11}$/.test(raw)||!validRules(rules)){status.textContent='Enter a valid race ID and save scoring rules first.';return;}candidate=null;verify.disabled=true;b.disabled=true;edit.dataset.busy='true';try{const res=await api('/v2/racing/'+raw+'/race',key);if(identity()!==id||generation!==epoch||get('key','')!==key||!isRacePage()||!edit.isConnected||field.value.trim()!==raw)return;const rec=raceResult(res.race,rules),meta=raceRecord(res.race);if(!rec||!meta)throw Error();const month=new Date(rec.start*1000).toISOString().slice(0,7),plan=savedPlans(league(id))[month],prefix=plan?.prefix||'R3 league';if(events(id).some(e=>e.kind==='oneOff'&&e.name===rec.title)||rec.id!==Number(raw)||!rec.title.startsWith(prefix+' ')||!/^\d{2}-\d{2}-\d{2}$/.test(rec.title.slice(prefix.length+1))||meta.laps!==Number(plan?.laps??15)||meta.stock!==((plan?.restriction??'Stock')==='Stock')||meta.fee!==Number(plan?.fee??0))throw Error();candidate=rec;status.textContent=rec.title+' · '+rec.rows.length+' results · '+new Date(rec.start*1000).toISOString().slice(0,16)+' TCT. Confirm this is the official league race, vehicle and eligibility are correct, and these saved rules apply.';verify.disabled=false;}catch{status.textContent='No complete eligible result verified. Check ID, race completion and scoring evidence.';}finally{b.disabled=false;edit.dataset.busy='false';}};
-verify.onclick=()=>{if(!candidate||identity()!==id||!isHQLeader(id)||!isRacePage())return;const list=raceStore(id);if(list.some(r=>r.id!==candidate.id&&r.title===candidate.title)){status.textContent='A result with this title exists. Resolve replacement before importing.';return;}if(list.some(r=>r.id===candidate.id)){status.textContent='Already imported; existing scoring retained.';return;}if(!confirm('Import '+candidate.title+' using the saved scoring rules?'))return;const data=raceData(id);set('racingResults',{...data,records:[...list,candidate],watches:data.watches.filter(w=>w.raceId!==candidate.id)});seasonView=new Date(candidate.start*1000).toISOString().slice(0,7);racingView='standings';panelStamp='';renderRacePage(id,e);};body.append(edit);
+verify.onclick=()=>{if(!candidate||identity()!==id||!isHQLeader(id)||!isRacePage())return;const list=raceStore(id);if(list.some(r=>r.id!==candidate.id&&r.title===candidate.title)){status.textContent='A result with this title exists. Resolve replacement before importing.';return;}if(list.some(r=>r.id===candidate.id)){status.textContent='Already imported; existing scoring retained.';return;}if(!confirm('Import '+candidate.title+' using the saved scoring rules?'))return;const data=raceData(id);set('racingResults',{...data,records:[...list,candidate],watches:data.watches.filter(w=>w.raceId!==candidate.id)});seasonView=new Date(candidate.start*1000).toISOString().slice(0,7);racingView='standings';panelStamp='';renderRacePage(id,e);};body.append(edit);renderHistoryBackfill(body,id);
 }
 function tick(force=false){
 refreshSharedRacing();const id=identity();if(!id||!prefs(id).enabled){if(card||highlight||racePanel)clear();return;}
@@ -1626,7 +1698,7 @@ if(document.hidden||!safeBadgeLocation(location.pathname,location.search)){clear
 if(!isRacePage()&&racePanel){forgetRaceFindIntent();clearHighlight();racePanel.remove();racePanel=null;panelStamp='';}
 if(!force&&Date.now()-tickAt<15000)return;tickAt=Date.now();
 const now=Math.floor(Date.now()/1000),e=upcoming(id,now);
-if(isRacePage()){if(card)clearReminder();if(highlight&&(!highlight.isConnected||!canLocateRace(id,e,discovery,Date.now())))clearHighlight();const seeking=resumeRaceFind(id,e);renderRacePage(id,e);if(!seeking&&!quickBusy&&racingView!=='quick'&&due(e,now,prefs(id).lead))void scanRace(id,e);if(!seeking&&!quickBusy)void pollRaceWatch(id);return;}
+if(isRacePage()){if(card)clearReminder();if(highlight&&(!highlight.isConnected||!canLocateRace(id,e,discovery,Date.now())))clearHighlight();const seeking=resumeRaceFind(id,e);renderRacePage(id,e);if(!seeking&&!quickBusy&&!historyDraft?.busy&&racingView!=='quick'&&due(e,now,prefs(id).lead))void scanRace(id,e);if(!seeking&&!quickBusy&&!historyDraft?.busy)void pollRaceWatch(id);return;}
 if(!due(e,now,prefs(id).lead)){clearReminder();return;}
 void scanRace(id,e);clearHighlight();
 if(seen(e,id)||document.getElementById('rrr-stack-preview')||document.querySelector('.rrr-oc')){if(card){card.remove();card=null;cardKey='';}return;}
