@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.72
+// @version      1.0.73
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -1675,7 +1675,14 @@ function quickNative(id,q){
 }
 function finishQuickLocate(id,q,result){
  if(!result.row||!focusNativeRace(result))return false;
- quickHighlight=q;forgetQuickIntent();quickNote(q,'Race highlighted. Verify the native race and join manually.');return true;
+ quickHighlight=q;forgetQuickIntent();quickNote(q,'Race highlighted. Verify the native race and join manually.');
+ // The panel above the list changes height after rendering. Correct only if the target moved offscreen.
+ if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>{
+  if(quickHighlight!==q||highlight!==result.track||!highlight.isConnected||document.hidden||identity()!==id||!isRacePage()||!quickEligible(id,q))return;
+  const rect=highlight.getBoundingClientRect();
+  if(rect.top<0||rect.bottom>window.innerHeight)highlight.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'});
+ });
+ return true;
 }
 function resumeQuickLocate(id){
  const q=readQuick(id);
@@ -1683,12 +1690,13 @@ function resumeQuickLocate(id){
  if(racingView!=='quick'){forgetQuickIntent();return false;}
  if(identity()!==id||document.hidden||!isRacePage()){forgetQuickIntent();return false;}
  // The old page may render again before navigation commits; retain the bounded intent.
- if(new URLSearchParams(location.search).get('tab')!=='customrace'){if(Date.now()<q.locateUntil)return true;forgetQuickIntent();return false;}
- if(!quickEligible(id,q)){forgetQuickIntent();quickNote(q,'Race is no longer confirmed available. Check again.');return false;}
- const result=quickNative(id,q);
- if(finishQuickLocate(id,q,result))return false;
- if(Number.isFinite(q.locateUntil)&&Date.now()<q.locateUntil&&q.locateUntil<=Date.now()+8000){if(quickRetry===null)quickRetry=setTimeout(()=>{quickRetry=null;if(identity()===id&&!document.hidden&&isRacePage())renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));},500);return true;}
- forgetQuickIntent();quickNote(q,(result.note||'Race could not be highlighted.')+' Check race #'+q.race.id+' manually or check again.');return false;
+ const onList=new URLSearchParams(location.search).get('tab')==='customrace';
+ if(!quickEligible(id,q)){forgetQuickIntent();quickNote(q,'Race check expired.');return false;}
+ if(!Number.isFinite(q.locateUntil)||Date.now()>=q.locateUntil||q.locateUntil>Date.now()+8000){
+  forgetQuickIntent();quickNote(q,'Search timed out. Check the list again.');return false;
+ }
+ if(onList&&finishQuickLocate(id,q,quickNative(id,q)))return false;
+ if(quickRetry===null)quickRetry=setTimeout(()=>{quickRetry=null;if(identity()===id&&!document.hidden&&isRacePage())renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));},500);return true;
 }
 async function checkQuick(id,find=false){
  if(quickBusy||queryBusy||raceWatchBusy||identity()!==id||!isRacePage()||document.hidden)return;
@@ -1736,8 +1744,12 @@ function renderQuick(body,id){
  const status=el('small','');const fresh=quickFresh(id,q);
  if(quickBusy){body.append(el('small','Checking races...'));return;}
  if(q?.preparedNote)body.append(el('small',q.preparedNote));
+ if(q?.state==='found'&&!quickEligible(id,q)){
+  body.append(el('small','The join window or race check expired for #'+q.race.id+'.'),raceViewButton('Check one-lap races',()=>void checkQuick(id,true),true));
+  return;
+ }
  if(q?.locateNote)body.append(el('small',q.locateNote));
- if(q?.locate)body.append(el('small','Locating race in Custom Races...'));
+ if(q?.locate){body.append(el('small','Locating race #'+q.race.id+' in Custom Races...'));return;}
  if(fresh&&q.state==='found'){
   body.append(el('p',quickTitle(q.race.title)+' | '+q.race.count+'/'+q.race.max+' drivers | #'+q.race.id),raceViewButton('Find race',()=>{if(quickLocate(id,q))return;panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));},true),status);
   const a=racingLink();body.append(a);
@@ -1758,7 +1770,7 @@ function renderRacePage(id,e){
  const anchor=document.getElementById('racingMainContainer')||document.getElementById('racing-leaderboard-header-root');if(!anchor?.parentNode)return;
  if(!racePanel?.isConnected||racePanelId!==id){
   racePanel?.remove();racePanel=el('details');racePanel.id='rrr-racing-panel';racePanel.className='rrr-panel rrr-race-panel';anchor.parentNode.insertBefore(racePanel,anchor);panelStamp='';
-  if(racePanelId!==id){const q=readQuick(id);racingView=q?'quick':'home';if(q)quickState=q;reviewRaceId=null;seasonView='';}racePanelId=id;
+  if(racePanelId!==id){const q=readQuick(id);racingView=q?'quick':'home';if(q){quickState=q;if(q.locate)racePanel.open=true;}reviewRaceId=null;seasonView='';}racePanelId=id;
  }
  resumeQuickPrepare(id);
  resumeQuickLocate(id);
@@ -1770,7 +1782,7 @@ function renderRacePage(id,e){
  const s=e&&discovery?.key===id+':'+e.start+':'+e.name?discovery:null,prepare=!queryBusy&&canPrepareRace(id,e,s,now),locate=!queryBusy&&canLocateRace(id,e,s,now),nativeForm=prepare?nativeRaceForm():null;
  const ruleReady=owner&&(validRules(league(id).rules)||watch.some(w=>validRules(watchEvent(id,w)?.rules))),catalogReady=owner&&get('racingCatalog',null)?.id===id;
  const fresh=Boolean(s&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<300000&&(s.fingerprint===raceFingerprint(e)||(s.state==='unknown'&&!s.fingerprint&&!s.notFound)));
- const stamp=JSON.stringify([racingView,reviewRaceId,owner,month,quickState?.at,quickState?.state,quickState?.preparedNote,quickState?.locateNote,quickState?.locate,quickFresh(id,quickState),quickBusy,racingView==='quick'&&Boolean(nativeRaceForm()),sharedSnapshots.map(c=>[c.data.month,c.data.revision]),e?raceFingerprint(e):null,e?.kind,e?.prize,s?.at,s?.state,fresh,records.map(x=>[x.id,x.at]),watch.map(x=>[x.raceId,x.state,x.note,x.nextAt,raceWatchAttention(x,now)]),queryBusy,prepare,locate,Boolean(nativeForm),ruleReady,catalogReady]);
+ const stamp=JSON.stringify([racingView,reviewRaceId,owner,month,quickState?.at,quickState?.state,quickState?.preparedNote,quickState?.locateNote,quickState?.locate,quickFresh(id,quickState),Boolean(quickEligible(id,quickState)),quickBusy,racingView==='quick'&&Boolean(nativeRaceForm()),sharedSnapshots.map(c=>[c.data.month,c.data.revision]),e?raceFingerprint(e):null,e?.kind,e?.prize,s?.at,s?.state,fresh,records.map(x=>[x.id,x.at]),watch.map(x=>[x.raceId,x.state,x.note,x.nextAt,raceWatchAttention(x,now)]),queryBusy,prepare,locate,Boolean(nativeForm),ruleReady,catalogReady]);
  if(stamp===panelStamp)return;
  // Do not disrupt owner-entered text or a reviewed manual import while its view is open.
  if(racingView==='manage'&&racePanel.querySelector('#rrr-race-manage')&&(racePanel.contains(document.activeElement)&&document.activeElement?.tagName==='INPUT'||racePanel.querySelector('#rrr-race-import')?.dataset.busy==='true'||historyDraft?.busy||racePanel.querySelector('#rrr-history-backfill')?.contains(document.activeElement)))return;
@@ -1799,7 +1811,7 @@ function renderRacePage(id,e){
    if(!queryBusy&&(locate||prepare))body.append(compact('Recheck race',check));
    if(!queryBusy&&!locate&&!prepare&&s){const link=racingLink();link.className='rrr-race-secondary';link.textContent='Browse custom races';body.append(link);}
   }else body.append(el('p','No upcoming scheduled race available.'));
-  const lower=el('div');lower.className='rrr-race-footer';lower.append(compact('League standings',()=>openView('standings')),compact('Quick one-lap race',()=>{openView('quick');void checkQuick(id);}));
+  const lower=el('div');lower.className='rrr-race-footer';lower.append(compact('League standings',()=>openView('standings')),compact('Quick one-lap race',()=>{openView('quick');void checkQuick(id,true);}));
   if(owner){const pending=watch.filter(w=>!raceWatchAttention(w,now)).length;if(pending)lower.append(el('small',pending===1?'1 race tracked; waiting for results':pending+' races tracked; waiting for results'));
    if(!ruleReady)lower.append(el('small','Save scoring rules in Events to collect results.'));
    if(ready.length===1)lower.append(raceViewButton('Review result',()=>openView('review',ready[0].raceId),true));
