@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.70
+// @version      1.0.71
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -1642,8 +1642,8 @@ function renderPublishResults(body,id,records){
  if(localRaceIdentity()!==id||!isHQLeader(id))return;
  const available=records.filter(r=>{const c=sharedFresh(id,sharedMonthAt(r.start));const e=c?.data.events.find(e=>e.kind==='league'&&e.name===r.title&&Math.abs(e.start-r.start)<=60);return e&&!c.data.results.some(x=>x.id===r.id||x.eventKey===e.start+'|'+e.name)&&JSON.stringify(e.rules)===JSON.stringify(r.rules)&&r.rows.every(x=>x.points===scoreRace(e.rules,x.crash?'crash':'finish',x.place,r.rows.length));});
  if(!available.length)return;
- const button=el('button','Share '+available.length+' reviewed result'+(available.length===1?'':'s')),status=el('small');button.type='button';
- button.onclick=async()=>{if(!confirm('Publish these already-reviewed league results to authorized faction racing standings?'))return;button.disabled=true;let done=0;try{for(const r of available){const m=sharedMonthAt(r.start),snap=await sharedRead(id,m,true),e=snap?.events.find(x=>x.kind==='league'&&x.name===r.title&&Math.abs(x.start-r.start)<=60);if(!e||JSON.stringify(e.rules)!==JSON.stringify(r.rules))throw Error();await sharedWrite(id,m,{action:'publishResult',eventKey:e.start+'|'+e.name,raceId:r.id,start:r.start,title:r.title,rows:r.rows.map(x=>({id:x.id,place:x.place,crash:x.crash})),names:knownRaceNames(id,[r])},snap.revision);done++;}status.textContent=done+' results shared.';panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}catch{status.textContent=done+' shared; remaining not confirmed. Local results retained.';button.disabled=false;}};
+ const button=el('button',available.length===1?'Share '+available[0].title:'Share '+available.length+' reviewed results'),status=el('small');button.type='button';
+ button.onclick=async()=>{if(!confirm('Publish reviewed league results to authorized faction racing standings?\n'+available.map(r=>r.title+' (#'+r.id+')').join('\n')))return;button.disabled=true;let done=0;try{for(const r of available){const m=sharedMonthAt(r.start),snap=await sharedRead(id,m,true),e=snap?.events.find(x=>x.kind==='league'&&x.name===r.title&&Math.abs(x.start-r.start)<=60);if(!e||JSON.stringify(e.rules)!==JSON.stringify(r.rules))throw Error();await sharedWrite(id,m,{action:'publishResult',eventKey:e.start+'|'+e.name,raceId:r.id,start:r.start,title:r.title,rows:r.rows.map(x=>({id:x.id,place:x.place,crash:x.crash})),names:knownRaceNames(id,[r])},snap.revision);done++;}status.textContent=done+' results shared.';panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}catch{status.textContent=done+' shared; remaining not confirmed. Local results retained.';button.disabled=false;}};
  body.append(button,status);
 }
 
@@ -1669,8 +1669,21 @@ async function checkQuick(id){
  quickState={id,at:Date.now(),state:r?'found':partial?'partial':'empty',race:r||null};
  }catch{if(active())quickState={id,at:Date.now(),state:'error'};}finally{quickBusy=false;if(active()){panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}}
 }
-function quickDraft(id){return {start:Math.floor(Date.now()/1000)+60,name:'R3 One Lap',track:'Speedway',car:'Trident',laps:1,maxDrivers:100,minDrivers:2,fee:0,password:'',kind:'oneOff',quick:true,hostId:id};}
+function quickDraft(id){return {start:Math.floor(Date.now()/1000)+60,name:'R3 One Lap',track:'Speedway',car:'Any Class',laps:1,maxDrivers:100,minDrivers:2,fee:0,password:'',kind:'oneOff',quick:true,hostId:id};}
 function quickFresh(id,q){return q&&q.id===id&&Number.isFinite(q.at)&&q.at<=Date.now()&&Date.now()-q.at<90000;}
+function fillQuickForm(form,id){const e=quickDraft(id),basic=fillRaceBasics(form,e);return basic.startsWith('Basic details filled.')?fillRaceExtras(form,e):basic;}
+// The player's explicit Prepare click can navigate before Torn mounts its form.
+// Consume the short-lived intent exactly once, only on the native creation page.
+function resumeQuickPrepare(id){
+ const q=readQuick(id),params=new URLSearchParams(location.search);
+ if(!quickFresh(id,q)||q.state!=='empty'||q.prepare!==true||identity()!==id||!isRacePage()||document.hidden||params.get('tab')!=='customrace'||(params.has('section')&&params.get('section')!=='createCustomRace'))return false;
+ const form=nativeRaceForm();if(!form)return false;
+ // Torn may render the form shell before its fields. Wait rather than consume early.
+ if(['input[name="title"][type="text"]','input[name="minDrivers"]','input[name="maxDrivers"]','input[name="laps"]','input[name="passcode_temp"]','select#select-racing-track','select#select-racing-cars','select#select-allow-upgrades','select#wait-time','input.input-money[type="text"]','input[type="hidden"][name="betAmount"]'].some(s=>form.querySelectorAll(s).length!==1))return false;
+ try{sessionStorage.removeItem(QUICK_INTENT);}catch{return false;}
+ let note;try{note=fillQuickForm(form,id);}catch{note='Could not verify the preset. Check every field manually.';}
+ quickState={...q,prepare:false,preparedNote:note};racingView='quick';panelStamp='';return true;
+}
 function quickLocate(id,q,status){
  if(!quickFresh(id,q)||q.state!=='found'||identity()!==id||!isRacePage())return;
  const c=get('racingCatalog',null),r=q.race,now=Math.floor(Date.now()/1000);if(!quickCandidates([r],c,now).length){status.textContent='Race check expired; check again.';return;}
@@ -1688,13 +1701,14 @@ function renderQuick(body,id){
  body.append(back,el('strong','Quick one-lap race'),el('small','Free, public, one lap. Speedway preferred; start as soon as possible. Final join/start is manual.'));
  const status=el('small','');const fresh=quickFresh(id,q);
  if(quickBusy){body.append(el('small','Checking races...'));return;}
+ if(q?.preparedNote)body.append(el('small',q.preparedNote));
  if(fresh&&q.state==='found'){
   body.append(el('p',q.race.title+' | '+q.race.count+'/'+q.race.max+' drivers | #'+q.race.id),raceViewButton('Find race',()=>quickLocate(id,q,status),true),status);
   const a=racingLink();body.append(a);
  }else if(fresh&&q.state==='empty'){
   body.append(el('small','No suitable race found on the complete checked list. Verify the native list before creating.'));
-  const form=nativeRaceForm();if(form){body.append(raceViewButton('Fill one-lap race',()=>{if(!quickFresh(id,q)||quickState!==q||identity()!==id||nativeRaceForm()!==form)return;const e=quickDraft(id),basic=fillRaceBasics(form,e);status.textContent=basic.startsWith('Basic details filled.')?fillRaceExtras(form,e):basic;},true),status);}
-  else{const a=racingLink();a.href=CREATE_URL;a.textContent='Prepare Speedway race';a.onclick=ev=>{if(!quickFresh(id,q)||identity()!==id||!quickIntent(id,q))ev.preventDefault();};body.append(a);}
+  const form=nativeRaceForm();if(form){body.append(raceViewButton('Fill one-lap race',()=>{if(!quickFresh(id,q)||quickState!==q||identity()!==id||nativeRaceForm()!==form)return;status.textContent=fillQuickForm(form,id);},true),status);}
+  else{const a=racingLink();a.href=CREATE_URL;a.textContent='Prepare Speedway race';a.onclick=ev=>{if(!quickFresh(id,q)||identity()!==id||!quickIntent(id,{...q,prepare:true}))ev.preventDefault();};body.append(a);}
  }else if(fresh&&q.state==='partial'){body.append(el('small','Race list incomplete; cannot safely assume no race exists.'),racingLink());}
  else if(fresh&&q.state==='error')body.append(el('small','Race discovery unavailable; check manually.'),racingLink());
  body.append(raceViewButton('Check one-lap races',()=>void checkQuick(id),true));
@@ -1710,6 +1724,7 @@ function renderRacePage(id,e){
   racePanel?.remove();racePanel=el('details');racePanel.id='rrr-racing-panel';racePanel.className='rrr-panel rrr-race-panel';anchor.parentNode.insertBefore(racePanel,anchor);panelStamp='';
   if(racePanelId!==id){const q=readQuick(id);racingView=q?'quick':'home';if(q)quickState=q;reviewRaceId=null;seasonView='';}racePanelId=id;
  }
+ resumeQuickPrepare(id);
  const now=Date.now(),owner=id===HQ_OWNER&&isHQLeader(id),localRecords=raceStore(id),sharedSnapshots=[...raceSharedCache.values()].filter(c=>c.data.actorId===id&&c.token===get('hqToken','')&&c.epoch===generation&&now-c.at<300000),records=localRecords,watch=owner?raceWatches(id):[];
  if(!owner&&(racingView==='manage'||racingView==='review')){racingView='home';reviewRaceId=null;}
  const ready=watch.filter(w=>w.state==='ready'&&w.record),attention=watch.filter(w=>raceWatchAttention(w,now));
@@ -1718,7 +1733,7 @@ function renderRacePage(id,e){
  const s=e&&discovery?.key===id+':'+e.start+':'+e.name?discovery:null,prepare=!queryBusy&&canPrepareRace(id,e,s,now),locate=!queryBusy&&canLocateRace(id,e,s,now),nativeForm=prepare?nativeRaceForm():null;
  const ruleReady=owner&&(validRules(league(id).rules)||watch.some(w=>validRules(watchEvent(id,w)?.rules))),catalogReady=owner&&get('racingCatalog',null)?.id===id;
  const fresh=Boolean(s&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<300000&&(s.fingerprint===raceFingerprint(e)||(s.state==='unknown'&&!s.fingerprint&&!s.notFound)));
- const stamp=JSON.stringify([racingView,reviewRaceId,owner,month,quickState?.at,quickState?.state,quickFresh(id,quickState),quickBusy,sharedSnapshots.map(c=>[c.data.month,c.data.revision]),e?raceFingerprint(e):null,e?.kind,e?.prize,s?.at,s?.state,fresh,records.map(x=>[x.id,x.at]),watch.map(x=>[x.raceId,x.state,x.note,x.nextAt,raceWatchAttention(x,now)]),queryBusy,prepare,locate,Boolean(nativeForm),ruleReady,catalogReady]);
+ const stamp=JSON.stringify([racingView,reviewRaceId,owner,month,quickState?.at,quickState?.state,quickState?.preparedNote,quickFresh(id,quickState),quickBusy,racingView==='quick'&&Boolean(nativeRaceForm()),sharedSnapshots.map(c=>[c.data.month,c.data.revision]),e?raceFingerprint(e):null,e?.kind,e?.prize,s?.at,s?.state,fresh,records.map(x=>[x.id,x.at]),watch.map(x=>[x.raceId,x.state,x.note,x.nextAt,raceWatchAttention(x,now)]),queryBusy,prepare,locate,Boolean(nativeForm),ruleReady,catalogReady]);
  if(stamp===panelStamp)return;
  // Do not disrupt owner-entered text or a reviewed manual import while its view is open.
  if(racingView==='manage'&&racePanel.querySelector('#rrr-race-manage')&&(racePanel.contains(document.activeElement)&&document.activeElement?.tagName==='INPUT'||racePanel.querySelector('#rrr-race-import')?.dataset.busy==='true'||historyDraft?.busy||racePanel.querySelector('#rrr-history-backfill')?.contains(document.activeElement)))return;
