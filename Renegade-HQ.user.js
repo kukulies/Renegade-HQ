@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.63
+// @version      1.0.64
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -1507,17 +1507,31 @@ function historyCombine(day,heats,rules){
  const rows=[...finish.map((r,i)=>({id:r.id,place:heats.length===2?i+1:r.place,crash:false})),...all.filter(r=>r.crash).map(r=>({id:r.id,place:null,crash:true}))].map(r=>({...r,points:scoreRace(rules,r.crash?'crash':'finish',r.place,n)}));
  return {id:heats[0].id,sourceRaceIds:heats.map(h=>h.id),title:heats[0].title,start:Math.min(...heats.map(h=>h.start)),rules:{...rules},rows,track:heats[0].track};
 }
+// Always expose a selectable plain-text report on explicit request. Some PDA WebViews
+// lack clipboard support or reject it; a manual copy stays available in either case.
+async function copyHistoryReport(value,box,field,note,clipboard,selectCopy,active){
+ if(!active())return;
+ box.hidden=false;field.value=value;
+ note.textContent='If Paste is empty, press and hold the report, then Select All and Copy.';
+ let copied=false;
+ try{if(typeof clipboard?.writeText==='function'){await clipboard.writeText(value);copied=true;}}catch{}
+ if(!active()||field.value!==value)return;
+ if(!copied){try{field.focus();field.select();field.setSelectionRange(0,value.length);copied=selectCopy()===true;}catch{}}
+ if(active()&&field.value===value)note.textContent=copied?'Copied. If Paste is empty, press and hold the report, then Select All and Copy.':'Copy automatically unavailable. Press and hold the report, then Select All and Copy.';
+}
 let historyDraft=null;
 function renderHistoryBackfill(body,id){
  if(id!==HQ_OWNER||identity()!==id||!isHQLeader(id))return;
  const epoch=generation,key=get('key',''),rules=league(id).rules,stamp=JSON.stringify(rules);
  if(historyDraft?.id!==id||historyDraft.epoch!==epoch||historyDraft.key!==key||historyDraft.stamp!==stamp)historyDraft={id,epoch,key,stamp,raw:decemberHistory.map(([d])=>d+': '+(d===1?'21809066':d===18?'22039349':'')).join('\n'),heats:new Map(),busy:false,status:'',records:[]};
- const state=historyDraft,section=el('details'),input=el('textarea'),status=el('p'),preview=el('div'),check=el('button','Check historical races'),discover=el('button','Find IDs in my race history'),copy=el('button','Copy reconciliation');
- section.id='rrr-history-backfill';section.open=state.open===true;section.ontoggle=()=>{state.open=section.open;};input.value=state.raw;input.rows=12;input.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit';input.setAttribute('aria-label','December race IDs by day');check.type=copy.type=discover.type='button';
+ const state=historyDraft,section=el('details'),input=el('textarea'),status=el('p'),preview=el('div'),check=el('button','Check historical races'),discover=el('button','Find IDs in my race history'),copy=el('button','Copy reconciliation'),exportBox=el('div'),exportField=el('textarea'),exportNote=el('p');
+ section.id='rrr-history-backfill';section.open=state.open===true;section.ontoggle=()=>{state.open=section.open;};input.value=state.raw;input.rows=12;input.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit';input.setAttribute('aria-label','December race IDs by day');check.type=copy.type=discover.type='button';exportBox.hidden=true;exportField.readOnly=true;exportField.rows=12;exportField.setAttribute('aria-label','Selectable December reconciliation report');exportField.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit;user-select:text;-webkit-user-select:text';exportBox.append(exportNote,exportField);
+ function reportText(){const names=raceNames(id),lines=raceStandings(state.records,'2026-12').map(a=>(names.get(a.id)||'#'+a.id)+' ['+a.id+'] | '+a.races+' starts | '+a.places[0]+' wins | '+a.points+' pts');return ['December reconciliation: '+state.records.length+'/12 dates',state.status,...state.records.map(r=>r.title+' '+r.sourceRaceIds.join(',')),...lines].join('\n');}
  function show(){status.textContent=state.status;preview.replaceChildren();const rows=state.records;preview.append(el('p',rows.length+'/'+decemberHistory.length+' race dates verified. Preview only; no results saved or shared.'));
   for(const r of rows)preview.append(el('div',r.title+' | '+r.track+' | '+r.rows.length+' drivers'+(r.sourceRaceIds.length===2?' | combined heats':'')));
   if(rows.length){const names=raceNames(id);for(const a of raceStandings(rows,'2026-12'))preview.append(el('div',(names.get(a.id)||'#'+a.id)+' | '+a.races+' starts | '+a.points+' pts'));}
-  copy.disabled=!rows.length;check.disabled=discover.disabled=input.disabled=state.busy;}
+  copy.disabled=state.busy||!rows.length;check.disabled=discover.disabled=input.disabled=state.busy;
+  exportBox.hidden=state.busy||!rows.length||!state.exportOpen;exportField.value=exportBox.hidden?'':reportText();exportNote.textContent='Press and hold the report, then Select All and Copy.';}
  const active=()=>historyDraft===state&&identity()===id&&generation===epoch&&get('key','')===key&&JSON.stringify(league(id).rules)===stamp&&isHQLeader(id)&&isRacePage()&&!document.hidden&&section.isConnected;
  input.oninput=()=>{state.raw=input.value;state.records=[];state.status='IDs changed. Check again.';show();};
  discover.onclick=async()=>{if(!active()||state.busy||queryBusy||raceWatchBusy||quickBusy)return;let groups;try{groups=historyParse(state.raw);}catch(e){state.status=e.message;show();return;}state.busy=true;state.status='Looking for missing IDs in your Torn race history...';show();const notes=[];
@@ -1541,8 +1555,8 @@ function renderHistoryBackfill(body,id){
    for(const rec of state.records){const old=raceStore(id).find(r=>r.title===rec.title);if(old&&(old.id!==rec.id||JSON.stringify([...old.rows].sort((a,b)=>a.id-b.id))!==JSON.stringify([...rec.rows].sort((a,b)=>a.id-b.id))))issues.push(rec.title+': differs from local reviewed result');}
    if(active())state.status=issues.length?issues.join(' | '):'All 12 dates checked. Compare totals with the existing December leaderboard before any publication.';
   }catch{if(active())state.status='Race catalog or result service unavailable. Retry only missing checks.';}finally{state.busy=false;if(active())show();}};
- copy.onclick=()=>{if(!active()||!state.records.length)return;const names=raceNames(id),lines=raceStandings(state.records,'2026-12').map(a=>(names.get(a.id)||'#'+a.id)+' ['+a.id+'] | '+a.races+' starts | '+a.places[0]+' wins | '+a.points+' pts');const value=['December reconciliation: '+state.records.length+'/12 dates',state.status,...state.records.map(r=>r.title+' '+r.sourceRaceIds.join(',')),...lines].join('\n');if(navigator.clipboard?.writeText)navigator.clipboard.writeText(value).then(()=>{copy.textContent='Copied';}).catch(()=>{copy.textContent='Copy unavailable';});};
- section.append(el('summary','December historical import preview'),el('small','Enter race IDs by date, two IDs for Dec 16. This checks results only; nothing is published. Missing or conflicting evidence stays unresolved.'),input,discover,check,status,preview,copy);body.append(section);show();
+ copy.onclick=()=>{if(!active()||state.busy||!state.records.length)return;state.exportOpen=true;let clipboard=null;try{clipboard=navigator.clipboard;}catch{};void copyHistoryReport(reportText(),exportBox,exportField,exportNote,clipboard,()=>typeof document.execCommand==='function'&&document.execCommand('copy'),active);};
+ section.append(el('summary','December historical import preview'),el('small','Enter race IDs by date, two IDs for Dec 16. This checks results only; nothing is published. Missing or conflicting evidence stays unresolved.'),input,discover,check,status,preview,copy,exportBox);body.append(section);show();
 }
 
 function renderPublishResults(body,id,records){
