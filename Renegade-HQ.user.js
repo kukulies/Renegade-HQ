@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.64
+// @version      1.0.67
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -1479,6 +1479,7 @@ function renderSharedOneOffs(parent,id){
 }
 // One-time December 2026 historical reconciliation, read-only until the owner approves a separate migration.
 const decemberHistory=Object.freeze([[1,'Speedway'],[2,'Mudpit'],[3,'Uptown'],[7,'Two Islands'],[8,'Commerce'],[9,'Hammerhead'],[10,'Underdog'],[14,'Stone Park'],[15,'Docks'],[16,'Parkland'],[17,'Vector'],[18,'Withdrawal']]);
+const decemberCandidateIds=Object.freeze({1:21809066,2:21825951,3:21839434,7:21893248,8:21908376,9:21917275,10:21929509,14:21987486,15:21996108,16:22017207,17:22027822,18:22039349});
 const historyDate=d=>'2026-12-'+String(d).padStart(2,'0');
 function historyParse(raw){
  const found=new Map(),ids=new Set();
@@ -1494,7 +1495,20 @@ function historyParse(raw){
 }
 function historyHeat(raw,day,track,id,c,rules){
  const meta=raceRecord(raw),result=raceResult(raw,rules),date=historyDate(day),title='R3 league '+date.slice(2);
- if(!meta||!result||meta.id!==id||!c?.tracks?.[track.toLowerCase()]||meta.track!==c.tracks[track.toLowerCase()]||!c?.cars?.trident||meta.car!==c.cars.trident||!meta.stock||meta.laps!==15||meta.fee!==0||meta.max>100||meta.title!==title||new Date(meta.start*1000).toISOString().slice(0,10)!==date)throw Error('Race title, date, car, track or result did not match.');
+ if(!meta)throw Error('Race metadata incomplete or invalid.');
+ const differences=[],compare=(name,expected,actual)=>{if(expected!==actual)differences.push(name+': expected '+expected+'; returned '+actual);};
+ compare('race ID',id,meta.id);compare('official race',false,meta.official);compare('status','finished',meta.status);
+ const trackId=c?.tracks?.[track.toLowerCase()],carId=c?.cars?.trident;
+ if(!trackId)differences.push('track catalog unavailable');else compare('track ID',trackId,meta.track);
+ if(!carId)differences.push('Trident catalog unavailable');else compare('car ID',carId,meta.car);
+ compare('stock only',true,meta.stock);compare('laps',15,meta.laps);compare('entry fee',0,meta.fee);
+ if(meta.max>100)differences.push('driver limit exceeds 100');
+ // Owner supplied native race info for this exact historical race: unpadded day.
+ const firstRaceAlias=day===1&&id===21809066&&meta.id===21809066&&meta.title==='R3 league 26-12-1';
+ if(!firstRaceAlias)compare('title',title,meta.title);
+ compare('date',date,new Date(meta.start*1000).toISOString().slice(0,10));
+ if(!result)differences.push('complete eligible results unavailable');
+ if(differences.length)throw Error(differences.join('; '));
  return {id,day,track,start:meta.start,title,rows:result.rows.map(r=>({...r,time:r.crash?null:raw.results.find(x=>x.driver_id===r.id).race_time}))};
 }
 function historyCombine(day,heats,rules){
@@ -1507,7 +1521,14 @@ function historyCombine(day,heats,rules){
  const rows=[...finish.map((r,i)=>({id:r.id,place:heats.length===2?i+1:r.place,crash:false})),...all.filter(r=>r.crash).map(r=>({id:r.id,place:null,crash:true}))].map(r=>({...r,points:scoreRace(rules,r.crash?'crash':'finish',r.place,n)}));
  return {id:heats[0].id,sourceRaceIds:heats.map(h=>h.id),title:heats[0].title,start:Math.min(...heats.map(h=>h.start)),rules:{...rules},rows,track:heats[0].track};
 }
-// Always expose a selectable plain-text report on explicit request. Some PDA WebViews
+// Compare the actual scoring fields rather than JSON object insertion order.
+function historyRowsMatch(a,b){
+ if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
+ const ordered=rows=>[...rows].sort((x,y)=>x.id-y.id);
+ const left=ordered(a),right=ordered(b);
+ return left.every((x,i)=>['id','place','points','crash'].every(k=>x[k]===right[i][k]));
+}
+// Keep a selectable plain-text report visible after any completed check. Some PDA WebViews
 // lack clipboard support or reject it; a manual copy stays available in either case.
 async function copyHistoryReport(value,box,field,note,clipboard,selectCopy,active){
  if(!active())return;
@@ -1519,19 +1540,20 @@ async function copyHistoryReport(value,box,field,note,clipboard,selectCopy,activ
  if(!copied){try{field.focus();field.select();field.setSelectionRange(0,value.length);copied=selectCopy()===true;}catch{}}
  if(active()&&field.value===value)note.textContent=copied?'Copied. If Paste is empty, press and hold the report, then Select All and Copy.':'Copy automatically unavailable. Press and hold the report, then Select All and Copy.';
 }
+function historyReportReady(state){return !state.busy&&(state.records.length>0||Boolean(state.status));}
 let historyDraft=null;
 function renderHistoryBackfill(body,id){
  if(id!==HQ_OWNER||identity()!==id||!isHQLeader(id))return;
  const epoch=generation,key=get('key',''),rules=league(id).rules,stamp=JSON.stringify(rules);
- if(historyDraft?.id!==id||historyDraft.epoch!==epoch||historyDraft.key!==key||historyDraft.stamp!==stamp)historyDraft={id,epoch,key,stamp,raw:decemberHistory.map(([d])=>d+': '+(d===1?'21809066':d===18?'22039349':'')).join('\n'),heats:new Map(),busy:false,status:'',records:[]};
+ if(historyDraft?.id!==id||historyDraft.epoch!==epoch||historyDraft.key!==key||historyDraft.stamp!==stamp)historyDraft={id,epoch,key,stamp,raw:decemberHistory.map(([d])=>d+': '+(decemberCandidateIds[d]||'')).join('\n'),heats:new Map(),busy:false,status:'',records:[]};
  const state=historyDraft,section=el('details'),input=el('textarea'),status=el('p'),preview=el('div'),check=el('button','Check historical races'),discover=el('button','Find IDs in my race history'),copy=el('button','Copy reconciliation'),exportBox=el('div'),exportField=el('textarea'),exportNote=el('p');
  section.id='rrr-history-backfill';section.open=state.open===true;section.ontoggle=()=>{state.open=section.open;};input.value=state.raw;input.rows=12;input.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit';input.setAttribute('aria-label','December race IDs by day');check.type=copy.type=discover.type='button';exportBox.hidden=true;exportField.readOnly=true;exportField.rows=12;exportField.setAttribute('aria-label','Selectable December reconciliation report');exportField.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit;user-select:text;-webkit-user-select:text';exportBox.append(exportNote,exportField);
- function reportText(){const names=raceNames(id),lines=raceStandings(state.records,'2026-12').map(a=>(names.get(a.id)||'#'+a.id)+' ['+a.id+'] | '+a.races+' starts | '+a.places[0]+' wins | '+a.points+' pts');return ['December reconciliation: '+state.records.length+'/12 dates',state.status,...state.records.map(r=>r.title+' '+r.sourceRaceIds.join(',')),...lines].join('\n');}
+ function reportText(){const names=raceNames(id),lines=raceStandings(state.records,'2026-12').map(a=>(names.get(a.id)||'#'+a.id)+' ['+a.id+'] | '+a.races+' starts | '+a.places[0]+' wins | '+a.points+' pts');return ['December reconciliation: '+state.records.length+'/12 dates',state.status,...(()=>{try{return historyParse(state.raw).map(g=>'Dec '+g.day+': '+(g.ids.join(', ')||'missing'));}catch{return ['Race ID input needs correction'];}})(),...state.records.map(r=>r.title+' '+r.sourceRaceIds.join(',')),...lines].join('\n');}
  function show(){status.textContent=state.status;preview.replaceChildren();const rows=state.records;preview.append(el('p',rows.length+'/'+decemberHistory.length+' race dates verified. Preview only; no results saved or shared.'));
   for(const r of rows)preview.append(el('div',r.title+' | '+r.track+' | '+r.rows.length+' drivers'+(r.sourceRaceIds.length===2?' | combined heats':'')));
   if(rows.length){const names=raceNames(id);for(const a of raceStandings(rows,'2026-12'))preview.append(el('div',(names.get(a.id)||'#'+a.id)+' | '+a.races+' starts | '+a.points+' pts'));}
-  copy.disabled=state.busy||!rows.length;check.disabled=discover.disabled=input.disabled=state.busy;
-  exportBox.hidden=state.busy||!rows.length||!state.exportOpen;exportField.value=exportBox.hidden?'':reportText();exportNote.textContent='Press and hold the report, then Select All and Copy.';}
+  const reportReady=historyReportReady(state);copy.disabled=!reportReady;check.disabled=discover.disabled=input.disabled=state.busy;
+  exportBox.hidden=!reportReady;exportBox.style.display=reportReady?'block':'none';exportField.value=reportReady?reportText():'';exportNote.textContent='Reconciliation report: press and hold the text, then Select All and Copy. The button is optional.';}
  const active=()=>historyDraft===state&&identity()===id&&generation===epoch&&get('key','')===key&&JSON.stringify(league(id).rules)===stamp&&isHQLeader(id)&&isRacePage()&&!document.hidden&&section.isConnected;
  input.oninput=()=>{state.raw=input.value;state.records=[];state.status='IDs changed. Check again.';show();};
  discover.onclick=async()=>{if(!active()||state.busy||queryBusy||raceWatchBusy||quickBusy)return;let groups;try{groups=historyParse(state.raw);}catch(e){state.status=e.message;show();return;}state.busy=true;state.status='Looking for missing IDs in your Torn race history...';show();const notes=[];
@@ -1552,11 +1574,11 @@ function renderHistoryBackfill(body,id){
    for(const g of groups){if(!active())return;if(nextRaceWatch(id,Date.now())){issues.push('Paused for live race results; retry missing dates later.');break;}if(g.ids.length!==(g.day===16?2:1)){issues.push('Dec '+g.day+': missing ID(s)');continue;}
     const heats=[];try{for(const rid of g.ids){if(!active())return;const cacheKey=g.day+':'+rid;let h=state.heats.get(cacheKey);if(!h){const res=await api('/v2/racing/'+rid+'/race',key);if(!active())return;h=historyHeat(res.race,g.day,g.track,rid,c,rules);state.heats.set(cacheKey,h);}heats.push(h);}state.records.push(historyCombine(g.day,heats,rules));}catch(e){issues.push('Dec '+g.day+': '+(e.message||'check failed'));}}
    // Preserve on-device existing reviewed records; report conflicts instead of altering them.
-   for(const rec of state.records){const old=raceStore(id).find(r=>r.title===rec.title);if(old&&(old.id!==rec.id||JSON.stringify([...old.rows].sort((a,b)=>a.id-b.id))!==JSON.stringify([...rec.rows].sort((a,b)=>a.id-b.id))))issues.push(rec.title+': differs from local reviewed result');}
+   for(const rec of state.records){const old=raceStore(id).find(r=>r.title===rec.title);if(old&&(old.id!==rec.id||!historyRowsMatch(old.rows,rec.rows)))issues.push(rec.title+': differs from local reviewed result');}
    if(active())state.status=issues.length?issues.join(' | '):'All 12 dates checked. Compare totals with the existing December leaderboard before any publication.';
   }catch{if(active())state.status='Race catalog or result service unavailable. Retry only missing checks.';}finally{state.busy=false;if(active())show();}};
- copy.onclick=()=>{if(!active()||state.busy||!state.records.length)return;state.exportOpen=true;let clipboard=null;try{clipboard=navigator.clipboard;}catch{};void copyHistoryReport(reportText(),exportBox,exportField,exportNote,clipboard,()=>typeof document.execCommand==='function'&&document.execCommand('copy'),active);};
- section.append(el('summary','December historical import preview'),el('small','Enter race IDs by date, two IDs for Dec 16. This checks results only; nothing is published. Missing or conflicting evidence stays unresolved.'),input,discover,check,status,preview,copy,exportBox);body.append(section);show();
+ copy.onclick=()=>{if(!active()||!historyReportReady(state))return;let clipboard=null;try{clipboard=navigator.clipboard;}catch{};void copyHistoryReport(reportText(),exportBox,exportField,exportNote,clipboard,()=>typeof document.execCommand==='function'&&document.execCommand('copy'),active);};
+ section.append(el('summary','December historical import preview'),el('small','Enter race IDs by date, two IDs for Dec 16. This checks results only; nothing is published. Missing or conflicting evidence stays unresolved.'),input,discover,check,status,exportBox,copy,preview);body.append(section);show();
 }
 
 function renderPublishResults(body,id,records){
