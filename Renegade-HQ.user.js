@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RRR Performance Tracker (alpha)
 // @namespace    rrr.local
-// @version      1.0.67
+// @version      1.0.69
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -799,10 +799,14 @@ const keys=Object.keys(mine).sort().reverse();for(const k of keys.slice(53))dele
 function readURL(path){
 const u=new URL(path,'https://api.torn.com');
 if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
-const allowed={'/v2/user/races':['limit','from','to'],'/v2/racing/races':['cat','limit'],'/v2/racing/tracks':[],'/v2/racing/cars':[],'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
+const allowed={'/v2/user/races':['limit','from','to'],'/v2/racing/races':['cat','limit','from','to'],'/v2/racing/tracks':[],'/v2/racing/cars':[],'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
 const names=allowed[u.pathname]||(/^\/v2\/racing\/[1-9]\d{0,11}\/race$/.test(u.pathname)?[]:null)||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
 u.searchParams.delete('key');
-if(u.pathname==='/v2/racing/races'&&(u.searchParams.getAll('cat').length!==1||u.searchParams.get('cat')!=='available'||u.searchParams.getAll('limit').length!==1||u.searchParams.get('limit')!=='100'))throw Error('Unapproved race list request');
+if(u.pathname==='/v2/racing/races'){
+const p=u.searchParams,cat=p.get('cat'),from=Number(p.get('from')),to=Number(p.get('to')),base=Date.UTC(2026,11,16)/1000;
+const fixed=[3300,6900].flatMap(n=>[[base+n,base+n+900],...Array.from({length:3},(_,i)=>[base+n+i*300,base+n+(i+1)*300])]);
+if(p.getAll('cat').length!==1||p.getAll('limit').length!==1||p.get('limit')!=='100'||!(cat==='available'&&!p.has('from')&&!p.has('to')||cat==='custom'&&p.getAll('from').length===1&&p.getAll('to').length===1&&fixed.some(([a,b])=>from===a&&to===b)))throw Error('Unapproved race list request');
+}
 for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
 if(u.pathname==='/v2/user/races'){
 const from=Number(u.searchParams.get('from')),to=Number(u.searchParams.get('to')),allowedDates=[1,2,3,7,8,9,10,14,15,16,17,18].map(d=>Date.UTC(2026,11,d)/1000-1);
@@ -1504,8 +1508,8 @@ function historyHeat(raw,day,track,id,c,rules){
  compare('stock only',true,meta.stock);compare('laps',15,meta.laps);compare('entry fee',0,meta.fee);
  if(meta.max>100)differences.push('driver limit exceeds 100');
  // Owner supplied native race info for this exact historical race: unpadded day.
- const firstRaceAlias=day===1&&id===21809066&&meta.id===21809066&&meta.title==='R3 league 26-12-1';
- if(!firstRaceAlias)compare('title',title,meta.title);
+ const firstRaceAlias=day===1&&id===21809066&&meta.id===21809066&&['R3 league 26-12-1','R3 league 26-12-01'].includes(meta.title.normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\s+/g,' ').trim());
+ if(!firstRaceAlias&&meta.title!==title){compare('title',title,meta.title);if(day===1&&id===21809066)differences.push('title code points: '+Array.from(meta.title).map(x=>x.codePointAt(0).toString(16)).join(' '));}
  compare('date',date,new Date(meta.start*1000).toISOString().slice(0,10));
  if(!result)differences.push('complete eligible results unavailable');
  if(differences.length)throw Error(differences.join('; '));
@@ -1520,6 +1524,36 @@ function historyCombine(day,heats,rules){
  else finish.sort((a,b)=>a.place-b.place);
  const rows=[...finish.map((r,i)=>({id:r.id,place:heats.length===2?i+1:r.place,crash:false})),...all.filter(r=>r.crash).map(r=>({id:r.id,place:null,crash:true}))].map(r=>({...r,points:scoreRace(rules,r.crash?'crash':'finish',r.place,n)}));
  return {id:heats[0].id,sourceRaceIds:heats.map(h=>h.id),title:heats[0].title,start:Math.min(...heats.map(h=>h.start)),rules:{...rules},rows,track:heats[0].track};
+}
+// December 16's original and delayed heats: two bounded public custom-race windows.
+// A full page is not proof of uniqueness; subdivide once and refuse incomplete searches.
+async function findParklandHeats(known,c,read,active){
+ const base=Date.UTC(2026,11,16)/1000,found=[];
+ if(!c?.tracks?.parkland||!c?.cars?.trident)throw Error('Parkland or Trident catalog unavailable');
+ async function scan(from,to,split){
+  if(!active())throw Error('Parkland search paused');
+  const res=await read('/v2/racing/races?cat=custom&limit=100&from='+from+'&to='+to);
+  if(!active())throw Error('Parkland search paused');
+  if(!Array.isArray(res?.races)||res.races.length>100)throw Error('Parkland race list unavailable');
+  if(res.races.length===100||res._metadata?.links?.next){
+   if(!split)throw Error('Parkland race list incomplete; no IDs added');
+   const rows=[];for(let t=from;t<to;t+=300)rows.push(...await scan(t,t+300,false));return rows;
+  }
+  return res.races;
+ }
+ for(const offset of [3300,6900]){
+  const from=base+offset,to=from+900,rows=await scan(from,to,true),matches=new Map();
+  for(const raw of rows){
+   if(raw?.title!=='R3 league 26-12-16')continue;
+   const r=raceRecord(raw);
+   if(!r||r.start<=from||r.start>to)throw Error('Parkland race metadata incomplete or outside requested window; no IDs added');
+   if(!r.official&&r.status==='finished'&&r.track===c.tracks.parkland&&r.car===c.cars.trident&&r.stock&&r.laps===15&&r.fee===0)matches.set(r.id,r);
+  }
+  if(matches.size!==1)throw Error('Parkland '+(offset===3300?'01:00':'02:00')+' window: '+matches.size+' eligible candidates; no IDs added');
+  found.push([...matches.keys()][0]);
+ }
+ if(new Set(found).size!==2||known.some(x=>!found.includes(x)))throw Error('Parkland candidates conflict with known ID; no IDs added');
+ return found;
 }
 // Compare the actual scoring fields rather than JSON object insertion order.
 function historyRowsMatch(a,b){
@@ -1546,9 +1580,9 @@ function renderHistoryBackfill(body,id){
  if(id!==HQ_OWNER||identity()!==id||!isHQLeader(id))return;
  const epoch=generation,key=get('key',''),rules=league(id).rules,stamp=JSON.stringify(rules);
  if(historyDraft?.id!==id||historyDraft.epoch!==epoch||historyDraft.key!==key||historyDraft.stamp!==stamp)historyDraft={id,epoch,key,stamp,raw:decemberHistory.map(([d])=>d+': '+(decemberCandidateIds[d]||'')).join('\n'),heats:new Map(),busy:false,status:'',records:[]};
- const state=historyDraft,section=el('details'),input=el('textarea'),status=el('p'),preview=el('div'),check=el('button','Check historical races'),discover=el('button','Find IDs in my race history'),copy=el('button','Copy reconciliation'),exportBox=el('div'),exportField=el('textarea'),exportNote=el('p');
+ const state=historyDraft,section=el('details'),input=el('textarea'),status=el('p'),preview=el('div'),check=el('button','Check historical races'),discover=el('button','Find missing race IDs'),copy=el('button','Copy reconciliation'),exportBox=el('div'),exportField=el('textarea'),exportNote=el('p');
  section.id='rrr-history-backfill';section.open=state.open===true;section.ontoggle=()=>{state.open=section.open;};input.value=state.raw;input.rows=12;input.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit';input.setAttribute('aria-label','December race IDs by day');check.type=copy.type=discover.type='button';exportBox.hidden=true;exportField.readOnly=true;exportField.rows=12;exportField.setAttribute('aria-label','Selectable December reconciliation report');exportField.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit;user-select:text;-webkit-user-select:text';exportBox.append(exportNote,exportField);
- function reportText(){const names=raceNames(id),lines=raceStandings(state.records,'2026-12').map(a=>(names.get(a.id)||'#'+a.id)+' ['+a.id+'] | '+a.races+' starts | '+a.places[0]+' wins | '+a.points+' pts');return ['December reconciliation: '+state.records.length+'/12 dates',state.status,...(()=>{try{return historyParse(state.raw).map(g=>'Dec '+g.day+': '+(g.ids.join(', ')||'missing'));}catch{return ['Race ID input needs correction'];}})(),...state.records.map(r=>r.title+' '+r.sourceRaceIds.join(',')),...lines].join('\n');}
+ function reportText(){const names=raceNames(id),lines=raceStandings(state.records,'2026-12').map(a=>(names.get(a.id)||'#'+a.id)+' ['+a.id+'] | '+a.races+' starts | '+a.places[0]+' wins | '+a.points+' pts');return ['December reconciliation: '+state.records.length+'/12 dates | owner build 1.0.69',state.status,...(()=>{try{return historyParse(state.raw).map(g=>'Dec '+g.day+': '+(g.ids.join(', ')||'missing'));}catch{return ['Race ID input needs correction'];}})(),...state.records.map(r=>r.title+' '+r.sourceRaceIds.join(',')),...lines].join('\n');}
  function show(){status.textContent=state.status;preview.replaceChildren();const rows=state.records;preview.append(el('p',rows.length+'/'+decemberHistory.length+' race dates verified. Preview only; no results saved or shared.'));
   for(const r of rows)preview.append(el('div',r.title+' | '+r.track+' | '+r.rows.length+' drivers'+(r.sourceRaceIds.length===2?' | combined heats':'')));
   if(rows.length){const names=raceNames(id);for(const a of raceStandings(rows,'2026-12'))preview.append(el('div',(names.get(a.id)||'#'+a.id)+' | '+a.races+' starts | '+a.points+' pts'));}
@@ -1556,8 +1590,16 @@ function renderHistoryBackfill(body,id){
   exportBox.hidden=!reportReady;exportBox.style.display=reportReady?'block':'none';exportField.value=reportReady?reportText():'';exportNote.textContent='Reconciliation report: press and hold the text, then Select All and Copy. The button is optional.';}
  const active=()=>historyDraft===state&&identity()===id&&generation===epoch&&get('key','')===key&&JSON.stringify(league(id).rules)===stamp&&isHQLeader(id)&&isRacePage()&&!document.hidden&&section.isConnected;
  input.oninput=()=>{state.raw=input.value;state.records=[];state.status='IDs changed. Check again.';show();};
- discover.onclick=async()=>{if(!active()||state.busy||queryBusy||raceWatchBusy||quickBusy)return;let groups;try{groups=historyParse(state.raw);}catch(e){state.status=e.message;show();return;}state.busy=true;state.status='Looking for missing IDs in your Torn race history...';show();const notes=[];
+ discover.onclick=async()=>{if(!active()||state.busy||queryBusy||raceWatchBusy||quickBusy)return;let groups;try{groups=historyParse(state.raw);}catch(e){state.status=e.message;show();return;}state.busy=true;state.status='Looking for missing race IDs...';show();const notes=[];
   try{for(const g of groups){if(!active())return;if(nextRaceWatch(id,Date.now())){notes.push('Paused for live race results; retry missing dates later.');break;}const needed=g.day===16?2:1;if(g.ids.length===needed)continue;
+   if(g.day===16){
+    try{let c=get('racingCatalog',null);const searchActive=()=>active()&&!nextRaceWatch(id,Date.now())&&!queryBusy&&!raceWatchBusy&&!quickBusy;
+     if(c?.id!==id||!c.tracks||!c.cars||Date.now()-c.at>7*DAY){if(!searchActive())throw Error('Parkland search paused');const t=await api('/v2/racing/tracks',key);if(!searchActive())throw Error('Parkland search paused');const a=await api('/v2/racing/cars',key);if(!searchActive())throw Error('Parkland search paused');c={id,at:Date.now(),...raceCatalog(t,a)};set('racingCatalog',c);}
+     const ids=await findParklandHeats(g.ids,c,path=>api(path,key),searchActive);if(!active())return;if(ids.some(x=>groups.some(other=>other!==g&&other.ids.includes(x))))throw Error('Parkland ID already used on another date');g.ids=ids;notes.push('Dec 16: both candidate IDs located; check results');
+     state.raw=groups.map(x=>x.day+': '+x.ids.join(', ')).join('\n');input.value=state.raw;
+    }catch(e){if(!active())return;notes.push('Dec 16: '+(e.message||'Parkland search unavailable'));}
+    continue;
+   }
    const date=historyDate(g.day),from=Date.parse(date+'T00:00:00Z')/1000-1,to=from+86400,title='R3 league '+date.slice(2);
    const res=await api('/v2/user/races?limit=100&from='+from+'&to='+to,key);if(!active())return;
    if(!Array.isArray(res.races)||res.races.length>=100||res._metadata?.links?.next){notes.push('Dec '+g.day+': history incomplete');continue;}
