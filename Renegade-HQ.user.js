@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         RRR Performance Tracker (alpha)
+// @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.71
+// @version      1.0.72
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -1118,7 +1118,7 @@ const due=(e,now,lead)=>Boolean(e&&e.start>now&&e.start-now<=lead*60);
 const isRacePage=()=>location.pathname==='/page.php'&&new URLSearchParams(location.search).get('sid')==='racing';
 let racingView='home',reviewRaceId=null;
 let card=null,cardKey='',highlight=null,highlightStyles=[],tickAt=0,racePanel=null,racePanelId=null,discovery=null,queryBusy=false,queryAt=0,scanContext='',seasonView='',panelStamp='';
-function clearHighlight(){clearPasscodeAssist();for(const [node,outline,offset] of highlightStyles){node.style.outline=outline;node.style.outlineOffset=offset;}highlightStyles=[];highlight=null;}
+function clearHighlight(){quickHighlight=null;clearPasscodeAssist();for(const [node,outline,offset] of highlightStyles){node.style.outline=outline;node.style.outlineOffset=offset;}highlightStyles=[];highlight=null;}
 function clearReminder(){card?.remove();card=null;cardKey='';clearHighlight();}
 function clear(){historyDraft=null;raceSharedCache.clear();raceSharedAttempt.clear();guestAccess=null;clearQuick();racingView='home';reviewRaceId=null;watchDraft=null;forgetRaceFindIntent();clearReminder();racePanel?.remove();racePanel=null;racePanelId=null;panelStamp='';discovery=null;scanContext='';queryAt=0;seasonView='';}
 function mark(e,id){set('racingSeen',{id,start:e.start,name:e.name});}
@@ -1242,13 +1242,14 @@ function locateNativeRace(root,e,r){
  const rows=nativeRaceRows(root);
  if(!rows.length)return {note:'Custom Events list is not loaded.',needsList:true};
  const clean=v=>String(v||'').replace(/\s+/g,' ').trim(),field=(row,selector,alternate)=>row.querySelector(selector)||row.querySelector(alternate),names=row=>[...new Set([...row.querySelectorAll('ul.event-info > li.name'),...row.querySelectorAll('.event-info > .name')])],ids=row=>Array.from(row.querySelectorAll('form.join-password-form[id]')).map(f=>f.id).filter(v=>/^joinPasswordForm\d+$/.test(v));
- const matching=rows.filter(row=>names(row).some(x=>clean(x.textContent)===e.name)),byId=rows.filter(row=>ids(row).includes('joinPasswordForm'+r.id));
- if(matching.length!==1||byId.length>1||(byId.length===1&&byId[0]!==matching[0]))return {note:matching.length>1?'Multiple native rows share this title. Verify manually.':'Race not found in this native list. Refresh the list and check again. (Rows: '+rows.length+', title matches: '+matching.length+', ID matches: '+byId.length+')'};
- const row=matching[0],rowIds=ids(row),idVerified=byId.length===1&&rowIds.length===1;
+ const title=v=>e.quick?quickTitle(clean(v)):clean(v);
+ const matching=rows.filter(row=>names(row).some(x=>title(x.textContent)===title(e.name))),byId=rows.filter(row=>ids(row).includes('joinPasswordForm'+r.id));
+ if((matching.length!==1&&!(e.quick&&byId.length===1&&matching.includes(byId[0])))||byId.length>1||(byId.length===1&&!matching.includes(byId[0])))return {note:matching.length>1?'Multiple native rows share this title. Verify manually.':'Race not found in this native list. Refresh the list and check again. (Rows: '+rows.length+', title matches: '+matching.length+', ID matches: '+byId.length+')'};
+ const row=e.quick&&byId.length===1?byId[0]:matching[0],rowIds=ids(row),idVerified=byId.length===1&&rowIds.length===1;
  if(rowIds.length&&!idVerified)return {note:'Native race ID differs or is ambiguous. Verify manually.'};
  const drivers=field(row,'ul.event-info > li.drivers','.event-info > .drivers'),count=drivers?.textContent.match(/(\d+)\s*\/\s*(\d+)/),track=field(row,'li.track','.track'),car=field(row,'li.car','.car'),join=field(row,'ul.event-info > li.join a','.event-info > .join a');
  if(!count||Number(count[2])!==r.max||Number(count[1])>=Number(count[2]))return {note:'Native race capacity changed or race is full. Check again.'};
- if(!track||clean(track.textContent)!==e.track+' ('+e.laps+' '+(e.laps===1?'lap':'laps')+')'||!car||!(clean(car.textContent)===e.car||clean(car.textContent).startsWith(e.car+' '))||!join||join.getAttribute('aria-disabled')==='true')return {note:'Native race settings or join control could not be verified. Check manually.'};
+ if(!track||clean(track.textContent)!==e.track+' ('+e.laps+' '+(e.laps===1?'lap':'laps')+')'||!car||!(e.quick&&idVerified&&!e.car?Boolean(clean(car.textContent)):Boolean(e.car)&&(clean(car.textContent)===e.car||clean(car.textContent).startsWith(e.car+' ')))||!join||join.getAttribute('aria-disabled')==='true')return {note:'Native race settings or join control could not be verified. Check manually.'};
  if(!idVerified){
   const fee=field(row,'ul.event-info > li.fee','.event-info > .fee'),fm=clean(fee?.textContent).match(/\$\s*([\d,.]+)\s*([kmb])?$/i),value=fm?Number(fm[1].replace(/,/g,''))*({k:1000,m:1000000,b:1000000000}[String(fm[2]||'').toLowerCase()]||1):NaN;
   const protectedRow=Boolean(row.classList?.contains('protected')||row.querySelector('.password.protected'));
@@ -1648,7 +1649,7 @@ function renderPublishResults(body,id,records){
 }
 
 // Explicit one-lap helper. Read-only API discovery; no automatic game actions.
-let quickState=null,quickBusy=false;
+let quickState=null,quickBusy=false,quickHighlight=null,quickRetry=null,quickRun=0;
 const QUICK_INTENT='rrr.quickRaceIntent';
 function quickCandidates(rows,c,now){
  const speed=c?.tracks?.speedway;
@@ -1656,18 +1657,50 @@ function quickCandidates(rows,c,now){
 }
 function quickIntent(id,state){try{sessionStorage.setItem(QUICK_INTENT,JSON.stringify({id,until:Date.now()+90000,state}));return true;}catch{return false;}}
 function readQuick(id){try{const p=JSON.parse(sessionStorage.getItem(QUICK_INTENT)||'null');if(p?.id!==id||p.until<Date.now()||p.until>Date.now()+90000||!p.state||Date.now()-p.state.at>90000){sessionStorage.removeItem(QUICK_INTENT);return null;}return p.state;}catch{return null;}}
-function clearQuick(){quickState=null;try{sessionStorage.removeItem(QUICK_INTENT);}catch{}}
-async function checkQuick(id){
+function forgetQuickIntent(){if(quickRetry!==null){clearTimeout(quickRetry);quickRetry=null;}try{sessionStorage.removeItem(QUICK_INTENT);}catch{}}
+function clearQuick(){quickRun++;quickState=null;if(quickHighlight)clearHighlight();quickHighlight=null;forgetQuickIntent();}
+function quickTitle(value){return String(value||'').replace(/&(?:#0*39|#x0*27|apos|quot|amp|lt|gt);/gi,m=>({'apos':"'",'quot':'"','amp':'&','lt':'<','gt':'>'}[m.slice(1,-1).toLowerCase()]||"'")).replace(/\s+/g,' ').trim();}
+function quickEligible(id,q){return quickFresh(id,q)&&q.state==='found'&&quickCandidates([q.race],get('racingCatalog',null),Math.floor(Date.now()/1000)).length===1;}
+function quickNote(q,note){quickState={...q,locate:false,locateNote:note};racingView='quick';panelStamp='';}
+function quickNative(id,q){
+ const c=get('racingCatalog',null),r=q.race;
+ if(c?.id!==id)return {note:'Race catalog changed; check again.'};
+ const track=Object.entries(c.tracks||{}).find(([,v])=>v===r.track)?.[0],vehicle=Object.entries(c.cars||{}).find(([,v])=>v===r.car)?.[0];
+ const trackName=tracks.find(t=>t.toLowerCase()===track);
+ let carName=cars.find(t=>t.toLowerCase()===vehicle);
+ if(r.car===null){const cl=String(r.carClass??'').trim().toUpperCase();carName=!cl||cl==='ANY'||cl==='ANY CLASS'?'Any Class':/^[A-E]$/.test(cl)?'Class '+cl:'';}
+ if(!trackName)return {note:'Track could not be verified.'};
+ const e={...quickDraft(id),name:quickTitle(r.title),track:trackName,car:carName?(r.stock?'Stock ':'')+carName:'',maxDrivers:r.max,minDrivers:r.min,start:r.start};
+ return nativeRaceResult(e,{race:r});
+}
+function finishQuickLocate(id,q,result){
+ if(!result.row||!focusNativeRace(result))return false;
+ quickHighlight=q;forgetQuickIntent();quickNote(q,'Race highlighted. Verify the native race and join manually.');return true;
+}
+function resumeQuickLocate(id){
+ const q=readQuick(id);
+ if(!q?.locate)return false;
+ if(racingView!=='quick'){forgetQuickIntent();return false;}
+ if(identity()!==id||document.hidden||!isRacePage()){forgetQuickIntent();return false;}
+ // The old page may render again before navigation commits; retain the bounded intent.
+ if(new URLSearchParams(location.search).get('tab')!=='customrace'){if(Date.now()<q.locateUntil)return true;forgetQuickIntent();return false;}
+ if(!quickEligible(id,q)){forgetQuickIntent();quickNote(q,'Race is no longer confirmed available. Check again.');return false;}
+ const result=quickNative(id,q);
+ if(finishQuickLocate(id,q,result))return false;
+ if(Number.isFinite(q.locateUntil)&&Date.now()<q.locateUntil&&q.locateUntil<=Date.now()+8000){if(quickRetry===null)quickRetry=setTimeout(()=>{quickRetry=null;if(identity()===id&&!document.hidden&&isRacePage())renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));},500);return true;}
+ forgetQuickIntent();quickNote(q,(result.note||'Race could not be highlighted.')+' Check race #'+q.race.id+' manually or check again.');return false;
+}
+async function checkQuick(id,find=false){
  if(quickBusy||queryBusy||raceWatchBusy||identity()!==id||!isRacePage()||document.hidden)return;
- const key=get('key',''),epoch=generation,active=()=>identity()===id&&get('key','')===key&&generation===epoch&&isRacePage()&&!document.hidden;
- quickBusy=true;quickState={id,at:Date.now(),state:'checking'};panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));
+ const key=get('key',''),epoch=generation,run=++quickRun,active=()=>quickRun===run&&identity()===id&&get('key','')===key&&generation===epoch&&isRacePage()&&!document.hidden&&racingView==='quick';
+ forgetQuickIntent();clearHighlight();quickHighlight=null;quickBusy=true;quickState={id,at:Date.now(),state:'checking'};panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));
  try{
  let c=get('racingCatalog',null);if(c?.id!==id||Date.now()-c.at>7*DAY||!c.tracks||!c.cars){const t=await api('/v2/racing/tracks',key);if(!active())return;const a=await api('/v2/racing/cars',key);if(!active())return;c={id,at:Date.now(),...raceCatalog(t,a)};set('racingCatalog',c);}
  const v=await api('/v2/racing/races?cat=available&limit=100',key);if(!active())return;
  if(!Array.isArray(v.races)||v.races.length>100)throw Error();const rows=v.races.map(raceRecord),partial=v.races.length===100||rows.some(x=>!x)||Boolean(v._metadata?.links?.next);
  const candidates=quickCandidates(rows,c,Math.floor(Date.now()/1000)),r=candidates[0];
  quickState={id,at:Date.now(),state:r?'found':partial?'partial':'empty',race:r||null};
- }catch{if(active())quickState={id,at:Date.now(),state:'error'};}finally{quickBusy=false;if(active()){panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}}
+ }catch{if(active())quickState={id,at:Date.now(),state:'error'};}finally{quickBusy=false;if(active()&&racingView==='quick'){const navigating=find&&quickEligible(id,quickState)&&quickLocate(id,quickState,false);if(!navigating){panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}}}
 }
 function quickDraft(id){return {start:Math.floor(Date.now()/1000)+60,name:'R3 One Lap',track:'Speedway',car:'Any Class',laps:1,maxDrivers:100,minDrivers:2,fee:0,password:'',kind:'oneOff',quick:true,hostId:id};}
 function quickFresh(id,q){return q&&q.id===id&&Number.isFinite(q.at)&&q.at<=Date.now()&&Date.now()-q.at<90000;}
@@ -1684,16 +1717,17 @@ function resumeQuickPrepare(id){
  let note;try{note=fillQuickForm(form,id);}catch{note='Could not verify the preset. Check every field manually.';}
  quickState={...q,prepare:false,preparedNote:note};racingView='quick';panelStamp='';return true;
 }
-function quickLocate(id,q,status){
- if(!quickFresh(id,q)||q.state!=='found'||identity()!==id||!isRacePage())return;
- const c=get('racingCatalog',null),r=q.race,now=Math.floor(Date.now()/1000);if(!quickCandidates([r],c,now).length){status.textContent='Race check expired; check again.';return;}
- const track=Object.entries(c?.tracks||{}).find(([,v])=>v===r.track)?.[0],car=Object.entries(c?.cars||{}).find(([,v])=>v===r.car)?.[0];
- const trackName=tracks.find(t=>t.toLowerCase()===track),carName=cars.find(t=>t.toLowerCase()===car);
- if(!trackName||!carName){status.textContent='Open Custom Races and verify race #'+r.id+' manually; native vehicle could not be verified.';return;}
- const e={...quickDraft(id),name:r.title,track:trackName,car:(r.stock?'Stock ':'')+carName,maxDrivers:r.max,minDrivers:r.min,start:r.start};
- const result=nativeRaceResult(e,{race:r});if(result.row&&focusNativeRace(result)){status.textContent='Race highlighted. Verify and join manually.';return;}
- if(result.needsList){if(quickIntent(id,q)){location.assign(URL);return;}}
- status.textContent=result.note+' Check race #'+r.id+' manually.';
+function quickLocate(id,q,recheck=true){
+ if(identity()!==id||!isRacePage()||document.hidden||racingView!=='quick'||quickBusy||queryBusy||raceWatchBusy)return;
+ if(!quickEligible(id,q)){if(recheck)void checkQuick(id,true);else quickNote(q,'Race is no longer confirmed available. Check again.');return;}
+ clearHighlight();quickHighlight=null;forgetQuickIntent();
+ const result=quickNative(id,q);
+ if(finishQuickLocate(id,q,result))return;
+ // Even a loaded list can be from the wrong native tab. Navigate once, then retry boundedly.
+ const next={...q,locate:true,locateUntil:Math.min(Date.now()+8000,q.at+90000,q.race.joinUntil*1000)};
+ if(!quickIntent(id,next)){quickNote(q,'Could not retain race selection. Open Custom Races manually.');return;}
+ quickState=next;
+ if(location.href===URL)location.reload();else location.assign(URL);return true;
 }
 function renderQuick(body,id){
  const q=quickState||readQuick(id);if(q&&!quickState)quickState=q;
@@ -1702,8 +1736,10 @@ function renderQuick(body,id){
  const status=el('small','');const fresh=quickFresh(id,q);
  if(quickBusy){body.append(el('small','Checking races...'));return;}
  if(q?.preparedNote)body.append(el('small',q.preparedNote));
+ if(q?.locateNote)body.append(el('small',q.locateNote));
+ if(q?.locate)body.append(el('small','Locating race in Custom Races...'));
  if(fresh&&q.state==='found'){
-  body.append(el('p',q.race.title+' | '+q.race.count+'/'+q.race.max+' drivers | #'+q.race.id),raceViewButton('Find race',()=>quickLocate(id,q,status),true),status);
+  body.append(el('p',quickTitle(q.race.title)+' | '+q.race.count+'/'+q.race.max+' drivers | #'+q.race.id),raceViewButton('Find race',()=>{if(quickLocate(id,q))return;panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));},true),status);
   const a=racingLink();body.append(a);
  }else if(fresh&&q.state==='empty'){
   body.append(el('small','No suitable race found on the complete checked list. Verify the native list before creating.'));
@@ -1711,7 +1747,7 @@ function renderQuick(body,id){
   else{const a=racingLink();a.href=CREATE_URL;a.textContent='Prepare Speedway race';a.onclick=ev=>{if(!quickFresh(id,q)||identity()!==id||!quickIntent(id,{...q,prepare:true}))ev.preventDefault();};body.append(a);}
  }else if(fresh&&q.state==='partial'){body.append(el('small','Race list incomplete; cannot safely assume no race exists.'),racingLink());}
  else if(fresh&&q.state==='error')body.append(el('small','Race discovery unavailable; check manually.'),racingLink());
- body.append(raceViewButton('Check one-lap races',()=>void checkQuick(id),true));
+ body.append(raceViewButton('Check one-lap races',()=>void checkQuick(id,true),true));
 }
 
 function raceViewButton(label,fn,primary=false){const b=el('button',label);b.type='button';if(primary)b.className='rrr-race-primary';b.onclick=fn;return b;}
@@ -1725,6 +1761,7 @@ function renderRacePage(id,e){
   if(racePanelId!==id){const q=readQuick(id);racingView=q?'quick':'home';if(q)quickState=q;reviewRaceId=null;seasonView='';}racePanelId=id;
  }
  resumeQuickPrepare(id);
+ resumeQuickLocate(id);
  const now=Date.now(),owner=id===HQ_OWNER&&isHQLeader(id),localRecords=raceStore(id),sharedSnapshots=[...raceSharedCache.values()].filter(c=>c.data.actorId===id&&c.token===get('hqToken','')&&c.epoch===generation&&now-c.at<300000),records=localRecords,watch=owner?raceWatches(id):[];
  if(!owner&&(racingView==='manage'||racingView==='review')){racingView='home';reviewRaceId=null;}
  const ready=watch.filter(w=>w.state==='ready'&&w.record),attention=watch.filter(w=>raceWatchAttention(w,now));
@@ -1733,7 +1770,7 @@ function renderRacePage(id,e){
  const s=e&&discovery?.key===id+':'+e.start+':'+e.name?discovery:null,prepare=!queryBusy&&canPrepareRace(id,e,s,now),locate=!queryBusy&&canLocateRace(id,e,s,now),nativeForm=prepare?nativeRaceForm():null;
  const ruleReady=owner&&(validRules(league(id).rules)||watch.some(w=>validRules(watchEvent(id,w)?.rules))),catalogReady=owner&&get('racingCatalog',null)?.id===id;
  const fresh=Boolean(s&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<300000&&(s.fingerprint===raceFingerprint(e)||(s.state==='unknown'&&!s.fingerprint&&!s.notFound)));
- const stamp=JSON.stringify([racingView,reviewRaceId,owner,month,quickState?.at,quickState?.state,quickState?.preparedNote,quickFresh(id,quickState),quickBusy,racingView==='quick'&&Boolean(nativeRaceForm()),sharedSnapshots.map(c=>[c.data.month,c.data.revision]),e?raceFingerprint(e):null,e?.kind,e?.prize,s?.at,s?.state,fresh,records.map(x=>[x.id,x.at]),watch.map(x=>[x.raceId,x.state,x.note,x.nextAt,raceWatchAttention(x,now)]),queryBusy,prepare,locate,Boolean(nativeForm),ruleReady,catalogReady]);
+ const stamp=JSON.stringify([racingView,reviewRaceId,owner,month,quickState?.at,quickState?.state,quickState?.preparedNote,quickState?.locateNote,quickState?.locate,quickFresh(id,quickState),quickBusy,racingView==='quick'&&Boolean(nativeRaceForm()),sharedSnapshots.map(c=>[c.data.month,c.data.revision]),e?raceFingerprint(e):null,e?.kind,e?.prize,s?.at,s?.state,fresh,records.map(x=>[x.id,x.at]),watch.map(x=>[x.raceId,x.state,x.note,x.nextAt,raceWatchAttention(x,now)]),queryBusy,prepare,locate,Boolean(nativeForm),ruleReady,catalogReady]);
  if(stamp===panelStamp)return;
  // Do not disrupt owner-entered text or a reviewed manual import while its view is open.
  if(racingView==='manage'&&racePanel.querySelector('#rrr-race-manage')&&(racePanel.contains(document.activeElement)&&document.activeElement?.tagName==='INPUT'||racePanel.querySelector('#rrr-race-import')?.dataset.busy==='true'||historyDraft?.busy||racePanel.querySelector('#rrr-history-backfill')?.contains(document.activeElement)))return;
@@ -1806,7 +1843,7 @@ if(document.hidden||!safeBadgeLocation(location.pathname,location.search)){clear
 if(!isRacePage()&&racePanel){forgetRaceFindIntent();clearHighlight();racePanel.remove();racePanel=null;panelStamp='';}
 if(!force&&Date.now()-tickAt<15000)return;tickAt=Date.now();
 const now=Math.floor(Date.now()/1000),e=upcoming(id,now);
-if(isRacePage()){if(card)clearReminder();if(highlight&&(!highlight.isConnected||!canLocateRace(id,e,discovery,Date.now())))clearHighlight();const seeking=resumeRaceFind(id,e);renderRacePage(id,e);if(!seeking&&!quickBusy&&!historyDraft?.busy&&racingView!=='quick'&&(prefs(id).enabled||id===HQ_OWNER)&&due(e,now,prefs(id).lead))void scanRace(id,e);if(!seeking&&!quickBusy&&!historyDraft?.busy)void pollRaceWatch(id);return;}
+if(isRacePage()){if(card)clearReminder();if(highlight&&(!highlight.isConnected||!(quickHighlight?quickEligible(id,quickHighlight):canLocateRace(id,e,discovery,Date.now())))){clearHighlight();quickHighlight=null;}const seeking=resumeRaceFind(id,e);renderRacePage(id,e);if(!seeking&&!quickBusy&&!historyDraft?.busy&&racingView!=='quick'&&(prefs(id).enabled||id===HQ_OWNER)&&due(e,now,prefs(id).lead))void scanRace(id,e);if(!seeking&&!quickBusy&&!historyDraft?.busy)void pollRaceWatch(id);return;}
 if(!due(e,now,prefs(id).lead)){clearReminder();return;}
 void scanRace(id,e);clearHighlight();
 if(seen(e,id)||document.getElementById('rrr-stack-preview')||document.querySelector('.rrr-oc')){if(card){card.remove();card=null;cardKey='';}return;}
