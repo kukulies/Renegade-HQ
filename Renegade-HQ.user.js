@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.73
+// @version      1.0.74
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -1151,6 +1151,7 @@ function watchEvent(id,w){const a=scheduledEvents(id).filter(e=>leagueEvent(e)&&
 function trackRaceResult(id,e,rid){
  if(id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||!leagueEvent(e)||!positiveId(rid)||rid>999999999999)return 'Not an eligible saved league race.';
  const now=Date.now(),data=raceData(id),w={raceId:rid,start:e.start,name:e.name,fingerprint:raceFingerprint(e),nextAt:Math.max(now,e.start*1000+raceWatchDelay),state:'scheduled'};
+ if(e.shared&&e.kind==='league'&&validRules(e.rules)&&e.start*1000>now&&sharedFresh(id,sharedMonthAt(e.start))?.data.scope==='leader')w.autoRules=JSON.stringify(e.rules);
  if(!watchEvent(id,w)||e.start*1000<now-raceWatchLifetime)return 'Saved race missing, changed or too old.';
  if(data.records.some(r=>r.id===rid))return 'Race already imported.';
  if(data.records.some(r=>r.title===e.name&&r.id!==rid))return 'A different result already exists for this title. Review manually.';
@@ -1198,12 +1199,63 @@ function evaluateWatchedRace(w,e,response,c,rules){
  // Anchor league results to the verified scheduled event for scoring/month matching; preserve actual Torn start separately.
  return record?{record:{...record,actualStart:record.start,start:e.start}}:{state:'pending',note:'Finished race result is not complete yet.'};
 }
+// Only new watches tied to a published league schedule may write to shared standings.
+function autoRaceMatch(snap,w,r){
+ const key=w.start+'|'+w.name;
+ const hits=snap.results.filter(x=>x.id===r.id||x.title===w.name||x.eventKey===key||x.sourceRaceIds?.includes(r.id));
+ if(!hits.length)return 'missing';
+ const x=hits[0];
+ return hits.length===1&&x.id===r.id&&x.eventKey===key&&x.title===w.name&&x.start===w.start&&JSON.stringify(x.rules)===w.autoRules&&historyRowsMatch(x.rows,r.rows)?'same':'conflict';
+}
+async function publishWatchedRace(id,w,r,active,token){
+ const month=sharedMonthAt(w.start),review=note=>patchRaceWatch(id,w,{state:'review',note});
+ const stillQueued=()=>active()&&id===HQ_OWNER&&localRaceIdentity()===id&&token&&get('hqToken','')===token&&
+  raceWatches(id).some(x=>x.state==='pending'&&x.raceId===w.raceId&&x.fingerprint===w.fingerprint&&x.autoRules===w.autoRules);
+ try{
+  if(!stillQueued()||document.hidden||!isRacePage())return;
+  const snap=await sharedRead(id,month,true);
+  if(!stillQueued()||document.hidden||!isRacePage())return;
+  const events=snap.events.filter(e=>e.name===w.name&&e.kind==='league'),e=events[0];
+  if(snap.scope!=='leader'||!snap.revision||events.length!==1||raceFingerprint(e)!==w.fingerprint||
+     JSON.stringify(e.rules)!==w.autoRules||JSON.stringify(r.rules)!==w.autoRules||
+     r.id!==w.raceId||r.title!==w.name||r.start!==w.start||r.rows.length<e.minDrivers||
+     r.rows.some(x=>x.points!==scoreRace(e.rules,x.crash?'crash':'finish',x.place,r.rows.length))||
+     raceStore(id).some(x=>x.id===r.id||x.title===w.name))
+   return review('Schedule, permissions or scoring changed. Check manually.');
+  const match=autoRaceMatch(snap,w,r);
+  if(match==='conflict')return review('Conflicting shared result. Check standings manually.');
+  if(match==='missing'){
+   const saved=await sharedWrite(id,month,{action:'publishResult',eventKey:w.start+'|'+w.name,raceId:r.id,
+    start:r.start,title:r.title,rows:r.rows.map(({id,place,crash})=>({id,place,crash})),names:knownRaceNames(id,[r])},snap.revision);
+   if(!stillQueued())return;
+   if(autoRaceMatch(saved,w,r)!=='same')return review('Could not verify published points. Check standings.');
+  }
+  patchRaceWatch(id,w,{},r);
+ }catch(err){
+  if(!stillQueued())return;
+  if(/HTTP (400|401|403|409)/.test(err.message||''))return review('Sharing blocked. Check schedule and standings.');
+  patchRaceWatch(id,w,{state:'pending',note:'Sharing unconfirmed. Will check standings before retrying.'});
+ }
+}
 async function pollRaceWatch(id,retryId=null){
  if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage())return;
  const now=Date.now(),w=retryId===null?nextRaceWatch(id,now):raceWatches(id).find(x=>x.raceId===retryId&&['scheduled','pending'].includes(x.state)&&x.start*1000+raceWatchDelay<=now&&x.start*1000+raceWatchLifetime>=now),event=w?watchEvent(id,w):null,rules=event?.rules||league(id).rules,c=get('racingCatalog',null);
+ // On page load the shared month may still be in flight. Never substitute a local draft.
+ if(w?.autoRules&&!retryId&&(!event?.shared||!sharedFresh(id,sharedMonthAt(w.start)))){
+  const m=sharedMonthAt(w.start);
+  if(!sharedFresh(id,m)){
+   if(!sharedRaceAccess(id))return;
+   raceWatchBusy=true;
+   let loaded;
+   try{loaded=await sharedRead(id,m);}catch{return;}finally{raceWatchBusy=false;}
+   if(loaded&&sharedFresh(id,m))return pollRaceWatch(id);
+   return;
+  }
+  patchRaceWatch(id,w,{state:'review',note:'Shared race changed. Check manually.'});panelStamp='';return;
+ }
  if(!w||!validRules(rules)||c?.id!==id||!c.tracks||!c.cars)return;
  const e=watchEvent(id,w);if(!e){patchRaceWatch(id,w,{state:'review',note:'Saved schedule changed. Review manually.'});panelStamp='';return;}
- const key=get('key',''),epoch=generation,ruleStamp=JSON.stringify(rules),active=()=>identity()===id&&get('key','')===key&&generation===epoch&&isHQLeader(id)&&(prefs(id).enabled||isRacePage());
+ const key=get('key',''),epoch=generation,watchToken=get('hqToken',''),ruleStamp=JSON.stringify(rules),active=()=>identity()===id&&get('key','')===key&&generation===epoch&&isHQLeader(id)&&(prefs(id).enabled||isRacePage());
  raceWatchBusy=true;patchRaceWatch(id,w,{state:'pending',nextAt:now+(now-w.start*1000>7200000?1800000:raceWatchDelay),note:'Waiting for complete result.'});
  try{
   const res=await api('/v2/racing/'+w.raceId+'/race',key);
@@ -1211,6 +1263,9 @@ async function pollRaceWatch(id,retryId=null){
   const current=watchEvent(id,w);if(!current){patchRaceWatch(id,w,{state:'review',note:'Saved schedule changed. Review manually.'});return;}
   if(JSON.stringify(current.rules||league(id).rules)!==ruleStamp)return;
   const outcome=evaluateWatchedRace(w,current,res.race,c,rules);
+  if(outcome.record&&w.autoRules&&retryId===null){
+   await publishWatchedRace(id,w,outcome.record,active,watchToken);return;
+  }
   patchRaceWatch(id,w,outcome.record?{state:'ready',note:'Complete result collected. Review eligibility and points before importing.',record:outcome.record}:outcome);
  }catch{if(active())patchRaceWatch(id,w,{state:'pending',note:'Result request unavailable. Will retry.'});}
  finally{raceWatchBusy=false;if(active()&&isRacePage()&&!document.hidden){panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}}
@@ -1220,7 +1275,7 @@ function retryRaceWatch(id,raceId){
  const data=raceData(id),w=data.watches.find(x=>x.raceId===raceId&&x.state==='review'),now=Date.now(),c=get('racingCatalog',null);
  if(!w||!positiveId(w.raceId)||w.start*1000+raceWatchDelay>now||w.start*1000+raceWatchLifetime<now||data.records.some(r=>r.id===raceId))return false;
  const e=watchEvent(id,w);if(!e||!validRules(e.rules||league(id).rules)||c?.id!==id||!c.tracks||!c.cars)return false;
- data.watches=data.watches.map(x=>x===w?{...x,state:'scheduled',nextAt:now,note:'Rechecking verified race settings.'}:x);set('racingResults',data);
+ data.watches=data.watches.map(x=>x===w?{...x,state:'scheduled',autoRules:null,nextAt:now,note:'Rechecking verified race settings.'}:x);set('racingResults',data);
  void pollRaceWatch(id,raceId);return true;
 }
 function knownRaceNames(id,records){const known=raceNames(id);return Object.fromEntries([...new Set(records.flatMap(r=>r.rows.map(x=>x.id)))].filter(x=>known.has(x)).map(x=>[x,known.get(x)]));}
@@ -1763,7 +1818,7 @@ function renderQuick(body,id){
 }
 
 function raceViewButton(label,fn,primary=false){const b=el('button',label);b.type='button';if(primary)b.className='rrr-race-primary';b.onclick=fn;return b;}
-function raceWatchNote(w,now){return w.state!=='ready'&&now>w.start*1000+raceWatchLifetime?'Tracking expired. Review manually.':w.note||'Waiting for scheduled start.';}
+function raceWatchNote(w,now){return w.state!=='ready'&&now>w.start*1000+raceWatchLifetime?'Tracking expired. Review manually.':w.note||(w.autoRules?'Waiting for start. Automatic sharing enabled.':'Waiting for scheduled start.');}
 function raceWatchAttention(w,now){return w.state==='review'||w.state==='ready'||now>w.start*1000+raceWatchLifetime;}
 function renderRacePage(id,e){
  if(!isRacePage()||identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden){racePanel?.remove();racePanel=null;return;}
@@ -1834,7 +1889,7 @@ return;
   const drivers=raceNames(id);for(const v of w.record.rows)body.append(el('small',(drivers.get(v.id)||'#'+v.id)+' | '+(v.crash?'Crash':'Place '+v.place)+' | '+v.points+' pts'));
   const accept=raceViewButton('Add reviewed result',()=>{},true);accept.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!watchEvent(id,w))return;const latest=raceWatches(id).find(x=>x.raceId===w.raceId&&x.state==='ready'&&x.fingerprint===w.fingerprint);if(!latest||!latest.record)return;if(!confirm('Add '+w.name+' ('+latest.record.rows.length+' drivers) using the captured scoring rules? Confirm driver eligibility before importing.'))return;patchRaceWatch(id,latest,{},latest.record);racingView='manage';reviewRaceId=null;panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));};body.append(accept);return;
  }
- body.id='rrr-race-manage';body.append(back(),el('strong','Manage results'),el('small','Racing must be visible for automatic result checks. Shared publication requires reviewed results.'));renderPublishResults(body,id,localRecords);
+ body.id='rrr-race-manage';body.append(back(),el('strong','Manage results'),el('small','Open Racing after the finish. Verified shared league races publish automatically. Exceptions need review.'));renderPublishResults(body,id,localRecords);
  if(!ruleReady)body.append(el('small','Scoring rules not saved. Save them in Events.'));if(!catalogReady)body.append(el('small','Check race once to load the catalog.'));
  if(!watch.length)body.append(el('small','No results tracked.'));
  for(const w of watch){
