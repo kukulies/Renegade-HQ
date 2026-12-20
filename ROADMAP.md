@@ -161,6 +161,8 @@ Present in beta v1.0.0 source; validate actual member experience, backend deploy
 
 ## Owner-only testing
 
+- **v1.0.78 owner performance candidate:** Repaired racing harness (43 assertions); PDA storage probe retained, essential keys first, remaining hydration in bounded batches of four before interactive writes; history merge normalizes incoming overlap only. Automated syntax, racing and efficiency tests pass. Owner to check cold start/resume, historical scores, racing and reminders on PDA before tester approval. No beta/backend release.
+
 Main v1.0.1 source includes more than the centered OC reminder:
 - Centered OC reminder except on OC page or during attacks; default on, opt-out allowed, automatically re-enable if current OC score falls below 9.25 with sufficient evidence.
 - Xanax stacking reminders default on with opt-out; leadership re-enable capability required (verify end-to-end).

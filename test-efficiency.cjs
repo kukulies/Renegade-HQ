@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'), vm=require('node:vm'),fs=require('node:fs');
+const s=fs.readFileSync(__dirname+'/Renegade-HQ.user.js','utf8');
+const ctx=vm.createContext({number:x=>Number.isFinite(x)&&x>=0?x:null,positiveId:x=>Number.isSafeInteger(x)&&x>0?x:null,attackCode:()=>null});
+vm.runInContext(s.slice(s.indexOf('function cacheRows('),s.indexOf('function cachePlan('))+s.slice(s.indexOf('async function loadPdaKeys('),s.indexOf('async function mount(')),ctx);
+const row=(id,t,n)=>({id,timestamp:t,details:{title:'Gym train'},data:{energy_used:n}});
+const old=ctx.cacheRows([row(1,10,5),row(2,21,5),row(4,55,10)],0,60);
+const incoming=[row(2,21,6),row(2,21,8),row(3,25,15),row(5,9,5),row(6,41,5)];
+const saved={schema:5,id:1,rows:old},before=JSON.stringify(saved);
+const merged=ctx.mergeCache(saved,1,incoming,20,40);
+assert.equal(JSON.stringify(merged),JSON.stringify(ctx.cacheRows([...old,...incoming],10,40)));
+assert.equal(merged[0],old[0]);assert.equal(JSON.stringify(saved),before);
+assert.deepEqual(Array.from(ctx.mergeCache(saved,2,incoming,20,40),x=>x.id),[2,3]);
+assert.equal(ctx.mergeCache(saved,1,[],20,60).length,3);
+(async()=>{let active=0,max=0,seen=[];const target={};const keys=Array.from({length:13},(_,i)=>String(i));
+await ctx.loadPdaKeys({async get(k){seen.push(k);max=Math.max(max,++active);await new Promise(r=>setImmediate(r));active--;return k==='rrr.0'?null:k==='rrr.1'?false:k;}},keys,target);
+assert.deepEqual(seen,keys.map(k=>'rrr.'+k));assert.equal(max,4);assert.ok(!('0' in target));assert.equal(target[1],false);assert.equal(target[12],'rrr.12');
+const partial={};await assert.rejects(ctx.loadPdaKeys({async get(k){if(k==='rrr.b')throw Error('bridge');return true;}},['a','b'],partial));assert.deepEqual(partial,{});
+console.log('Incremental history and bounded PDA hydration checks passed.');})().catch(e=>{console.error(e);process.exitCode=1});
