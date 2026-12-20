@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.82
+// @version      1.0.83
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.82', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.83', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1270,8 +1270,8 @@ stackBadge=stackReminderCard(reason,event.kind,ready,dismiss,false,energy,event.
 // Owner-only foreground experiment. A drill never uses the real feed.
 function watchView(s,t){
  const age=Math.ceil(t-s.at),left=Math.floor(s.end-t);
- if(s.bad||!Number.isFinite(age)||age< -6||age>(s.phase==='Idle'?40:18)||t-s.server>9)return {line:'Unverified - check Torn timer',tier:0};
- if(!s.phase||s.phase==='Drill over'||s.phase==='Cooldown'||s.phase==='Idle')return {line:(s.phase||'Waiting for drill')+' | '+age+'s old',tier:0};
+ if(!Number.isFinite(t)||!Number.isSafeInteger(s.server)||t<s.server||s.bad||!Number.isFinite(age)||age< -6||age>(s.phase==='Idle'?40:18)||t-s.server>9)return {line:'Unverified - check Torn timer',tier:0};
+ if(!s.phase||s.phase==='Drill over'||s.phase==='Cooldown'||s.phase==='Idle')return {fresh:s.phase==='Idle'||s.phase==='Cooldown',line:(s.phase||'Waiting for drill')+' | '+age+'s old',tier:0};
  if(!(left>0)||!['Active','Warm-up'].includes(s.phase))return {line:'Time unconfirmed - check Torn',tier:0};
  const tier=s.phase==='Warm-up'?0:left<=60?3:left<=90||s.pass&&left<=120?2:left<=120?1:0;
  const ready=k=>s[k]>t;
@@ -1280,44 +1280,158 @@ function watchView(s,t){
  const label=['','Primary','Backup','All savers'][tier];
  const line=s.phase+' '+s.n+(s.phase==='Warm-up'?'/10':'')+' | '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' | '+Math.max(age,0)+'s old';
  const call=tier&&(tier===3||mine===label.toLowerCase())?label+' - save needed':'';
- return {line,tier,call,label,claim,mine,canClaim:mine&&tier&&!claim&&(tier===3||(mine==='primary'?!s.pass||s.failed==='backup':tier>=2))};
+ return {fresh:true,line,tier,call,label,claim,mine,canClaim:mine&&tier&&!claim&&(tier===3||(mine==='primary'?!s.pass||s.failed==='backup':tier>=2))};
 }
+// Owner-only. All measurements are in-memory observations, never receipts from a phone.
+function watchPlan(c,t,owner,faction){
+ if(c?.actorId!==owner||c.faction!==faction||!(c.until>t)||!Array.isArray(c.events))return null;
+ const plans=c.events.filter(x=>x?.kind==='chain'&&x.state==='confirmed'&&Number.isSafeInteger(x.start)&&
+  (x.end?x.end>t:x.start>=t)&&Number.isSafeInteger(x.target)&&x.target>0).sort((a,b)=>a.start-b.start);
+ const underway=plans.filter(p=>p.start<=t);
+ return underway.length>1?null:plans[0]||null;
+}
+function watchCoach(){
+ let phase='',incident='',chain='',linked='',samples=[],entries=[],prior='',claim='',passed=false,tier=0,missing=false,minimum=null;
+ const stamp=t=>new Date(t*1000).toISOString().slice(11,19);
+ function record(t,text){
+  entries.push(stamp(t)+'  '+text);if(entries.length>16)entries.shift();
+ }
+ function gap(t){
+  if(!missing)record(t,'Observation gap. Check Torn.');
+  missing=true;samples=[];prior='';claim='';
+ }
+ function planKey(p){return JSON.stringify([p.id,p.start,p.end,p.target,p.title]);}
+ function sample(s,t,v,drill){
+  if(!v.fresh){
+   if(s.phase==='Drill over'&&!s.bad&&v.line.startsWith('Drill over')){
+    if(phase!=='Drill over')record(t,'Drill ended');
+    phase='Drill over';return '';
+   }
+   gap(t);return '';
+  }
+  if(missing)record(t,'Fresh data resumed');
+  missing=false;
+  const identity=[s.mode,s.start,s.id||0].join('/');
+  if(phase!==s.phase||identity!==chain){
+   samples=[];linked='';prior='';incident='';chain=identity;phase=s.phase;record(t,phase+' '+(s.n||0));
+  }
+  if(phase!=='Active')return '';
+  if(s.incident!==incident){
+   if(incident&&drill)record(t,'Simulated count advanced to '+s.n);
+   incident=s.incident;tier=0;claim='';passed=false;
+  }
+  if(v.tier>tier){
+   tier=v.tier;const lead=Math.floor(s.end-t);
+   if(tier===1)minimum=minimum==null?lead:Math.min(minimum,lead);
+   record(t,(drill?'Drill tier ':'Would alert ')+v.label+' at '+lead+'s left');
+  }
+  if(!drill){
+   const last=samples.at(-1);
+   if(last&&(s.at-last.at>20||s.n<last.n||s.at<last.at)){gap(t);return ''}
+   if(!last||s.at>last.at)samples.push({at:s.at,n:s.n});
+   samples=samples.filter(x=>x.at>=s.at-600).slice(-80);
+   return '';
+  }
+  const open=['primary','backup'].filter(k=>!(s[k]>t));
+  const coverage=open.length?'Open role: '+open.join(' + '):'Both roles checked in';
+  if(coverage!==prior){record(t,coverage);prior=coverage}
+  if(s.pass&&!passed){record(t,'Backup requested');passed=true}
+  const role=v.claim?.role||'';
+  if(role!==claim){record(t,role?role+' acknowledged':'Response released');claim=role}
+  return coverage;
+ }
+ function pace(s,t,p,confirm=false){
+  if(!p||p.start>t||!(p.end>t)||phase!=='Active'||missing||s.start<p.start||s.start>t||s.start>=p.end||!s.id){linked='';return {}}
+  if(confirm)linked=planKey(p);
+  if(linked!==planKey(p)){linked='';return {offer:true}}
+  const left=p.target-s.n;
+  if(left<=0)return {line:'Goal reached. Chain still active. Keep watching Torn.'};
+  const required=Math.ceil(left*3600/(p.end-t));
+  const base=left+' hits left · Need '+required+'/h by '+new Date(p.end*1000).toISOString().slice(5,16).replace('T',' ')+' TCT';
+  const a=samples[0],b=samples.at(-1);
+  if(!a||b.at-a.at<300)return {line:base+' · Measuring pace (5 min minimum)'};
+  const rate=(x,y)=>3600*(y.n-x.n)/(y.at-x.at),avg=rate(a,b),mid=samples[Math.floor(samples.length/2)];
+  const rates=[rate(a,mid),rate(mid,b)];
+  let line=base+' · Recent '+avg.toFixed(1)+'/h · '+(avg*(p.end-t)>=left*3600?'On pace':'Behind pace');
+  if(Math.min(...rates)>0&&b.n-a.n>=5){
+   const eta=r=>new Date((t+left*3600/r)*1000).toISOString().slice(5,16).replace('T',' ');
+   line+=' · If those rates hold, finish around '+eta(Math.max(...rates))+' to '+eta(Math.min(...rates))+' TCT';
+  }
+  return {line};
+ }
+ return {sample,gap,pace,summary:()=>entries.length?'TCT · This session only'+(minimum==null?'':' · Shortest primary warning '+minimum+'s')+'\n'+entries.join('\n'):''};
+}
+
 const chainWatch=(()=>{
+ let coach=watchCoach(),recap,log,coverage,draft,linkOffer='',gapAlert=false;
+ const calendar=t=>watchPlan(get('calLast',null),t,HQ_OWNER,FACTION);
+ function recapText(){
+  const text=coach.summary();recap.hidden=!text;
+  if(log.textContent!==text)log.textContent=text;
+ }
+ function unavailable(){
+  if(mode){coach.gap(s?s.server+(Date.now()-since)/1000:Date.now()/1000);recapText()}
+  coverage.textContent='';draft.hidden=true;draft.value='';linkOffer='';
+  if(notice)notice.hidden=true;
+ }
+ function preflight(t){
+  const p=calendar(t);if(!p)return;
+  const opening=p.start>t;
+  const fmt=x=>new Date(x*1000).toISOString().slice(0,16).replace('T',' ')+' TCT';
+  const pref=reminderPrefs();
+  goal.textContent=p.title+' · '+fmt(p.start)+' · '+p.target+' hits'+(p.hours?' · Stack '+fmt(p.start-p.hours*3600):'')+(pref.stack&&p.hours?' · Personal '+fmt(p.start-pref.stackHours*3600):'');
+  state.textContent=(opening?'Opening shift':'Current shift')+' unconfirmed. Check both volunteers, reserve energy and the native timer. Capacity unknown.';
+  draft.value=opening?'Renegades, we need a primary and backup to watch the chain at '+fmt(p.start)+'. Who can cover the opening shift? Please confirm in chat.':'Renegades, who can watch the chain now? Please confirm primary and backup in chat and check the Torn timer.';
+  draft.hidden=false;
+ }
+
  const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
  let solo=false,partner='',run=0,asBackup=false;
  let root,info,state,notice,goal,buttons={},mode='',device='',timer,seq=0,busy=false,last=0,s,token,gen,since,problem='',high=0,key='';
  const visible=()=>!document.hidden&&safeBadgeLocation(location.pathname,location.search);
  const permitted=()=>report?.id===HQ_OWNER&&report.faction===FACTION&&isHQLeader(HQ_OWNER);
  function reset(){
-  clearInterval(timer);solo=false;partner='';run=0;asBackup=false;mode='';s=null;seq++;busy=false;last=0;problem='';high=0;
+  clearInterval(timer);coach=watchCoach();linkOffer='';gapAlert=false;solo=false;partner='';run=0;asBackup=false;mode='';s=null;seq++;busy=false;last=0;problem='';high=0;
   notice?.remove();notice=null;
  }
  function draw(){
   if(!root)return;
+  if(mode&&(gen!==generation||!permitted()||token!==get('hqToken','')))reset();
   const show=(a,on)=>buttons[a].style.display=on?'inline-block':'none';
   for(const a in buttons)show(a,false);
-  state.textContent=goal.textContent='';
+  state.textContent=goal.textContent=coverage.textContent='';
+  recapText();draft.hidden=true;linkOffer='';
+  if(mode&&(!visible()||problem))unavailable();
   if(notice&&(!s||problem||!visible()))notice.hidden=true;
-  if(!mode){info.textContent='Owner test | Foreground only. Use Torn for real saves.';show('solo',true);show('shadow',true);show('drill',true);return}
+  if(!mode){if(visible()&&permitted())preflight(Date.now()/1000);else draft.value='';info.textContent='Owner test | Foreground only. Use Torn for real saves.';show('solo',true);show('shadow',true);show('drill',true);return}
   show('leave',true);
   const drill=mode==='drill',tag=solo?'SOLO DRILL':drill?'DRILL':'SHADOW';
-  if(solo&&problem){info.textContent='SOLO DRILL | '+problem;return}
+  if(solo&&problem){info.textContent='SOLO DRILL | '+problem+'. Leave watcher to reset.';return}
   if(!visible()||!s||problem){info.textContent=tag+' | '+(problem||'Checking')+' - check Torn timer';return}
   const t=s.server+(Date.now()-since)/1000;
   if(solo&&s.phase==='Active'&&s.end-t<=90){asBackup=true;s.who='backup'}
   const v=watchView(s,t);
+  const roles=coach.sample(s,t,v,drill);recapText();
+  if(roles){
+   coverage.textContent=(solo?'Simulated · ':'Drill · ')+roles;
+   coverage.style.color=roles.startsWith('Open')?'#ffad91':'inherit';
+  }
+  const lost=drill&&!solo&&roles.startsWith('Open')&&v.mine;
+  if(!lost&&gapAlert){notice.hidden=true;gapAlert=false}
   if(notice&&(!v.call||v.claim&&v.tier<2))notice.hidden=true;
   info.textContent=tag+' | '+v.line;
   if(!drill){
-   const c=get('calLast');
-   const plan=c?.actorId===HQ_OWNER&&c.faction===FACTION&&c.until>t&&c.events?.filter(x=>x.kind==='chain'&&x.state==='confirmed'&&(x.end||x.start)>=t).sort((a,b)=>a.start-b.start)[0];
-   goal.textContent=(plan?'Calendar only | '+plan.title+' | Goal '+plan.target+' | ':'')+'Cap and eligibility unverified. '+(s.ms!=null?'Observed within '+s.ms+'ms. ':'')+(v.label?'Would alert '+v.label:'No dispatch');
+   const plan=calendar(t),forecast=coach.pace(s,t,plan);
+   if(forecast.offer){show('link',true);linkOffer=JSON.stringify([plan,s.start,s.id])}
+   state.textContent='Live coverage unconfirmed. '+(v.label?'Would alert '+v.label+'. ':'')+'No dispatch.';
+   goal.textContent=(plan?(forecast.line?'Comparing · ':'Calendar only · ')+plan.title+' · Goal '+plan.target+' · ':'')+'Cap and eligibility unverified.';
+   coverage.style.color='inherit';coverage.textContent=forecast.line||(Number.isFinite(s.ms)&&!s.bad&&v.fresh?'Source request '+s.ms+' ms':'');
    return;
   }
   if(solo){
    if(s.phase==='Drill over'){state.textContent='Drill ended. Leave watcher to reset.';return}
    show('stop',true);
-   if(!v.mine||!v.line.startsWith('Active')){state.textContent='Waiting for fresh role confirmation';return}
+   if(!v.mine||!v.fresh||s.phase!=='Active'){state.textContent='Waiting for fresh role confirmation';return}
    state.textContent='You are '+v.mine+' | Both roles simulated on this phone';
    goal.textContent=s.n>4998?'Hit confirmed in drill. Timer reset. End drill when ready.':
     v.tier===3?'Emergency! Both roles alerted. Tap Simulate hit.':
@@ -1327,8 +1441,8 @@ const chainWatch=(()=>{
    show('claim',v.canClaim);show('pass',v.mine==='primary'&&v.tier>0);
    show('advance',v.mine==='backup'||v.tier===3);
   }else{
-  if(!s.phase||s.phase==='Drill over'){show('start',true);return}
-  if(!v.label&&!v.line.startsWith('Active'))return;
+  if(!s.phase||s.phase==='Drill over'){show('start',!s.bad&&t-s.server<=9);return}
+  if(!v.fresh||s.phase!=='Active')return;
   state.textContent=['primary','backup'].map(k=>k+' '+(s[k]>t?'ready':'open')).join(' | ')+(v.mine?' | You are '+v.mine:' | Check in below');
   goal.textContent=(v.label?v.label+' needed. ':'')+(v.claim?v.claim.role+' responding for '+Math.ceil(v.claim.until-t)+'s. ':'')+'Only a simulated hit resets this clock.';
   for(const k of ['primary','backup'])show(k,!v.mine&&!(s[k]>t));
@@ -1336,13 +1450,16 @@ const chainWatch=(()=>{
   show('advance',v.mine);show('stop',v.mine==='primary');
   }
   if(key!==s.incident){high=0;key=s.incident}
-  if(v.call&&(!v.claim||v.tier>=2)){
+  const call=v.call&&(!v.claim||v.tier>=2)?v.call:'';
+  if(call||lost){
    if(!notice){
     notice=el('div');notice.setAttribute('role','alert');
     notice.style.cssText='position:fixed;top:12%;left:5%;width:90%;text-align:center;background:#952035;color:white;font:bold 16px sans-serif;padding:9px 0;pointer-events:none;z-index:999999';
     document.body.append(notice);
    }
-   if(high!==v.tier){high=v.tier;notice.textContent='DRILL | '+v.call}
+   gapAlert=!call;
+   const line='DRILL | '+(call||roles);
+   if(notice.textContent!==line){high=v.tier;notice.textContent=line}
    notice.hidden=false;
   }
  }
@@ -1387,9 +1504,9 @@ const chainWatch=(()=>{
   finally{if(serial===seq){busy=false;draw()}}
  }
  function tick(){
-  if(!mode)return;
+  if(!mode){draw();return;}
   if(gen!==generation||!permitted()||get('hqToken','')!==token||!root.isConnected){reset();draw();return}
-  if(!visible()){seq++;s=null;busy=false;last=0;draw();return}
+  if(!visible()){unavailable();seq++;s=null;busy=false;last=0;draw();return}
   draw();if(!(solo&&(problem||s?.phase==='Drill over'))&&Date.now()-last>=4000)send();
  }
  function act(a){
@@ -1398,9 +1515,15 @@ const chainWatch=(()=>{
   if(busy){state.textContent='Syncing - tap again when ready';return}
   if(!mode){
    if(!['solo','drill','shadow'].includes(a))return;
+   coach=watchCoach();
    if(a==='solo'){solo=true;partner=newId();a='drill'}
    device=newId();
    gen=generation;token=get('hqToken','');mode=a;timer=setInterval(tick,1000);tick();return;
+  }
+  if(a==='link'){
+   const t=s.server+(Date.now()-since)/1000,p=calendar(t);
+   if(mode==='shadow'&&!problem&&watchView(s,t).line.startsWith('Active')&&p&&linkOffer===JSON.stringify([p,s.start,s.id]))coach.pace(s,t,p,true);
+   draw();return;
   }
   send(a);
  }
@@ -1409,9 +1532,13 @@ const chainWatch=(()=>{
   if(!root){
    root=el('details');info=el('p');state=el('p');goal=el('p');
    root.append(el('summary','Chain Watcher | Owner test'),info,state,goal);
-   for(const [a,label] of Object.entries({solo:'Start solo drill',shadow:'Observe Torn',drill:'Open drill',start:'Start 130s drill',primary:'Ready as primary',backup:'Ready as backup',claim:'Responding',pass:'Pass / failed',advance:'Simulate hit',stop:'End drill',leave:'Leave watcher'})){
+   coverage=el('p');draft=el('textarea');draft.readOnly=true;draft.rows=4;draft.style.cssText='width:100%;box-sizing:border-box';draft.setAttribute('aria-label','Optional opening shift message. Select to copy.');draft.onclick=()=>draft.select();
+   root.append(coverage);
+   for(const [a,label] of Object.entries({link:'Compare this chain to the plan',solo:'Start solo drill',shadow:'Observe Torn',drill:'Open drill',start:'Start 130s drill',primary:'Ready as primary',backup:'Ready as backup',claim:'Responding',pass:'Pass / failed',advance:'Simulate hit',stop:'End drill',leave:'Leave watcher'})){
     const b=buttons[a]=el('button',label);b.type='button';b.style.cssText='margin:4px;padding:10px';b.onclick=()=>act(a);root.append(b);
    }
+   recap=el('details');log=el('div');log.style.cssText='white-space:pre-wrap;font-size:13px;line-height:1.6';
+   recap.append(el('summary','Session recap'),log);root.append(recap,draft);
    document.addEventListener('visibilitychange',tick);
    window.addEventListener('pagehide',()=>{reset();draw()});
   }
