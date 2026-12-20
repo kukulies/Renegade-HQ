@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         RRR Performance Tracker (alpha)
+// @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.36
+// @version      1.0.75
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.36', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.75', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -799,10 +799,19 @@ const keys=Object.keys(mine).sort().reverse();for(const k of keys.slice(53))dele
 function readURL(path){
 const u=new URL(path,'https://api.torn.com');
 if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
-const allowed={'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
-const names=allowed[u.pathname]||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
+const allowed={'/v2/user/races':['limit','from','to'],'/v2/racing/races':['cat','limit','from','to'],'/v2/racing/tracks':[],'/v2/racing/cars':[],'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
+const names=allowed[u.pathname]||(/^\/v2\/racing\/[1-9]\d{0,11}\/race$/.test(u.pathname)?[]:null)||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
 u.searchParams.delete('key');
+if(u.pathname==='/v2/racing/races'){
+const p=u.searchParams,cat=p.get('cat'),from=Number(p.get('from')),to=Number(p.get('to')),base=Date.UTC(2026,11,16)/1000;
+const fixed=[3300,6900].flatMap(n=>[[base+n,base+n+900],...Array.from({length:3},(_,i)=>[base+n+i*300,base+n+(i+1)*300])]);
+if(p.getAll('cat').length!==1||p.getAll('limit').length!==1||p.get('limit')!=='100'||!(cat==='available'&&!p.has('from')&&!p.has('to')||cat==='custom'&&p.getAll('from').length===1&&p.getAll('to').length===1&&fixed.some(([a,b])=>from===a&&to===b)))throw Error('Unapproved race list request');
+}
 for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
+if(u.pathname==='/v2/user/races'){
+const from=Number(u.searchParams.get('from')),to=Number(u.searchParams.get('to')),allowedDates=[1,2,3,7,8,9,10,14,15,16,17,18].map(d=>Date.UTC(2026,11,d)/1000-1);
+if(!['limit','from','to'].every(k=>u.searchParams.getAll(k).length===1)||u.searchParams.get('limit')!=='100'||!allowedDates.includes(from)||to!==from+86400)throw Error('Unapproved historical race window');
+}
 if(u.pathname==='/user/'){
 const selection=u.searchParams.get('selections'),stat=u.searchParams.get('stat');
 if(selection==='personalstats'){if(stat!=='timeplayed'||u.searchParams.getAll('stat').length!==1||u.searchParams.getAll('selections').length!==1)throw Error('Unapproved selection');}
@@ -889,7 +898,7 @@ GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-T
 });}
 let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
-function clearHQ(){stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
+function clearHQ(){try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
 function playUploadStamp(payload){
  if(!payload||!Number.isSafeInteger(payload.weekStart))return null;
  const from=payload.weekStart,valid=(to,seconds)=>Number.isSafeInteger(to)&&to>from&&to<=from+604800&&number(seconds)!==null&&seconds<=to-from;
@@ -920,13 +929,13 @@ if(!get('hqToken','')||!get('hqVerifyConsent',false))box.append(el('p','Connect 
 }
 
 let hqTab='performance',settingsVisible=false;
-function hqNavigation(body,owner){const nav=el('nav');nav.className='rrr-nav';nav.setAttribute('aria-label','Renegade HQ sections');const panes={},buttons={};const entries=[['performance','Performance'],['member','History'],...(owner?[['leadership','Members'],['events','Events']]:[])];if(!entries.some(([id])=>id===hqTab))hqTab='performance';function select(id){hqTab=id;for(const [k] of entries){panes[k].hidden=k!==id;buttons[k].setAttribute('aria-pressed',String(k===id));}}for(const [id,label] of entries){const b=el('button',label);b.type='button';b.onclick=()=>select(id);buttons[id]=b;nav.append(b);const p=el('section');p.className='rrr-pane';p.dataset.hqTab=id;p.setAttribute('aria-label',label);panes[id]=p;}body.append(nav,...Object.values(panes));select(hqTab);if(settingsVisible){nav.hidden=true;for(const p of Object.values(panes))p.hidden=true;}return panes;}
+function hqNavigation(body,owner){const nav=el('nav');nav.className='rrr-nav';nav.setAttribute('aria-label','Renegade HQ sections');const panes={},buttons={};const entries=[['performance','Performance'],['member','History'],...(owner?[['leadership','Members']]:[]),...(report?.faction===FACTION?[['events','Events']]:[])];if(!entries.some(([id])=>id===hqTab))hqTab='performance';function select(id){hqTab=id;for(const [k] of entries){panes[k].hidden=k!==id;buttons[k].setAttribute('aria-pressed',String(k===id));}}for(const [id,label] of entries){const b=el('button',label);b.type='button';b.onclick=()=>select(id);buttons[id]=b;nav.append(b);const p=el('section');p.className='rrr-pane';p.dataset.hqTab=id;p.setAttribute('aria-label',label);panes[id]=p;}body.append(nav,...Object.values(panes));select(hqTab);if(settingsVisible){nav.hidden=true;for(const p of Object.values(panes))p.hidden=true;}return panes;}
 function setupStage(key,r,token,last){if(!key||!r)return 'api';if(!positiveId(r.id)||r.faction!==FACTION)return 'ineligible';return token&&last?'done':'hq';}
-function render(){if(!panel||desktopDragging)return;const stage=setupStage(get('key',''),report,get('hqToken',''),get('hqLast',0));const opened=new Set([...panel.querySelectorAll('details[open] > summary')].map(x=>x.textContent));const wasClosed=panel.querySelector('.rrr-body')?.hidden??(stage==='done'||stage==='ineligible');panel.replaceChildren();const header=el('div');header.className='rrr-header';const heading=el('h2','\u{1F407} RENEGADE HQ');const gear=el('button','\u2699');gear.type='button';gear.setAttribute('aria-label','Settings');gear.hidden=stage==='api'||stage==='hq';gear.setAttribute('aria-expanded',String(settingsVisible));const toggle=el('button',wasClosed?'\u2304':'\u2303');toggle.setAttribute('aria-label','Expand or collapse tracker');toggle.type='button';toggle.setAttribute('aria-expanded',String(!wasClosed));const actions=el('div');actions.className='rrr-actions';actions.append(gear,toggle);const compactScore=el('span',report?previewLabel(reportPreview(report).subtotal)+' / 100':'— / 100');compactScore.className='rrr-compact-score';compactScore.hidden=!wasClosed;compactScore.setAttribute('aria-label','Weekly performance');enableDesktopDrag(heading);header.append(heading,compactScore,actions);panel.append(header);const body=el('div');body.className='rrr-body';body.hidden=wasClosed;toggle.onclick=()=>{body.hidden=!body.hidden;compactScore.hidden=!body.hidden;toggle.textContent=body.hidden?'\u2304':'\u2303';toggle.setAttribute('aria-expanded',String(!body.hidden));};panel.append(body);const settings=el('section');settings.className='rrr-section rrr-settings';settings.hidden=!settingsVisible;gear.onclick=()=>{body.hidden=false;compactScore.hidden=true;toggle.textContent='\u2303';toggle.setAttribute('aria-expanded','true');settingsVisible=!settingsVisible;gear.setAttribute('aria-expanded',String(settingsVisible));settings.hidden=!settingsVisible;const nav=body.querySelector('.rrr-nav');if(nav)nav.hidden=settingsVisible;for(const p of body.querySelectorAll('.rrr-pane'))p.hidden=settingsVisible||p.dataset.hqTab!==hqTab;};const input=el('input');input.type='password';input.placeholder='Paste Full Access API key';input.autocomplete='off';const save=el('button','Save & verify API key');save.onclick=()=>{if(input.value.trim()&&input.value.trim()!==get('key','')){generation++;closeShareableReport();clearHQ();set('status',null);set('history',[]);set('ocHistory',[]);del('eventContext');del('logCache');del('savedReport');del('stackEvidence');del('scoreHistory');del('memberDrafts');set('lastPoll',null);del('lastFullPoll');report=null;set('key',input.value.trim());input.value='';renderBadge();}refresh(true);};const forget=el('button','Remove key & local data');forget.onclick=()=>{generation++;closeShareableReport();clearHQ();for(const k of ['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague'])del(k);report=null;renderBadge();render();};if(stage==='api'){/* setup controls are shown above settings */}else{const advanced=el('details');advanced.append(el('summary','Change or remove API key'),input,save,forget);settings.append(advanced);}settings.append(el('p','Owner build | '+VERSION+' | Placement: '+(panel.dataset.placement||'waiting')),el('p','Auto-save: every minute while Torn is active. '+(report?.coverage?.asOf?'Data through '+new Date(report.coverage.asOf).toISOString().slice(11,16)+' TCT.':'')),Object.assign(el('p',progress),{id:'rrr-progress'}));const setup=el('div');setup.className='rrr-overview';if(stage==='api'){setup.append(el('h3','Step 1 of 2 — Connect Torn API'),el('p','Enter your Full Access API key.'),input,save,el('small','Step 2: Connect to HQ after verification.'),Object.assign(el('p',progress),{id:'rrr-setup-progress'}));body.append(setup);}else if(stage==='hq'){const consent=get('hqConsent',false)||Boolean(get('hqToken',''));const connect=el('button',consent?'Retry HQ connection':'Connect to HQ');connect.disabled=hqBusy;connect.onclick=()=>{if(hqBusy||!get('key',''))return;set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');hqStatus('Connecting HQ...');if(report)void syncHQ(report);refresh(true);render();};setup.append(el('h3','Step 2 of 2 — Connect to HQ'),el('p','✓ Torn API verified'),el('p','Your key is sent over HTTPS to HQ to verify identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity totals and timestamps are shared with authorized leadership. Disconnect stops future uploads; existing history remains.'),connect,Object.assign(el('p',get('hqStatus','')),{id:'rrr-setup-hq-status'}));body.append(setup);}renderDesktopSettings(settings);body.append(settings);if(stage==='api'||stage==='hq'){settingsVisible=false;settings.hidden=true;}else if(get('hqToken','')&&!get('hqVerifyConsent',false)){const verify=el('button','Enable automatic HQ verification');verify.onclick=()=>{set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');del('hqLast');refresh(true);render();};setup.append(el('p','To keep HQ connected, allow periodic Torn identity and faction checks. Your key is not stored by HQ.'),verify);body.append(setup);}if(get('key','')){const refreshButton=el('button','Refresh report');refreshButton.onclick=()=>refresh(true);try{renderReminderPrefs(settings);}catch(e){console.warn('RRR reminder settings unavailable');}settings.append(refreshButton);renderHQ(settings);}if(!report)return;const {performance,member,leadership,events}=hqNavigation(body,isHQLeader(report.id));const overview=el('div');overview.className='rrr-overview';overview.append(el('p',report.name+' | '+(Date.parse(report.start)<windowFor(Date.now()).start?'Previous week · updating':report.status.startsWith('Cached')?'Saved report - updating':'Current week')),(()=>{const p=el('p','Weekly performance');p.append(infoButton('These bars represent faction minimums. Aim for 100+ by the end of Saturday (00:00 Sunday TCT). Play your way: falling short in a category can be offset by exceeding another. Going beyond your 1% share of designated wars or chains is one way to earn extra points. Missing data is not scored as zero. Scores include available categories; playtime uses matching synced snapshots.'));return p;})(),Object.assign(el('strong',previewLabel(reportPreview(report).subtotal)+' / 100'),{className:'rrr-score'}),el('small',reportPreview(report).resolvedWeight===100?'All categories available':reportPreview(report).resolvedWeight+'/100 category weight available'));const personalPace=scorePace(reportPreview(report).points,Date.parse(report.start)/1000,Date.parse(report.coverage?.asOf)/1000,Date.now()/1000);const paceText=el('small');paceText.append(paceMark(personalPace),document.createTextNode(' '+personalPace.label),infoButton(PACE_HELP));overview.append(paceText);performance.append(overview,hqMetric('Gym energy today',report.today?.gym,targetFor(windowFor(Date.now()).day,windowFor(Date.now()).day+DAY)),hqMetric('Gym energy this week',report.week?.gym,targetFor(Date.parse(report.start),Date.parse(report.cutoff))),hqMetric('Crime nerve today',report.today?.nerve,report.dailyNerveTarget));const note=el('p','Score uses available categories and full-week targets.');note.className='rrr-muted';const oc=Object.assign(el('span',(report.status.startsWith('Cached')?'Last known OC: ':'Current OC: ')+report.oc),{id:'rrr-current-oc'});oc.className='rrr-status';oc.dataset.state=report.oc;const donor=el('span',(report.status.startsWith('Cached')?'Last known donator: ':'Donator: ')+report.donator);donor.className='rrr-status';donor.dataset.state=report.donator;const statuses=el('div');statuses.className='rrr-statuses';statuses.append(oc,donor);performance.append(statuses);const credit=stackCredit(Date.parse(report.start),Date.parse(report.cutoff),stackRecords(report.id));if(credit>0)performance.append(el('small','Recorded stacking allowance: '+Math.floor(credit)+' E'));renderScoreCard(performance,report);renderMemberMenu(member,report);if(events){renderStackSchedule(events);}if(isHQLeader(report.id)){{renderLeadership(leadership);const leader=leadership.lastElementChild;leader.dataset.member=String(report.id);leader.dataset.generation=String(generation);}}const detailsBox=el('details');detailsBox.append(el('summary','Reports and details'));settings.append(detailsBox);const pp=weeklyPace(report.week?.gym,Date.parse(report.coverage.asOf),Date.parse(report.start),Date.parse(report.cutoff));if(pp)detailsBox.append(el('p','Public full-week gym target: '+pp.target+' E | '+pp.remainingHours+' hours to Sunday 00:00 TCT'),el('p','Recorded gym pace: '+(pp.recordedAverage??'Pending')+' E/day | elapsed-time reference: '+pp.elapsedTarget+' E'),el('p','Gym E still needed: at most '+(pp.maximumRemaining??'Pending')+' E (lower-bound tracking; full-week illustration, tenure unverified).'));const hist=get('history',[]).filter(x=>x.id===report.id);if(hist.length){const details=el('details');details.append(el('summary','Previous weeks (recorded lower bounds)'));for(const h of hist)details.append(el('p',h.cutoff.slice(0,10)+' | Gym '+(h.gym??'Pending')+' | Nerve '+(h.nerve??'Pending')));detailsBox.append(details);}const ev=ocEvidence(report.ocObservations||[],Date.parse(report.previousWeek.start),Date.parse(report.previousWeek.cutoff));detailsBox.append(el('p','Activity log retrieval: '+report.coverage.pages+' pages | '+report.coverage.pagination+' | Log-derived totals are lower bounds until older coverage is complete.'));detailsBox.append(el('p','Last completed week OC samples: '+ev.enrolled+' enrolled / '+ev.notEnrolled+' not enrolled; historical compliance Pending independent verification.'));detailsBox.append(el('p','Playtime this week: '+playLabel(currentPlaytime(report.playtime,Date.parse(report.start)/1000))),el('p','Playtime last completed week: '+playLabel(report.playtime?.previous)),el('p','Explicit non-gym energy this week: '+(report.week?.outsideExplicit??'Pending')+' E (partial; attacks may be missing)'),el('p','OC enrollment evidence this week: '+ocHours(report.ocBackfill?.current)),el('p','OC enrollment evidence last week: '+ocHours(report.ocBackfill?.previous)),el('p','Total E, historical OC, event score and final score: Pending verification'));for(const [label,a,b] of [['This week',report.week,report.attackEvidence?.current],['Last completed week',report.previousWeek?.aggregates,report.attackEvidence?.previous]]){const d=el('details');d.append(el('summary',label+' - energy breakdown'));for(const line of energyEvidenceText(a,b))d.append(el('p',line));for(const c of b?.chainEvidence??[])d.append(el('p','Chain #'+c.id+' ('+c.length+' hits total): your '+c.hits+' hits / '+c.energy+' E; '+c.warOverlap+' E also ranked war.'));detailsBox.append(d);}const scores=el('details');scores.append(el('summary','Performance points breakdown'));for(const [label,a,donor] of [['This week',report.week,report.donator],['Last completed week',report.previousWeek?.aggregates,null]]){scores.append(el('p',label));for(const line of previewLines(reportPreview(report,label==='Last completed week')))scores.append(el('p',line));}detailsBox.append(scores);const exp=el('button','Export report (includes last completed week)');exp.onclick=()=>{if(!report||reportKey!==get('key','')||report.status.startsWith('Cached')){showProgress('Refresh report before exporting.');return;}const blob=new Blob([JSON.stringify(exportReport({...report,eventContext:(()=>{const c=get('eventContext',null);return c?.member===report.id?{...c.event,stackingReference:c.note}:null;})()}),null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='RRR-'+report.id+'-'+report.previousWeek.cutoff.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};detailsBox.append(exp);const copy=el('button','Show shareable text');copy.type='button';copy.onclick=()=>openShareableReport(report);detailsBox.append(copy);for(const d of panel.querySelectorAll('details'))if(opened.has(d.querySelector('summary')?.textContent))d.open=true;}
+function render(){if(!panel||desktopDragging||racing.renderSettings.editing?.())return;const stage=setupStage(get('key',''),report,get('hqToken',''),get('hqLast',0));const opened=new Set([...panel.querySelectorAll('details[open] > summary')].map(x=>x.textContent));const wasClosed=panel.querySelector('.rrr-body')?.hidden??(stage==='done'||stage==='ineligible');panel.replaceChildren();const header=el('div');header.className='rrr-header';const heading=el('h2','\u{1F407} RENEGADE HQ');const gear=el('button','\u2699');gear.type='button';gear.setAttribute('aria-label','Settings');gear.hidden=stage==='api'||stage==='hq';gear.setAttribute('aria-expanded',String(settingsVisible));const toggle=el('button',wasClosed?'\u2304':'\u2303');toggle.setAttribute('aria-label','Expand or collapse tracker');toggle.type='button';toggle.setAttribute('aria-expanded',String(!wasClosed));const actions=el('div');actions.className='rrr-actions';actions.append(gear,toggle);const compactScore=el('span',report?previewLabel(reportPreview(report).subtotal)+' / 100':'— / 100');compactScore.className='rrr-compact-score';compactScore.hidden=!wasClosed;compactScore.setAttribute('aria-label','Weekly performance');enableDesktopDrag(heading);header.append(heading,compactScore,actions);panel.append(header);const body=el('div');body.className='rrr-body';body.hidden=wasClosed;toggle.onclick=()=>{body.hidden=!body.hidden;compactScore.hidden=!body.hidden;toggle.textContent=body.hidden?'\u2304':'\u2303';toggle.setAttribute('aria-expanded',String(!body.hidden));};panel.append(body);const settings=el('section');settings.className='rrr-section rrr-settings';settings.hidden=!settingsVisible;gear.onclick=()=>{body.hidden=false;compactScore.hidden=true;toggle.textContent='\u2303';toggle.setAttribute('aria-expanded','true');settingsVisible=!settingsVisible;gear.setAttribute('aria-expanded',String(settingsVisible));settings.hidden=!settingsVisible;const nav=body.querySelector('.rrr-nav');if(nav)nav.hidden=settingsVisible;for(const p of body.querySelectorAll('.rrr-pane'))p.hidden=settingsVisible||p.dataset.hqTab!==hqTab;};const input=el('input');input.type='password';input.placeholder='Paste Full Access API key';input.autocomplete='off';const save=el('button','Save & verify API key');save.onclick=()=>{if(input.value.trim()&&input.value.trim()!==get('key','')){generation++;closeShareableReport();clearHQ();set('status',null);set('history',[]);set('ocHistory',[]);del('eventContext');del('logCache');del('savedReport');del('stackEvidence');del('scoreHistory');del('memberDrafts');set('lastPoll',null);del('lastFullPoll');report=null;set('key',input.value.trim());input.value='';renderBadge();}refresh(true);};const forget=el('button','Remove key & local data');forget.onclick=()=>{generation++;closeShareableReport();clearHQ();for(const k of ['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm'])del(k);report=null;renderBadge();render();};if(stage==='api'){/* setup controls are shown above settings */}else{const advanced=el('details');advanced.append(el('summary','Change or remove API key'),input,save,forget);settings.append(advanced);}settings.append(el('p','Owner build | '+VERSION+' | Placement: '+(panel.dataset.placement||'waiting')),el('p','Auto-save: every minute while Torn is active. '+(report?.coverage?.asOf?'Data through '+new Date(report.coverage.asOf).toISOString().slice(11,16)+' TCT.':'')),Object.assign(el('p',progress),{id:'rrr-progress'}));const setup=el('div');setup.className='rrr-overview';if(stage==='api'){setup.append(el('h3','Step 1 of 2 — Connect Torn API'),el('p','Enter your Full Access API key.'),input,save,el('small','Step 2: Connect to HQ after verification.'),Object.assign(el('p',progress),{id:'rrr-setup-progress'}));body.append(setup);}else if(stage==='hq'){const consent=get('hqConsent',false)||Boolean(get('hqToken',''));const connect=el('button',consent?'Retry HQ connection':'Connect to HQ');connect.disabled=hqBusy;connect.onclick=()=>{if(hqBusy||!get('key',''))return;set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');hqStatus('Connecting HQ...');if(report)void syncHQ(report);refresh(true);render();};setup.append(el('h3','Step 2 of 2 — Connect to HQ'),el('p','✓ Torn API verified'),el('p','Your key is sent over HTTPS to HQ to verify identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity totals and timestamps are shared with authorized leadership. Disconnect stops future uploads; existing history remains.'),connect,Object.assign(el('p',get('hqStatus','')),{id:'rrr-setup-hq-status'}));body.append(setup);}renderDesktopSettings(settings);body.append(settings);if(stage==='api'||stage==='hq'){settingsVisible=false;settings.hidden=true;}else if(get('hqToken','')&&!get('hqVerifyConsent',false)){const verify=el('button','Enable automatic HQ verification');verify.onclick=()=>{set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');del('hqLast');refresh(true);render();};setup.append(el('p','To keep HQ connected, allow periodic Torn identity and faction checks. Your key is not stored by HQ.'),verify);body.append(setup);}if(get('key','')){const refreshButton=el('button','Refresh report');refreshButton.onclick=()=>refresh(true);try{renderReminderPrefs(settings);}catch(e){console.warn('RRR reminder settings unavailable');}try{racing.renderSettings(settings);}catch{}settings.append(refreshButton);renderHQ(settings);}if(!report)return;const {performance,member,leadership,events}=hqNavigation(body,isHQLeader(report.id));const overview=el('div');overview.className='rrr-overview';overview.append(el('p',report.name+' | '+(Date.parse(report.start)<windowFor(Date.now()).start?'Previous week · updating':report.status.startsWith('Cached')?'Saved report - updating':'Current week')),(()=>{const p=el('p','Weekly performance');p.append(infoButton('These bars represent faction minimums. Aim for 100+ by the end of Saturday (00:00 Sunday TCT). Play your way: falling short in a category can be offset by exceeding another. Going beyond your 1% share of designated wars or chains is one way to earn extra points. Missing data is not scored as zero. Scores include available categories; playtime uses matching synced snapshots.'));return p;})(),Object.assign(el('strong',previewLabel(reportPreview(report).subtotal)+' / 100'),{className:'rrr-score'}),el('small',reportPreview(report).resolvedWeight===100?'All categories available':reportPreview(report).resolvedWeight+'/100 category weight available'));const personalPace=scorePace(reportPreview(report).points,Date.parse(report.start)/1000,Date.parse(report.coverage?.asOf)/1000,Date.now()/1000);const paceText=el('small');paceText.append(paceMark(personalPace),document.createTextNode(' '+personalPace.label),infoButton(PACE_HELP));overview.append(paceText);performance.append(overview,hqMetric('Gym energy today',report.today?.gym,targetFor(windowFor(Date.now()).day,windowFor(Date.now()).day+DAY)),hqMetric('Gym energy this week',report.week?.gym,targetFor(Date.parse(report.start),Date.parse(report.cutoff))),hqMetric('Crime nerve today',report.today?.nerve,report.dailyNerveTarget));const note=el('p','Score uses available categories and full-week targets.');note.className='rrr-muted';const oc=Object.assign(el('span',(report.status.startsWith('Cached')?'Last known OC: ':'Current OC: ')+report.oc),{id:'rrr-current-oc'});oc.className='rrr-status';oc.dataset.state=report.oc;const donor=el('span',(report.status.startsWith('Cached')?'Last known donator: ':'Donator: ')+report.donator);donor.className='rrr-status';donor.dataset.state=report.donator;const statuses=el('div');statuses.className='rrr-statuses';statuses.append(oc,donor);performance.append(statuses);const credit=stackCredit(Date.parse(report.start),Date.parse(report.cutoff),stackRecords(report.id));if(credit>0)performance.append(el('small','Recorded stacking allowance: '+Math.floor(credit)+' E'));renderScoreCard(performance,report);renderMemberMenu(member,report);if(events){if(isHQLeader(report.id))renderStackSchedule(events);else renderMemberStackEvents(events);try{racing.renderSettings.eventSetup(events);racing.renderPlanner(events);}catch(e){console.warn('RRR racing planner unavailable');}}if(isHQLeader(report.id)){{renderLeadership(leadership);const leader=leadership.lastElementChild;leader.dataset.member=String(report.id);leader.dataset.generation=String(generation);}}const detailsBox=el('details');detailsBox.append(el('summary','Reports and details'));settings.append(detailsBox);const pp=weeklyPace(report.week?.gym,Date.parse(report.coverage.asOf),Date.parse(report.start),Date.parse(report.cutoff));if(pp)detailsBox.append(el('p','Public full-week gym target: '+pp.target+' E | '+pp.remainingHours+' hours to Sunday 00:00 TCT'),el('p','Recorded gym pace: '+(pp.recordedAverage??'Pending')+' E/day | elapsed-time reference: '+pp.elapsedTarget+' E'),el('p','Gym E still needed: at most '+(pp.maximumRemaining??'Pending')+' E (lower-bound tracking; full-week illustration, tenure unverified).'));const hist=get('history',[]).filter(x=>x.id===report.id);if(hist.length){const details=el('details');details.append(el('summary','Previous weeks (recorded lower bounds)'));for(const h of hist)details.append(el('p',h.cutoff.slice(0,10)+' | Gym '+(h.gym??'Pending')+' | Nerve '+(h.nerve??'Pending')));detailsBox.append(details);}const ev=ocEvidence(report.ocObservations||[],Date.parse(report.previousWeek.start),Date.parse(report.previousWeek.cutoff));detailsBox.append(el('p','Activity log retrieval: '+report.coverage.pages+' pages | '+report.coverage.pagination+' | Log-derived totals are lower bounds until older coverage is complete.'));detailsBox.append(el('p','Last completed week OC samples: '+ev.enrolled+' enrolled / '+ev.notEnrolled+' not enrolled; historical compliance Pending independent verification.'));detailsBox.append(el('p','Playtime this week: '+playLabel(currentPlaytime(report.playtime,Date.parse(report.start)/1000))),el('p','Playtime last completed week: '+playLabel(report.playtime?.previous)),el('p','Explicit non-gym energy this week: '+(report.week?.outsideExplicit??'Pending')+' E (partial; attacks may be missing)'),el('p','OC enrollment evidence this week: '+ocHours(report.ocBackfill?.current)),el('p','OC enrollment evidence last week: '+ocHours(report.ocBackfill?.previous)),el('p','Total E, historical OC, event score and final score: Pending verification'));for(const [label,a,b] of [['This week',report.week,report.attackEvidence?.current],['Last completed week',report.previousWeek?.aggregates,report.attackEvidence?.previous]]){const d=el('details');d.append(el('summary',label+' - energy breakdown'));for(const line of energyEvidenceText(a,b))d.append(el('p',line));for(const c of b?.chainEvidence??[])d.append(el('p','Chain #'+c.id+' ('+c.length+' hits total): your '+c.hits+' hits / '+c.energy+' E; '+c.warOverlap+' E also ranked war.'));detailsBox.append(d);}const scores=el('details');scores.append(el('summary','Performance points breakdown'));for(const [label,a,donor] of [['This week',report.week,report.donator],['Last completed week',report.previousWeek?.aggregates,null]]){scores.append(el('p',label));for(const line of previewLines(reportPreview(report,label==='Last completed week')))scores.append(el('p',line));}detailsBox.append(scores);const exp=el('button','Export report (includes last completed week)');exp.onclick=()=>{if(!report||reportKey!==get('key','')||report.status.startsWith('Cached')){showProgress('Refresh report before exporting.');return;}const blob=new Blob([JSON.stringify(exportReport({...report,eventContext:(()=>{const c=get('eventContext',null);return c?.member===report.id?{...c.event,stackingReference:c.note}:null;})()}),null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='RRR-'+report.id+'-'+report.previousWeek.cutoff.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};detailsBox.append(exp);const copy=el('button','Show shareable text');copy.type='button';copy.onclick=()=>openShareableReport(report);detailsBox.append(copy);for(const d of panel.querySelectorAll('details'))if(opened.has(d.querySelector('summary')?.textContent))d.open=true;}
 function cacheRows(rows,start,end){const map=new Map();for(const x of rows||[]){if(!x||(typeof x.id!=='string'&&!Number.isSafeInteger(x.id))||!Number.isFinite(x.timestamp)||x.timestamp<start||x.timestamp>end)continue;const t=x.details?.title??x.title??'';if(typeof t!=='string')continue;const gym=/^gym train/i.test(t),crime=/^crime\b/i.test(t),od=/^(?:drug overdose|overdose on |overdosed on |stack overdose)/i.test(t);const explicit=number(x.data?.energy_used);const other=!gym&&!crime&&explicit!==null&&explicit>0; if(!gym&&!crime&&!other&&!od)continue;const category=/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';map.set(x.id,{id:x.id,timestamp:x.timestamp,details:{title:od?'Stack overdose':gym?'Gym train':other?'Other energy: '+category:'Crime'},data:od?{}:gym?{energy_used:number(x.data?.energy_used)??number(x.data?.energy)}:other?{energy_used:explicit,attack_id:positiveId(x.data?.attack_id)??positiveId(x.data?.log),defender_id:positiveId(x.data?.defender_id)??positiveId(x.data?.defender?.id)??positiveId(x.data?.defender),attack_code:attackCode(x.data?.attack_code)??attackCode(x.data?.log)}:{nerve:number(x.data?.nerve)}});}return [...map.values()];}
 function mergeCache(c,id,rows,start,end){const old=c?.schema===5&&c.id===id&&Array.isArray(c.rows)?c.rows:[];let floor=start;for(const x of old)if(Number.isFinite(x?.timestamp))floor=Math.min(floor,x.timestamp);return cacheRows([...old,...rows],floor,end);}
 function cachePlan(c,id,start,now){return c?.schema===5&&c.id===id&&c.start<=start&&Number.isFinite(c.until)&&c.until>=start&&c.until<=now&&Array.isArray(c.rows)?Math.max(start,c.until-3600):start;}
-async function refresh(manual=false,ocOnly=false){if(busy){if(manual)showProgress(progress+' (already running)');return;}const key=get('key','');if(!key)return;if(ocOnly&&!canPoll(get('lastPoll',null),Date.now(),manual))return;set('lastPoll',Date.now());if(!ocOnly)set('lastFullPoll',Date.now());busy=true;const epoch=generation;if(!ocOnly)showProgress('Checking profile...');try{const p=await api('/user/?selections=profile',key);if(epoch!==generation||key!==get('key',''))return;const faction=Number(p.faction?.faction_id);if(!Number.isSafeInteger(p.player_id)||p.player_id<=0||typeof p.name!=='string'||!p.name.trim()||!Number.isFinite(faction)){showProgress('Profile incomplete; saved report retained.');return;}if(faction!==FACTION){set('status',null);del('sharedHQ');report=null;showProgress('Profile did not match RRR or was incomplete.');renderBadge();if(ocOnly)render();return;}if(report&&(report.id!==p.player_id||reportKey!==key)){del('sharedHQ');report=null;render();}if(!ocOnly)showProgress('Checking organized crime...');let oc='pending';try{oc=ocStatus(await api('/v2/user/organizedcrime',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const observedAt=Date.now();set('status',{faction,oc,available:typeof p.status?.state==='string'&&p.status.state.trim().toLowerCase()==='okay',at:observedAt});set('ocHistory',rememberOC(get('ocHistory',[]),{id:p.player_id,oc,at:observedAt}));renderBadge();if(report&&report.id===p.player_id&&Date.parse(report.start)===windowFor(observedAt).start){report={...currentObservation(report,oc,observedAt),ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id)};set('savedReport',report);archiveScores(report);if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();}if(ocOnly)return;let dailyNerveTarget=null;try{dailyNerveTarget=nerveTarget(await api('/user/?selections=bars',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const asOf=Date.now(),w=windowFor(asOf),prev=priorWindow(asOf);const startSec=Math.floor(prev.start/1000),endSec=Math.floor(asOf/1000),cached=get('logCache',null),scanStart=cachePlan(cached,p.player_id,startSec,endSec),incremental=scanStart>startSec;let logs=[];let pages=0,diagnostic={entries:0,oldest:null,newest:null,gymTitles:0,gymEnergyFields:0,crimeTitles:0,hasPrev:false,gymShapes:[],direction:null},pagination='page limit';try{let next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+Math.floor(asOf/1000);const visited=new Set();let oldestPage=Infinity;diagnostic.direction='timestamp';while(next&&pages<40){showProgress('Reading activity page '+(pages+1)+' of up to 40...');const u=new URL(next,'https://api.torn.com');if(visited.has(u.href)){pagination='timestamp repeated';break;}visited.add(u.href);if(pages)await new Promise(r=>setTimeout(r,1500));if(epoch!==generation||key!==get('key',''))return;const j=await api(u.href,key);if(epoch!==generation||key!==get('key',''))return;if(!Array.isArray(j.log))throw Error('Unknown log response');const timestamps=j.log.map(x=>x?.timestamp).filter(Number.isFinite);const pageOldest=timestamps.length?Math.min(...timestamps):Infinity;if(j.log.length&&timestamps.length!==j.log.length){pagination='missing timestamps';break;}if(pages&&j.log.length&&pageOldest>=oldestPage){pagination='timestamp did not advance';break;}oldestPage=pageOldest;logs.push(...j.log);pages++;diagnostic.hasPrev=Boolean(j._metadata?.links?.prev);if(!j.log.length){pagination='empty older page';break;}if(pageOldest<=scanStart){pagination='requested start reached';break;}if(j.log.length<100&&!diagnostic.hasPrev){pagination='short page; older coverage unconfirmed';break;}next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+pageOldest;}}catch(e){pagination='API or response error';diagnostic.error=/^Torn API error [0-9]+$/.test(e?.message||'')?e.message:['API unavailable','Connection failed','Connection timed out','Unknown log response','Unapproved API endpoint','Unapproved API parameter'].includes(e?.message)?e.message:'Other error';if(!pages)logs=null;}if(epoch!==generation||key!==get('key',''))return;const terminal=['requested start reached','empty older page','short page; older coverage unconfirmed'].includes(pagination);if(!terminal){showProgress('Update incomplete; previous saved report retained. '+pagination);return;}if(logs){diagnostic.energyShapes=[];for(const x of logs){const t=x.details?.title??x.title??'';if(typeof t!=='string'||!(/attack|fight|reviv|hunt|bust/i.test(t)||number(x.data?.energy_used)!==null))continue;const cat=/^gym train/i.test(t)?'gym':/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';const shape={category:cat,type:Number.isInteger(x.log)?x.log:null,fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(diagnostic.energyShapes.length<30&&!diagnostic.energyShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape)))diagnostic.energyShapes.push(shape);}}if(logs&&terminal){const rows=mergeCache(cached,p.player_id,logs,startSec,endSec);set('logCache',{schema:5,id:p.player_id,start:startSec,until:endSec,rows});diagnostic.retainedRows=rows.length;logs=rows.filter(x=>x.timestamp>=startSec);}diagnostic.incremental=incremental;diagnostic.cachedRows=logs?.length??0;diagnostic.outsideEnergy={};for(const x of logs||[]){const t=x.details?.title??'';if(/^Other energy: (attack|revive|hunt|bust|other)$/.test(t)){const k=t.slice(14);const b=diagnostic.outsideEnergy[k]??={count:0,energy:0};b.count++;b.energy+=number(x.data?.energy_used)??0;}}if(logs){diagnostic.entries=logs.length;for(const x of logs){if(Number.isFinite(x?.timestamp)){diagnostic.oldest=diagnostic.oldest===null?x.timestamp:Math.min(diagnostic.oldest,x.timestamp);diagnostic.newest=diagnostic.newest===null?x.timestamp:Math.max(diagnostic.newest,x.timestamp);}const title=x?.details?.title??x?.title??'';if(typeof title==='string'&&/gym|train/i.test(title)){diagnostic.gymTitles++;if((number(x.data?.energy_used)??number(x.data?.energy))!==null)diagnostic.gymEnergyFields++;const shape={type:Number.isInteger(x.log)?x.log:null,trainingTitle:/^gym train/i.test(title),fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(!diagnostic.gymShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape))&&diagnostic.gymShapes.length<12)diagnostic.gymShapes.push(shape);}if(typeof title==='string'&&/^crime\b/i.test(title))diagnostic.crimeTitles++;}}const saved=get('savedReport',null),sameWeek=saved?.id===p.player_id&&saved.start===new Date(w.start).toISOString();let playtime=savedPlay(p.player_id,w.start,saved?.id===p.player_id?mergePlayWindows({},saved,p.player_id,w.start):null),ocBackfill=sameWeek?saved.ocBackfill??null:null,attackEvidence=sameWeek?saved.attackEvidence??null:null,verifiedEvents=sameWeek?saved.verifiedEvents??null:retainEventScores({},saved,p.player_id,w.start),reconciledAt=sameWeek?saved.reconciledAt??null:null;if(saved?.id===p.player_id&&saved.start!==new Date(w.start).toISOString()){archiveScores(saved);del('hqLast');}if(dailyNerveTarget===null&&sameWeek)dailyNerveTarget=saved.dailyNerveTarget??null;reportKey=key;report={playtime,ocBackfill,attackEvidence,verifiedEvents,reconciledAt,schema:'RRR-report-0.18',scoringVersion:7,version:VERSION,source:'member-generated; not independently verified',id:p.player_id,name:p.name,faction,generated:new Date().toISOString(),cutoff:new Date(w.end).toISOString(),start:new Date(w.start).toISOString(),status:'Recorded activity; incomplete log coverage',today:logs?summarize(logs,w.day,asOf):null,week:logs?summarize(logs,w.start,asOf):null,oc,donator:p.donator===1?'active':p.donator===0?'inactive':'pending',score:null,dailyNerveTarget,previousWeek:{start:new Date(prev.start).toISOString(),cutoff:new Date(prev.end).toISOString(),aggregates:logs?summarize(logs,prev.start,prev.end):null},coverage:{pages,maxPages:40,complete:false,pagination,diagnostic,asOf:new Date(asOf).toISOString()},ocObservedAt:new Date(observedAt).toISOString(),eligibleDays:null,ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id&&x.at>=prev.start&&x.at<=asOf),eventIdentifiers:[],pending:['total energy','nerve target','eligible days','event participation','playtime','historical OC compliance','final score']};set('history',remember(get('history',[]),report));if(terminal){set('savedReport',report);archiveScores(report);if(native)await nativeQueue;if(epoch!==generation||key!==get('key',''))return;if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();if(needsReconciliation(saved,p.player_id,w.start,asOf,manual)){void refreshPlaytime(manual);showProgress('Checking organized crime history...');ocBackfill=retainOCBackfill(await readOCHistory(p.player_id,prev,w,key),ocBackfill,w.start);if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill};set('savedReport',report);archiveScores(report);render();showProgress('Checking attack energy evidence...');attackEvidence=await readAttackEvidence(logs,p.player_id,prev,w,key);if(epoch!==generation||key!==get('key',''))return;showProgress('Checking faction event hit coverage...');verifiedEvents=retainEventScores(await readVerifiedEvents(p.player_id,prev,w,key,attackEvidence?.chainList,saved?.id===p.player_id?saved.verifiedEvents:null),saved,p.player_id,w.start);if(epoch!==generation||key!==get('key',''))return;reconciledAt=asOf;}if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill,attackEvidence,verifiedEvents,reconciledAt};set('savedReport',report);set('history',remember(get('history',[]),report));archiveScores(report);void syncHQ(report);}showProgress('Report loaded: '+pages+' pages. '+pagination+(diagnostic.error?' - '+diagnostic.error:''));}catch(e){if(!ocOnly)showProgress('Refresh failed: '+safeError(e));if(epoch===generation&&key===get('key','')){set('status',null);if(ocOnly&&report)report=currentObservation(report,'pending',Date.now());else if(!report||reportKey!==key)report=null;}}finally{busy=false;renderBadge();if(!ocOnly){if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();}else{const line=document.getElementById('rrr-current-oc');if(line){line.textContent='Current OC: '+(report?.oc??'pending');line.dataset.state=report?.oc??'pending';}}if(queued){queued=false;refresh(true);}}}
+async function refresh(manual=false,ocOnly=false){if(busy){if(manual)showProgress(progress+' (already running)');return;}const key=get('key','');if(!key)return;if(ocOnly&&!canPoll(get('lastPoll',null),Date.now(),manual))return;set('lastPoll',Date.now());if(!ocOnly)set('lastFullPoll',Date.now());busy=true;const epoch=generation;if(!ocOnly)showProgress('Checking profile...');try{const p=await api('/user/?selections=profile',key);if(epoch!==generation||key!==get('key',''))return;const faction=Number(p.faction?.faction_id);if(!Number.isSafeInteger(p.player_id)||p.player_id<=0||typeof p.name!=='string'||!p.name.trim()||!Number.isFinite(faction)){showProgress('Profile incomplete; saved report retained.');return;}racing.noteRacingProfile(p.player_id,faction);if(faction!==FACTION){set('status',null);del('sharedHQ');report=null;showProgress('Profile did not match RRR or was incomplete.');renderBadge();if(ocOnly)render();return;}if(report&&(report.id!==p.player_id||reportKey!==key)){del('sharedHQ');report=null;render();}if(!ocOnly)showProgress('Checking organized crime...');let oc='pending';try{oc=ocStatus(await api('/v2/user/organizedcrime',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const observedAt=Date.now();set('status',{faction,oc,available:typeof p.status?.state==='string'&&p.status.state.trim().toLowerCase()==='okay',at:observedAt});set('ocHistory',rememberOC(get('ocHistory',[]),{id:p.player_id,oc,at:observedAt}));renderBadge();if(report&&report.id===p.player_id&&Date.parse(report.start)===windowFor(observedAt).start){report={...currentObservation(report,oc,observedAt),ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id)};set('savedReport',report);archiveScores(report);if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();}if(ocOnly)return;let dailyNerveTarget=null;try{dailyNerveTarget=nerveTarget(await api('/user/?selections=bars',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const asOf=Date.now(),w=windowFor(asOf),prev=priorWindow(asOf);const startSec=Math.floor(prev.start/1000),endSec=Math.floor(asOf/1000),cached=get('logCache',null),scanStart=cachePlan(cached,p.player_id,startSec,endSec),incremental=scanStart>startSec;let logs=[];let pages=0,diagnostic={entries:0,oldest:null,newest:null,gymTitles:0,gymEnergyFields:0,crimeTitles:0,hasPrev:false,gymShapes:[],direction:null},pagination='page limit';try{let next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+Math.floor(asOf/1000);const visited=new Set();let oldestPage=Infinity;diagnostic.direction='timestamp';while(next&&pages<40){showProgress('Reading activity page '+(pages+1)+' of up to 40...');const u=new URL(next,'https://api.torn.com');if(visited.has(u.href)){pagination='timestamp repeated';break;}visited.add(u.href);if(pages)await new Promise(r=>setTimeout(r,1500));if(epoch!==generation||key!==get('key',''))return;const j=await api(u.href,key);if(epoch!==generation||key!==get('key',''))return;if(!Array.isArray(j.log))throw Error('Unknown log response');const timestamps=j.log.map(x=>x?.timestamp).filter(Number.isFinite);const pageOldest=timestamps.length?Math.min(...timestamps):Infinity;if(j.log.length&&timestamps.length!==j.log.length){pagination='missing timestamps';break;}if(pages&&j.log.length&&pageOldest>=oldestPage){pagination='timestamp did not advance';break;}oldestPage=pageOldest;logs.push(...j.log);pages++;diagnostic.hasPrev=Boolean(j._metadata?.links?.prev);if(!j.log.length){pagination='empty older page';break;}if(pageOldest<=scanStart){pagination='requested start reached';break;}if(j.log.length<100&&!diagnostic.hasPrev){pagination='short page; older coverage unconfirmed';break;}next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+pageOldest;}}catch(e){pagination='API or response error';diagnostic.error=/^Torn API error [0-9]+$/.test(e?.message||'')?e.message:['API unavailable','Connection failed','Connection timed out','Unknown log response','Unapproved API endpoint','Unapproved API parameter'].includes(e?.message)?e.message:'Other error';if(!pages)logs=null;}if(epoch!==generation||key!==get('key',''))return;const terminal=['requested start reached','empty older page','short page; older coverage unconfirmed'].includes(pagination);if(!terminal){showProgress('Update incomplete; previous saved report retained. '+pagination);return;}if(logs){diagnostic.energyShapes=[];for(const x of logs){const t=x.details?.title??x.title??'';if(typeof t!=='string'||!(/attack|fight|reviv|hunt|bust/i.test(t)||number(x.data?.energy_used)!==null))continue;const cat=/^gym train/i.test(t)?'gym':/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';const shape={category:cat,type:Number.isInteger(x.log)?x.log:null,fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(diagnostic.energyShapes.length<30&&!diagnostic.energyShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape)))diagnostic.energyShapes.push(shape);}}if(logs&&terminal){const rows=mergeCache(cached,p.player_id,logs,startSec,endSec);set('logCache',{schema:5,id:p.player_id,start:startSec,until:endSec,rows});diagnostic.retainedRows=rows.length;logs=rows.filter(x=>x.timestamp>=startSec);}diagnostic.incremental=incremental;diagnostic.cachedRows=logs?.length??0;diagnostic.outsideEnergy={};for(const x of logs||[]){const t=x.details?.title??'';if(/^Other energy: (attack|revive|hunt|bust|other)$/.test(t)){const k=t.slice(14);const b=diagnostic.outsideEnergy[k]??={count:0,energy:0};b.count++;b.energy+=number(x.data?.energy_used)??0;}}if(logs){diagnostic.entries=logs.length;for(const x of logs){if(Number.isFinite(x?.timestamp)){diagnostic.oldest=diagnostic.oldest===null?x.timestamp:Math.min(diagnostic.oldest,x.timestamp);diagnostic.newest=diagnostic.newest===null?x.timestamp:Math.max(diagnostic.newest,x.timestamp);}const title=x?.details?.title??x?.title??'';if(typeof title==='string'&&/gym|train/i.test(title)){diagnostic.gymTitles++;if((number(x.data?.energy_used)??number(x.data?.energy))!==null)diagnostic.gymEnergyFields++;const shape={type:Number.isInteger(x.log)?x.log:null,trainingTitle:/^gym train/i.test(title),fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(!diagnostic.gymShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape))&&diagnostic.gymShapes.length<12)diagnostic.gymShapes.push(shape);}if(typeof title==='string'&&/^crime\b/i.test(title))diagnostic.crimeTitles++;}}const saved=get('savedReport',null),sameWeek=saved?.id===p.player_id&&saved.start===new Date(w.start).toISOString();let playtime=savedPlay(p.player_id,w.start,saved?.id===p.player_id?mergePlayWindows({},saved,p.player_id,w.start):null),ocBackfill=sameWeek?saved.ocBackfill??null:null,attackEvidence=sameWeek?saved.attackEvidence??null:null,verifiedEvents=sameWeek?saved.verifiedEvents??null:retainEventScores({},saved,p.player_id,w.start),reconciledAt=sameWeek?saved.reconciledAt??null:null;if(saved?.id===p.player_id&&saved.start!==new Date(w.start).toISOString()){archiveScores(saved);del('hqLast');}if(dailyNerveTarget===null&&sameWeek)dailyNerveTarget=saved.dailyNerveTarget??null;reportKey=key;report={playtime,ocBackfill,attackEvidence,verifiedEvents,reconciledAt,schema:'RRR-report-0.18',scoringVersion:7,version:VERSION,source:'member-generated; not independently verified',id:p.player_id,name:p.name,faction,generated:new Date().toISOString(),cutoff:new Date(w.end).toISOString(),start:new Date(w.start).toISOString(),status:'Recorded activity; incomplete log coverage',today:logs?summarize(logs,w.day,asOf):null,week:logs?summarize(logs,w.start,asOf):null,oc,donator:p.donator===1?'active':p.donator===0?'inactive':'pending',score:null,dailyNerveTarget,previousWeek:{start:new Date(prev.start).toISOString(),cutoff:new Date(prev.end).toISOString(),aggregates:logs?summarize(logs,prev.start,prev.end):null},coverage:{pages,maxPages:40,complete:false,pagination,diagnostic,asOf:new Date(asOf).toISOString()},ocObservedAt:new Date(observedAt).toISOString(),eligibleDays:null,ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id&&x.at>=prev.start&&x.at<=asOf),eventIdentifiers:[],pending:['total energy','nerve target','eligible days','event participation','playtime','historical OC compliance','final score']};set('history',remember(get('history',[]),report));if(terminal){set('savedReport',report);archiveScores(report);if(native)await nativeQueue;if(epoch!==generation||key!==get('key',''))return;if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();if(needsReconciliation(saved,p.player_id,w.start,asOf,manual)){void refreshPlaytime(manual);showProgress('Checking organized crime history...');ocBackfill=retainOCBackfill(await readOCHistory(p.player_id,prev,w,key),ocBackfill,w.start);if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill};set('savedReport',report);archiveScores(report);render();showProgress('Checking attack energy evidence...');attackEvidence=await readAttackEvidence(logs,p.player_id,prev,w,key);if(epoch!==generation||key!==get('key',''))return;showProgress('Checking faction event hit coverage...');verifiedEvents=retainEventScores(await readVerifiedEvents(p.player_id,prev,w,key,attackEvidence?.chainList,saved?.id===p.player_id?saved.verifiedEvents:null),saved,p.player_id,w.start);if(epoch!==generation||key!==get('key',''))return;reconciledAt=asOf;}if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill,attackEvidence,verifiedEvents,reconciledAt};set('savedReport',report);set('history',remember(get('history',[]),report));archiveScores(report);void syncHQ(report);}showProgress('Report loaded: '+pages+' pages. '+pagination+(diagnostic.error?' - '+diagnostic.error:''));}catch(e){if(!ocOnly)showProgress('Refresh failed: '+safeError(e));if(epoch===generation&&key===get('key','')){set('status',null);if(ocOnly&&report)report=currentObservation(report,'pending',Date.now());else if(!report||reportKey!==key)report=null;}}finally{busy=false;renderBadge();if(!ocOnly){if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();}else{const line=document.getElementById('rrr-current-oc');if(line){line.textContent='Current OC: '+(report?.oc??'pending');line.dataset.state=report?.oc??'pending';}}if(queued){queued=false;refresh(true);}}}
 function isHQFactionPage(path,search,doc){
 if(!/\/factions\.php$/i.test(path))return false;
 const q=new URLSearchParams(search),step=q.get('step'),id=q.get('ID')||q.get('id');
@@ -1046,6 +1055,7 @@ const event=stackingEvents().find(e=>e.start>Date.now()/1000);
 const card=stackReminderCard(reason,event?.kind||'chain',reason==='ready',()=>card.remove(),true);card.id='rrr-stack-preview';
 document.body.append(card);setTimeout(()=>card.remove(),120000);
 }
+function renderMemberStackEvents(box){const upcoming=stackingEvents().filter(e=>e.start>Date.now()/1000);for(const e of upcoming){const row=el('div');row.className='rrr-draft';row.append(el('strong',e.kind.toUpperCase()+' · '+leaderDate(e.start)),el('p','Stacking begins '+leaderDate(e.start-e.hours*3600)+' · '+e.hours+'h'));box.append(row);}}
 function renderStackSchedule(box){
 const d=el('section');d.className='rrr-section';box.append(d);
 const list=el('div'),status=el('p'),form=el('details');form.append(el('summary','Add event'));d.append(list,status,form);
@@ -1095,7 +1105,970 @@ const dismiss=(navigate)=>{if(!active())return;if(!navigate)seen.snoozeUntil=Mat
 stackBadge=stackReminderCard(reason,event.kind,ready,dismiss,false,energy,event.start);document.body.append(stackBadge);
 }catch{}finally{stackBusy=false;}
 }
-function autoRefresh(){if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
+const racing=(()=>{
+const URL='https://www.torn.com/page.php?sid=racing&tab=customrace',CREATE_URL=URL+'&section=createCustomRace';
+const leads=[30,...Array.from({length:12},(_,i)=>(i+1)*60)];
+const identity=()=>racingIdentity();
+const prefs=id=>{const p=get('racingPrefs',null);return p?.id===id?{enabled:p.enabled===true,lead:leads.includes(p.lead)?p.lead:30}:{enabled:false,lead:30};};
+const save=(id,p)=>{if(identity()===id)set('racingPrefs',{id,enabled:p.enabled===true,lead:leads.includes(p.lead)?p.lead:30});};
+const events=id=>{const d=get('racingDraft',null);return d?.id===id&&Array.isArray(d.events)?d.events:[];};
+const valid=e=>e&&Number.isSafeInteger(e.start)&&e.start>0&&typeof e.name==='string'&&e.name.trim().length>0&&e.name.length<=80&&typeof e.track==='string'&&e.track.trim().length>0&&e.track.length<=80&&typeof e.car==='string'&&e.car.length<=80&&Number.isInteger(e.laps)&&e.laps>=1&&e.laps<=100&&typeof e.password==='string'&&e.password.length<=80&&(e.prize===undefined||(typeof e.prize==='string'&&e.prize.length<=500&&positiveId(e.hostId)))&&raceCapacity(e)&&raceFee(e);
+const upcoming=(id,now)=>scheduledEvents(id).filter(e=>valid(e)&&e.start>now).sort((a,b)=>a.start-b.start)[0]||null;
+const due=(e,now,lead)=>Boolean(e&&e.start>now&&e.start-now<=lead*60);
+const isRacePage=()=>location.pathname==='/page.php'&&new URLSearchParams(location.search).get('sid')==='racing';
+let racingView='home',reviewRaceId=null;
+let card=null,cardKey='',highlight=null,highlightStyles=[],tickAt=0,racePanel=null,racePanelId=null,discovery=null,queryBusy=false,queryAt=0,scanContext='',seasonView='',panelStamp='';
+function clearHighlight(){clearPasscodeAssist();for(const [node,outline,offset] of highlightStyles){node.style.outline=outline;node.style.outlineOffset=offset;}highlightStyles=[];highlight=null;}
+function clearReminder(){card?.remove();card=null;cardKey='';clearHighlight();}
+function clear(){historyDraft=null;raceSharedCache.clear();raceSharedAttempt.clear();guestAccess=null;racingView='home';reviewRaceId=null;watchDraft=null;forgetRaceFindIntent();clearReminder();racePanel?.remove();racePanel=null;racePanelId=null;panelStamp='';discovery=null;scanContext='';queryAt=0;seasonView='';}
+function mark(e,id){set('racingSeen',{id,start:e.start,name:e.name});}
+function seen(e,id){const d=get('racingSeen',null);return d?.id===id&&d.start===e.start&&d.name===e.name;}
+function raceCapacity(e){const v=e.maxDrivers??100,m=e.minDrivers??2;return Number.isInteger(v)&&v>=2&&v<=100&&Number.isInteger(m)&&m>=1&&m<=6&&m<=v;}
+function raceFee(e){const v=e.fee??0;return Number.isInteger(v)&&v>=0&&v<=100000000;}
+function raceRecord(x){const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+if(!x||typeof x.title!=='string'||!x.title.trim()||!int(x.id,1,999999999999)||!int(x.track_id,1,999999)||!int(x.creator_id,1,999999999999)||!['open','in_progress','finished'].includes(x.status)||!int(x.laps,1,100)||typeof x.is_official!=='boolean')return null;
+const p=x.participants,q=x.schedule,r=x.requirements;
+if(!p||!q||!r||!int(p.minimum,1,100)||!int(p.maximum,p.minimum,100)||!int(p.current,0,p.maximum)||!int(q.start,1,9999999999)||!int(q.join_until,1,9999999999)||!(r.car_item_id===null||int(r.car_item_id,1,999999))||typeof r.requires_stock_car!=='boolean'||typeof r.requires_password!=='boolean'||!int(r.join_fee,0,100000000))return null;
+return {id:x.id,title:x.title,track:x.track_id,creator:x.creator_id,status:x.status,laps:x.laps,official:x.is_official,min:p.minimum,max:p.maximum,count:p.current,start:q.start,joinUntil:q.join_until,car:r.car_item_id,stock:r.requires_stock_car,password:r.requires_password,fee:r.join_fee,driverClass:r.driver_class??null,carClass:r.car_class??null};
+}
+function raceCatalog(t,c){const build=(a,id,name)=>{if(!Array.isArray(a))throw Error('Catalog unavailable');const m={};for(const x of a)if(Number.isSafeInteger(x?.[id])&&x[id]>0&&typeof x[name]==='string')m[x[name].trim().toLowerCase()]=x[id];return m;};const tracks=build(t?.tracks,'id','title'),cars=build(c?.cars,'car_item_id','car_item_name');if(!Object.keys(tracks).length||!Object.keys(cars).length)throw Error('Catalog unavailable');return {tracks,cars};}
+function raceCompare(e,r,c,trackedStarted=false){const stock=e.car.startsWith('Stock '),carName=e.car.replace(/^Stock /,'').trim().toLowerCase(),track=c?.tracks?.[e.track.trim().toLowerCase()],car=c?.cars?.[carName];const errors=[];
+if(!track||!car)return ['track/car catalog unknown'];
+if(r.official)errors.push('official race');if(r.track!==track)errors.push('track');if(r.car!==car||r.stock!==stock)errors.push('vehicle/stock');if(r.laps!==e.laps)errors.push('laps');if(r.max!==(e.maxDrivers??100)||r.min!==(e.minDrivers??2))errors.push('driver limits');if(r.fee!==(e.fee??0))errors.push('entry fee');if(r.password!==(e.passwordRequired??Boolean(e.password)))errors.push('password required');if(r.start-e.start< -60||r.start-e.start>(trackedStarted&&['in_progress','finished'].includes(r.status)?300:60))errors.push('start time');return errors;}
+function raceDiscovery(e,rows,c,now,partial=false){const candidates=rows.filter(x=>x.title===e.name&&!x.official);if(candidates.length===0)return {state:'unknown',notFound:!partial,note:partial?'Race not found on checked page; more races may exist.':'No joinable match found; absence is not proof no race exists.'};if(candidates.length!==1)return {state:'ambiguous',note:'Multiple races use this title. Verify manually.'};const r=candidates[0],diff=raceCompare(e,r,c);if(diff.length)return {state:'mismatch',note:'Race settings differ: '+diff.join(', '),race:r};if(r.status!=='open'||r.count>=r.max||now>=r.joinUntil)return {state:'unavailable',note:r.count>=r.max?'Matching race is full.':r.status!=='open'?'Matching race has already started or finished.':'Race joining window has closed.',race:r};if(partial)return {state:'partial',note:'Settings match on checked page; uniqueness not confirmed. Verify manually.',race:r};return {state:'matched',note:'Settings match; verify password and join manually.',race:r};}
+function raceResult(x,rules){const r=raceRecord(x);if(!r||r.official||r.status!=='finished'||!validRules(rules)||!Array.isArray(x.results)||x.results.length===0||x.results.length>r.max)return null;
+const ids=new Set(),places=new Set(),rows=[];const starters=x.results.length;for(const v of x.results){if(!Number.isSafeInteger(v?.driver_id)||v.driver_id<=0||ids.has(v.driver_id))return null;ids.add(v.driver_id);const place=v.position,finish=Number.isSafeInteger(place)&&place>=1&&place<=starters&&v.has_crashed===false&&Number.isFinite(v.race_time)&&v.race_time>0,crash=v.has_crashed===true;if(!finish&&!crash)return null;if(finish&&places.has(place))return null;if(finish)places.add(place);const pts=scoreRace(rules,finish?'finish':'crash',finish?place:null,starters);if(!Number.isFinite(pts))return null;rows.push({id:v.driver_id,place:finish?place:null,points:pts,crash});}
+if(starters!==r.count)return null;return {id:r.id,title:r.title,start:r.start,at:Date.now(),rules:{...rules},rows};}
+function raceStandings(records,month){const m=new Map(),seen=new Set();for(const r of records){if(!r||seen.has(r.id)||!Array.isArray(r.rows)||new Date(r.start*1000).toISOString().slice(0,7)!==month)continue;seen.add(r.id);for(const x of r.rows){const a=m.get(x.id)||{id:x.id,points:0,races:0,places:[0,0,0,0,0]};a.points+=x.points;a.races++;if(x.place>=1&&x.place<=5)a.places[x.place-1]++;m.set(x.id,a);}}const cmp=(a,b)=>b.points-a.points||a.places.reduce((d,n,i)=>d||b.places[i]-n,0);const list=[...m.values()].sort((a,b)=>cmp(a,b)||a.id-b.id);let rank=0;return list.map((a,i)=>{if(i===0||cmp(a,list[i-1])!==0)rank=i+1;return {...a,rank};});}
+function raceStore(id){const saved=get('racingResults',null);return saved?.id===id&&Array.isArray(saved.records)?saved.records:[];}
+// Owner-only local result queue. Dates/settings are revalidated against the saved schedule.
+const raceWatchDelay=300000,raceWatchLifetime=48*3600000;
+let raceWatchBusy=false,watchDraft=null;
+function raceData(id){const v=get('racingResults',null);return v?.id===id?{...v,records:Array.isArray(v.records)?v.records:[],watches:Array.isArray(v.watches)?v.watches:[]}:{id,records:[],watches:[]};}
+function raceWatches(id){return raceData(id).watches;}
+function leagueEvent(e){return valid(e)&&e.kind!=='oneOff'&&(e.kind==='league'||typeof e.leagueMonth==='string'||/^R3 league \d{2}-\d{2}-\d{2}$/.test(e.name));}
+function watchEvent(id,w){const a=scheduledEvents(id).filter(e=>leagueEvent(e)&&e.start===w.start&&e.name===w.name);return a.length===1&&raceFingerprint(a[0])===w.fingerprint?a[0]:null;}
+function trackRaceResult(id,e,rid){
+ if(id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||!leagueEvent(e)||!positiveId(rid)||rid>999999999999)return 'Not an eligible saved league race.';
+ const now=Date.now(),data=raceData(id),w={raceId:rid,start:e.start,name:e.name,fingerprint:raceFingerprint(e),nextAt:Math.max(now,e.start*1000+raceWatchDelay),state:'scheduled'};
+ if(e.shared&&e.kind==='league'&&validRules(e.rules)&&e.start*1000>now&&sharedFresh(id,sharedMonthAt(e.start))?.data.scope==='leader')w.autoRules=JSON.stringify(e.rules);
+ if(!watchEvent(id,w)||e.start*1000<now-raceWatchLifetime)return 'Saved race missing, changed or too old.';
+ if(data.records.some(r=>r.id===rid))return 'Race already imported.';
+ if(data.records.some(r=>r.title===e.name&&r.id!==rid))return 'A different result already exists for this title. Review manually.';
+ const existing=data.watches.find(x=>x.start===w.start&&x.name===w.name);
+ if(existing){
+  if(existing.raceId===rid&&existing.fingerprint===w.fingerprint)return 'Result already tracked.';
+  if(existing.state!=='review'){data.watches=data.watches.map(x=>x===existing?{...x,state:'review',note:'Race ID or schedule changed. Review replacement manually.'}:x);set('racingResults',data);}
+  return 'Conflicting race ID or schedule. Review manually.';
+ }
+ if(data.watches.length>=60)return 'Result queue is full. Remove reviewed entries first.';
+ data.watches=[...data.watches,w];set('racingResults',data);return 'Result tracked. Checks begin after the scheduled start.';
+}
+function nextRaceWatch(id,now){
+ const data=raceData(id);
+ return data.watches.filter(w=>['scheduled','pending'].includes(w.state)&&positiveId(w.raceId)&&Number.isFinite(w.start)&&w.start*1000+raceWatchDelay<=now&&w.start*1000+raceWatchLifetime>=now&&Number.isFinite(w.nextAt)&&w.nextAt<=now&&!data.records.some(r=>r.id===w.raceId)).sort((a,b)=>a.nextAt-b.nextAt)[0]||null;
+}
+function patchRaceWatch(id,w,patch,record=null){
+ const data=raceData(id),current=data.watches.find(x=>x.raceId===w.raceId&&x.fingerprint===w.fingerprint);
+ if(!current||current.state==='review')return false;
+ if(record){
+  if(data.records.some(r=>r.title===record.title&&r.id!==record.id)){patch={state:'review',note:'Different result already imported. Review manually.'};record=null;}
+  else if(!data.records.some(r=>r.id===record.id))data.records=[...data.records,record];
+ }
+ data.watches=record?data.watches.filter(x=>x!==current):data.watches.map(x=>x===current?{...x,...patch}:x);
+ set('racingResults',data);return Boolean(record);
+}
+function evaluateWatchedRace(w,e,response,c,rules){
+ const meta=raceRecord(response);
+ if(!meta||meta.id!==w.raceId)return {state:'pending',note:'Race details unavailable.'};
+ // Torn can report the actual start after a short delay. Only a tracked race ID uses the bounded late-start allowance.
+ const differences=raceCompare(e,meta,c,true);if(meta.title!==e.name)differences.unshift('title');
+ if(differences.length){const details=differences.map(k=>{
+  if(k==='title')return 'title: expected '+e.name+'; returned '+meta.title;
+  if(k==='track')return 'track ID: expected '+c?.tracks?.[e.track.trim().toLowerCase()]+'; returned '+meta.track;
+  if(k==='vehicle/stock')return 'car ID/stock: expected '+c?.cars?.[e.car.replace(/^Stock /,'').trim().toLowerCase()]+'/'+e.car.startsWith('Stock ')+'; returned '+meta.car+'/'+meta.stock;
+  if(k==='laps')return 'laps: expected '+e.laps+'; returned '+meta.laps;
+  if(k==='driver limits')return 'driver limits: expected '+(e.minDrivers??2)+'-'+(e.maxDrivers??100)+'; returned '+meta.min+'-'+meta.max;
+  if(k==='entry fee')return 'entry fee: expected '+(e.fee??0)+'; returned '+meta.fee;
+  if(k==='password required')return 'password required: expected '+(e.passwordRequired??Boolean(e.password))+'; returned '+meta.password;
+  if(k==='start time')return 'start time: expected '+new Date(e.start*1000).toISOString()+'; returned '+new Date(meta.start*1000).toISOString();
+  return k;
+ });return {state:'review',note:'Settings differ: '+details.join(' | ')+'. No result imported.'};}
+ if(meta.status!=='finished')return {state:'pending',note:'Race has not finished.'};
+ const record=raceResult(response,rules);
+ // Anchor league results to the verified scheduled event for scoring/month matching; preserve actual Torn start separately.
+ return record?{record:{...record,actualStart:record.start,start:e.start}}:{state:'pending',note:'Finished race result is not complete yet.'};
+}
+// Only new watches tied to a published league schedule may write to shared standings.
+function autoRaceMatch(snap,w,r){
+ const key=w.start+'|'+w.name;
+ const hits=snap.results.filter(x=>x.id===r.id||x.title===w.name||x.eventKey===key||x.sourceRaceIds?.includes(r.id));
+ if(!hits.length)return 'missing';
+ const x=hits[0];
+ return hits.length===1&&x.id===r.id&&x.eventKey===key&&x.title===w.name&&x.start===w.start&&JSON.stringify(x.rules)===w.autoRules&&historyRowsMatch(x.rows,r.rows)?'same':'conflict';
+}
+async function publishWatchedRace(id,w,r,active,token){
+ const month=sharedMonthAt(w.start),review=note=>patchRaceWatch(id,w,{state:'review',note});
+ const stillQueued=()=>active()&&id===HQ_OWNER&&localRaceIdentity()===id&&token&&get('hqToken','')===token&&
+  raceWatches(id).some(x=>x.state==='pending'&&x.raceId===w.raceId&&x.fingerprint===w.fingerprint&&x.autoRules===w.autoRules);
+ try{
+  if(!stillQueued()||document.hidden||!isRacePage())return;
+  const snap=await sharedRead(id,month,true);
+  if(!stillQueued()||document.hidden||!isRacePage())return;
+  const events=snap.events.filter(e=>e.name===w.name&&e.kind==='league'),e=events[0];
+  if(snap.scope!=='leader'||!snap.revision||events.length!==1||raceFingerprint(e)!==w.fingerprint||
+     JSON.stringify(e.rules)!==w.autoRules||JSON.stringify(r.rules)!==w.autoRules||
+     r.id!==w.raceId||r.title!==w.name||r.start!==w.start||r.rows.length<e.minDrivers||
+     r.rows.some(x=>x.points!==scoreRace(e.rules,x.crash?'crash':'finish',x.place,r.rows.length))||
+     raceStore(id).some(x=>x.id===r.id||x.title===w.name))
+   return review('Schedule, permissions or scoring changed. Check manually.');
+  const match=autoRaceMatch(snap,w,r);
+  if(match==='conflict')return review('Conflicting shared result. Check standings manually.');
+  if(match==='missing'){
+   const saved=await sharedWrite(id,month,{action:'publishResult',eventKey:w.start+'|'+w.name,raceId:r.id,
+    start:r.start,title:r.title,rows:r.rows.map(({id,place,crash})=>({id,place,crash})),names:knownRaceNames(id,[r])},snap.revision);
+   if(!stillQueued())return;
+   if(autoRaceMatch(saved,w,r)!=='same')return review('Could not verify published points. Check standings.');
+  }
+  patchRaceWatch(id,w,{},r);
+ }catch(err){
+  if(!stillQueued())return;
+  if(/HTTP (400|401|403|409)/.test(err.message||''))return review('Sharing blocked. Check schedule and standings.');
+  patchRaceWatch(id,w,{state:'pending',note:'Sharing unconfirmed. Will check standings before retrying.'});
+ }
+}
+async function pollRaceWatch(id,retryId=null){
+ if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage())return;
+ const now=Date.now(),w=retryId===null?nextRaceWatch(id,now):raceWatches(id).find(x=>x.raceId===retryId&&['scheduled','pending'].includes(x.state)&&x.start*1000+raceWatchDelay<=now&&x.start*1000+raceWatchLifetime>=now),event=w?watchEvent(id,w):null,rules=event?.rules||league(id).rules,c=get('racingCatalog',null);
+ // On page load the shared month may still be in flight. Never substitute a local draft.
+ if(w?.autoRules&&!retryId&&(!event?.shared||!sharedFresh(id,sharedMonthAt(w.start)))){
+  const m=sharedMonthAt(w.start);
+  if(!sharedFresh(id,m)){
+   if(!sharedRaceAccess(id))return;
+   raceWatchBusy=true;
+   let loaded;
+   try{loaded=await sharedRead(id,m);}catch{return;}finally{raceWatchBusy=false;}
+   if(loaded&&sharedFresh(id,m))return pollRaceWatch(id);
+   return;
+  }
+  patchRaceWatch(id,w,{state:'review',note:'Shared race changed. Check manually.'});panelStamp='';return;
+ }
+ if(!w||!validRules(rules)||c?.id!==id||!c.tracks||!c.cars)return;
+ const e=watchEvent(id,w);if(!e){patchRaceWatch(id,w,{state:'review',note:'Saved schedule changed. Review manually.'});panelStamp='';return;}
+ const key=get('key',''),epoch=generation,watchToken=get('hqToken',''),ruleStamp=JSON.stringify(rules),active=()=>identity()===id&&get('key','')===key&&generation===epoch&&isHQLeader(id)&&(prefs(id).enabled||isRacePage());
+ raceWatchBusy=true;patchRaceWatch(id,w,{state:'pending',nextAt:now+(now-w.start*1000>7200000?1800000:raceWatchDelay),note:'Waiting for complete result.'});
+ try{
+  const res=await api('/v2/racing/'+w.raceId+'/race',key);
+  if(!active())return;
+  const current=watchEvent(id,w);if(!current){patchRaceWatch(id,w,{state:'review',note:'Saved schedule changed. Review manually.'});return;}
+  if(JSON.stringify(current.rules||league(id).rules)!==ruleStamp)return;
+  const outcome=evaluateWatchedRace(w,current,res.race,c,rules);
+  if(outcome.record&&w.autoRules&&retryId===null){
+   await publishWatchedRace(id,w,outcome.record,active,watchToken);return;
+  }
+  patchRaceWatch(id,w,outcome.record?{state:'ready',note:'Complete result collected. Review eligibility and points before importing.',record:outcome.record}:outcome);
+ }catch{if(active())patchRaceWatch(id,w,{state:'pending',note:'Result request unavailable. Will retry.'});}
+ finally{raceWatchBusy=false;if(active()&&isRacePage()&&!document.hidden){panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}}
+}
+function retryRaceWatch(id,raceId){ 
+ if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage())return false;
+ const data=raceData(id),w=data.watches.find(x=>x.raceId===raceId&&x.state==='review'),now=Date.now(),c=get('racingCatalog',null);
+ if(!w||!positiveId(w.raceId)||w.start*1000+raceWatchDelay>now||w.start*1000+raceWatchLifetime<now||data.records.some(r=>r.id===raceId))return false;
+ const e=watchEvent(id,w);if(!e||!validRules(e.rules||league(id).rules)||c?.id!==id||!c.tracks||!c.cars)return false;
+ data.watches=data.watches.map(x=>x===w?{...x,state:'scheduled',autoRules:null,nextAt:now,note:'Rechecking verified race settings.'}:x);set('racingResults',data);
+ void pollRaceWatch(id,raceId);return true;
+}
+function knownRaceNames(id,records){const known=raceNames(id);return Object.fromEntries([...new Set(records.flatMap(r=>r.rows.map(x=>x.id)))].filter(x=>known.has(x)).map(x=>[x,known.get(x)]));}
+function raceNames(id){const s=get('sharedHQ',null),m=new Map();for(const c of raceSharedCache.values())if(c.data.actorId===id&&c.token===get('hqToken','')&&c.epoch===generation)for(const r of c.data.results)for(const x of r.rows){const name=r.names?.[x.id];if(typeof name==='string'&&name.length<=40&&name.trim())m.set(x.id,name);} if(s?.owner===id&&Array.isArray(s.roster))for(const v of s.roster)if(Number.isSafeInteger(v.id)&&typeof v.name==='string')m.set(v.id,v.name);if(report?.id===id)m.set(id,report.name);return m;}
+async function scanRace(id,e,manual=false){const key=get('key',''),epoch=generation,k=id+':'+e.start+':'+e.name,active=()=>identity()===id&&get('key','')===key&&epoch===generation&&(prefs(id).enabled||isRacePage());if(!active()||queryBusy||(!manual&&scanContext===k&&Date.now()-queryAt<300000))return;
+clearHighlight();queryBusy=true;scanContext=k;queryAt=Date.now();try{let c=get('racingCatalog',null);if(c?.id!==id||Date.now()-c.at>7*DAY||!c.tracks||!c.cars){const t=await api('/v2/racing/tracks',key);if(!active())return;const a=await api('/v2/racing/cars',key);if(!active())return;c={id,at:Date.now(),...raceCatalog(t,a)};set('racingCatalog',c);}
+const v=await api('/v2/racing/races?cat=available&limit=100',key);if(!active())return;if(!Array.isArray(v.races)||v.races.length>100)throw Error('Unexpected race list');const parsed=v.races.map(raceRecord);const hit=raceDiscovery(e,parsed.filter(Boolean),c,Math.floor(Date.now()/1000),v.races.length===100||parsed.some(x=>!x)||Boolean(v._metadata?.links?.next));discovery={key:k,fingerprint:raceFingerprint(e),at:Date.now(),...hit};if(hit.state==='matched'){try{trackRaceResult(id,e,hit.race.id);}catch{}}}
+catch{if(active())discovery={key:k,at:Date.now(),state:'unknown',note:'Race discovery unavailable; check the native list.'};}finally{queryBusy=false;if(active()){panelStamp='';if(isRacePage())renderRacePage(id,e);else {clearReminder();tick(true);}}}}
+function canPrepareRace(id,e,result,now){return Boolean(e&&valid(e)&&e.start>Math.floor(now/1000)&&result&&result.key===id+':'+e.start+':'+e.name&&result.fingerprint===raceFingerprint(e)&&result.state==='unknown'&&result.notFound===true&&Number.isFinite(result.at)&&result.at<=now&&now-result.at<300000);}
+
+function raceFingerprint(e){return JSON.stringify([e.start,e.name,e.track,e.car,e.laps,e.minDrivers??2,e.maxDrivers??100,e.fee??0,e.passwordRequired??Boolean(e.password)]);}
+function canLocateRace(id,e,result,now){return Boolean(e&&valid(e)&&e.start>Math.floor(now/1000)&&result&&result.key===id+':'+e.start+':'+e.name&&result.fingerprint===raceFingerprint(e)&&result.state==='matched'&&positiveId(result.race?.id)&&result.race.status==='open'&&result.race.count<result.race.max&&Math.floor(now/1000)<result.race.joinUntil&&Number.isFinite(result.at)&&result.at<=now&&now-result.at<300000);}
+function nativeRaceRows(root){
+ if(!root)return [];
+ return [...new Set([...root.querySelectorAll('ul.events-list > li'),...root.querySelectorAll('.events-list > li')])].filter(x=>x.isConnected&&x.getClientRects().length);
+}
+function locateNativeRace(root,e,r){
+ if(!root||!positiveId(r?.id)||!e)return {note:'Open the Torn Custom Events list first.',needsList:true};
+ const rows=nativeRaceRows(root);
+ if(!rows.length)return {note:'Custom Events list is not loaded.',needsList:true};
+ const clean=v=>String(v||'').replace(/\s+/g,' ').trim(),field=(row,selector,alternate)=>row.querySelector(selector)||row.querySelector(alternate),names=row=>[...new Set([...row.querySelectorAll('ul.event-info > li.name'),...row.querySelectorAll('.event-info > .name')])],ids=row=>Array.from(row.querySelectorAll('form.join-password-form[id]')).map(f=>f.id).filter(v=>/^joinPasswordForm\d+$/.test(v));
+ const matching=rows.filter(row=>names(row).some(x=>clean(x.textContent)===clean(e.name))),byId=rows.filter(row=>ids(row).includes('joinPasswordForm'+r.id));
+ if(matching.length!==1||byId.length>1||(byId.length===1&&!matching.includes(byId[0])))return {note:matching.length>1?'Multiple native rows share this title. Verify manually.':'Race not found in this native list. Refresh the list and check again. (Rows: '+rows.length+', title matches: '+matching.length+', ID matches: '+byId.length+')'};
+ const row=matching[0],rowIds=ids(row),idVerified=byId.length===1&&rowIds.length===1;
+ if(rowIds.length&&!idVerified)return {note:'Native race ID differs or is ambiguous. Verify manually.'};
+ const drivers=field(row,'ul.event-info > li.drivers','.event-info > .drivers'),count=drivers?.textContent.match(/(\d+)\s*\/\s*(\d+)/),track=field(row,'li.track','.track'),car=field(row,'li.car','.car'),join=field(row,'ul.event-info > li.join a','.event-info > .join a');
+ if(!count||Number(count[2])!==r.max||Number(count[1])>=Number(count[2]))return {note:'Native race capacity changed or race is full. Check again.'};
+ if(!track||clean(track.textContent)!==e.track+' ('+e.laps+' '+(e.laps===1?'lap':'laps')+')'||!car||!(Boolean(e.car)&&(clean(car.textContent)===e.car||clean(car.textContent).startsWith(e.car+' ')))||!join||join.getAttribute('aria-disabled')==='true')return {note:'Native race settings or join control could not be verified. Check manually.'};
+ if(!idVerified){
+  const fee=field(row,'ul.event-info > li.fee','.event-info > .fee'),fm=clean(fee?.textContent).match(/\$\s*([\d,.]+)\s*([kmb])?$/i),value=fm?Number(fm[1].replace(/,/g,''))*({k:1000,m:1000000,b:1000000000}[String(fm[2]||'').toLowerCase()]||1):NaN;
+  const protectedRow=Boolean(row.classList?.contains('protected')||row.querySelector('.password.protected'));
+  if(value!==(e.fee??0)||protectedRow!==Boolean(e.password))return {note:'Native race ID was not exposed and fee/password protection could not be verified. Check manually.'};
+ }
+ return {row,track,car,join,note:idVerified?'Exact race highlighted. Use the native Torn Join control and verify the password.':'Matching race highlighted by unique title and settings. Native ID not exposed; verify the password before joining.',idVerified};
+}
+// Only assist after the player opens the verified native race passcode prompt.
+let passcodeAssist=null,passcodeTimer=null;
+function clearPasscodeAssist(){
+ if(passcodeTimer!==null){clearTimeout(passcodeTimer);passcodeTimer=null;}
+ if(passcodeAssist){document.removeEventListener('click',passcodeAssist.handler,true);passcodeAssist=null;}
+}
+function fillNativeJoinPasscode(root,row,raceId,name,passcode){
+ if(!root||!row?.isConnected||!positiveId(raceId)||typeof passcode!=='string'||!passcode.length||passcode.length>80)return 'stop';
+ const visible=x=>Boolean(x?.isConnected&&x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden');
+ const forms=Array.from(root.querySelectorAll('form[id="joinPasswordForm'+raceId+'"]'));
+ if(forms.length>1)return 'stop';
+ let form=forms[0];
+ if(!form){
+  // A mobile form without an exposed ID is accepted only inside a single-title verified row.
+  const names=[...new Set([...row.querySelectorAll('ul.event-info > li.name'),...row.querySelectorAll('.event-info > .name')])];
+  const local=Array.from(row.querySelectorAll('form.join-password-form'));
+  if(names.length!==1||String(names[0].textContent).replace(/\s+/g,' ').trim()!==name||local.length>1)return 'stop';
+  if(!local.length)return 'wait';
+  if(local[0].id)return 'stop';
+  form=local[0];
+ }
+ if(!visible(form))return 'wait';
+ const fields=Array.from(form.querySelectorAll('input[type="password"],input[type="text"],input:not([type])')).filter(visible);
+ if(!fields.length)return 'wait';
+ if(fields.length!==1)return 'stop';
+ const input=fields[0];
+ if(!form.contains(input)||input.disabled||input.readOnly||input.value!==''||(input.maxLength>=0&&passcode.length>input.maxLength))return 'stop';
+ input.value=passcode;
+ input.dispatchEvent(new Event('input',{bubbles:true}));
+ // Do not click, submit or invoke a native join handler.
+ return input.value===passcode?'filled':'stop';
+}
+function armPasscodeAssist(id,e,s,result){
+ clearPasscodeAssist();
+ if(!e?.password||s.race?.password!==true||!result.join||!document.addEventListener)return;
+ const active=()=>{const current=upcoming(id,Math.floor(Date.now()/1000));return identity()===id&&(prefs(id).enabled||isRacePage())&&!document.hidden&&isRacePage()&&!queryBusy&&discovery===s&&canLocateRace(id,current,s,Date.now())?current:null;};
+ const handler=ev=>{
+  if(ev.isTrusted!==true)return;
+  const tapped=ev.target?.closest?.('a');
+  if(!tapped||!/join this race/i.test(tapped.textContent||''))return;
+  try{
+   const current=active();if(!current)return;
+   const fresh=nativeRaceResult(current,s);
+   if(fresh.join!==tapped||!fresh.row)return;
+   document.removeEventListener('click',handler,true);
+   const ends=Date.now()+2500;
+   let tries=25;
+   const attempt=()=>{passcodeTimer=null;try{const live=active();if(!live||passcodeAssist?.handler!==handler||!fresh.row.isConnected||Date.now()>ends){clearPasscodeAssist();return;}
+    const root=document.getElementById('racingMainContainer')||document.getElementById('racingAdditionalContainer');
+    const state=fillNativeJoinPasscode(root,fresh.row,s.race.id,live.name,live.password);
+    if(state==='wait'&&--tries>0){passcodeTimer=setTimeout(attempt,100);return;}
+    clearPasscodeAssist();
+   }catch{clearPasscodeAssist();}};
+   passcodeTimer=setTimeout(attempt,0);
+  }catch{clearPasscodeAssist();}
+ };
+ passcodeAssist={handler};document.addEventListener('click',handler,true);
+}
+// The mobile outer list row can span many races. Target the verified track/car cells instead.
+function focusNativeRace(result){
+ const visibleCell=node=>{if(!node?.isConnected||!node.getClientRects().length)return false;const rect=node.getBoundingClientRect();return rect.height>0&&rect.height<=160&&rect.width>0;};
+ if(!visibleCell(result.track)||!visibleCell(result.car))return false;
+ clearHighlight();
+ highlight=result.track;
+ const cells=[...new Set([result.track,result.car])];
+ for(const node of cells){highlightStyles.push([node,node.style.outline,node.style.outlineOffset]);node.style.outline='3px solid #ff4a62';node.style.outlineOffset='-3px';}
+ result.track.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'});
+ return true;
+}
+const RACE_FIND_INTENT='rrr.raceFindIntent';
+let raceFindRetry=null;
+function retryRaceFind(p){if(raceFindRetry!==null||Date.now()>p.until-75000)return;raceFindRetry=setTimeout(()=>{raceFindRetry=null;try{if(!document.hidden&&readRaceFindIntent())tick(true);}catch{}},500);}
+function readRaceFindIntent(){try{return JSON.parse(sessionStorage.getItem(RACE_FIND_INTENT)||'null');}catch{return null;}}
+function forgetRaceFindIntent(){if(raceFindRetry!==null){clearTimeout(raceFindRetry);raceFindRetry=null;}try{sessionStorage.removeItem(RACE_FIND_INTENT);}catch{}}
+function saveRaceFindIntent(id,s){try{sessionStorage.setItem(RACE_FIND_INTENT,JSON.stringify({id,until:Date.now()+90000,result:s}));return true;}catch{return false;}}
+function nativeRaceResult(e,s){const inner=document.getElementById('racingAdditionalContainer'),outer=document.getElementById('racingMainContainer');return locateNativeRace(nativeRaceRows(inner).length?inner:outer,e,s.race);}
+function resumeRaceFind(id,e){
+ const p=readRaceFindIntent();
+ if(!p)return false;
+ const now=Date.now();
+ if(p.id===id&&Number.isFinite(p.until)&&p.until>=now&&p.until<=now+90000&&!e&&sharedRaceAccess(id)&&!sharedFresh(id,sharedMonthAt(now/1000)))return true;
+ if(p.id!==id||!Number.isFinite(p.until)||p.until<now||p.until>now+90000||!canLocateRace(id,e,p.result,now)){forgetRaceFindIntent();return false;}
+ if(new URLSearchParams(location.search).get('tab')!=='customrace'){forgetRaceFindIntent();return false;}
+ if(queryBusy)return true;
+ if(discovery&&discovery.at>=p.result.at&&(!canLocateRace(id,e,discovery,now)||discovery.race.id!==p.result.race.id)){forgetRaceFindIntent();return false;}
+ const s=discovery&&discovery.at>=p.result.at?discovery:p.result,result=nativeRaceResult(e,s);
+ if(result.needsList){retryRaceFind(p);return true;}
+ forgetRaceFindIntent();
+ if(!result.row||!focusNativeRace(result))return false;
+ discovery=s;queryAt=s.at;scanContext=s.key;
+ armPasscodeAssist(id,e,s,result);
+ return true;
+}
+// Torn can retain tab=customrace in its URL while another native racing tab is active.
+function openNativeRaceList(id,s){
+ const saved=saveRaceFindIntent(id,s);
+ if(location.href===URL)location.reload();else location.assign(URL);
+ return saved;
+}
+function findRaceButton(id,e,s){const b=el('button','Find exact race'),status=el('small','');b.type='button';b.className='rrr-race-primary';b.onclick=()=>{try{clearHighlight();forgetRaceFindIntent();const current=upcoming(id,Math.floor(Date.now()/1000));if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canLocateRace(id,current,s,Date.now())){status.textContent='Race check expired or changed. Check race again.';return;}const result=nativeRaceResult(current,s);status.textContent=result.note;if(result.needsList||(!result.row&&new URLSearchParams(location.search).get('tab')!=='customrace')){status.textContent='Opening Custom Races and locating the scheduled race...';openNativeRaceList(id,s);return;}if(result.row){if(focusNativeRace(result)){armPasscodeAssist(id,current,s,result);status.textContent='Race cells highlighted in pink. Expand the race and tap Join this Race. Review the passcode and confirm manually.';}else status.textContent='Matched race but could not safely focus its visible cells. Verify manually.';}}catch{clearHighlight();status.textContent='Could not locate the native row. Verify manually.';}};return [b,status];}
+function nativeRaceForm(){try{const f=document.getElementById('createCustomRace');return f&&f.isConnected&&f.getClientRects().length?f:null;}catch{return null;}}
+function fillRaceBasics(form,e){
+ if(!valid(e)||e.name.length>25||e.password.length>25)return 'Check race name and passcode limits. No fields changed.';
+ const fields=[['race name','input[name="title"][type="text"]',e.name],['required drivers','input[name="minDrivers"]',String(e.minDrivers??2)],['maximum drivers','input[name="maxDrivers"]',String(e.maxDrivers??100)],['laps','input[name="laps"]',String(e.laps)],['passcode','input[name="passcode_temp"]',e.password]];
+ const plan=[];
+ for(const [label,selector,value] of fields){const a=form.querySelectorAll(selector),input=a[0];if(a.length!==1||!input.isConnected||input.disabled||input.readOnly||!['text','number','password'].includes(input.type)||!input.getClientRects().length||(input.maxLength>=0&&value.length>input.maxLength))return 'Cannot safely locate '+label+'. No fields changed.';plan.push({label,input,value});}
+ for(const {label,input,value} of plan){if(!form.isConnected||!input.isConnected||!form.contains(input)||input.disabled||input.readOnly||!input.getClientRects().length)return 'Form changed during filling. Review all fields manually.';input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));if(input.value!==value)return 'Could not verify '+label+'. Review all fields manually.';}
+ if(plan.some(p=>!p.input.isConnected||p.input.value!==p.value))return 'Some values changed. Review all fields manually.';
+ return 'Basic details filled. Set track, vehicle, stock restriction, fee and start time manually, then verify all settings before starting.';
+}
+function fillRaceExtras(form,e){
+ const pending=[],checks=[],visible=x=>Boolean(x&&x.isConnected&&x.getClientRects().length),one=selector=>{const a=form.querySelectorAll(selector);return a.length===1&&a[0].isConnected&&!a[0].disabled?a[0]:null;},change=x=>{x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));};
+ const choices=[['track','select#select-racing-track',e.track],['vehicle','select#select-racing-cars',e.car.replace(/^Stock /,'')],['stock restriction','select#select-allow-upgrades',e.car.startsWith('Stock ')?'Stock cars only':'Allow upgrades'],['start time','select#wait-time',String(e.start)]];
+ for(const [label,selector,target] of choices){
+  try{const input=one(selector);if(!form.isConnected||!input){pending.push(label);continue;}const options=Array.from(input.options).filter(o=>!o.disabled&&(label==='start time'?(o.value===target&&!/^asap$/i.test(o.textContent.trim())):o.textContent.trim()===target));
+   if(options.length!==1){pending.push(label);continue;}
+   const opt=options[0],original=input.value,widget=document.getElementById(input.id+'-button'),status=widget&&widget.querySelector('.ui-selectmenu-status'),matches=()=>{const w=document.getElementById(input.id+'-button'),t=w&&w.querySelector('.ui-selectmenu-status');return one(selector)===input&&input.value===opt.value&&((visible(w)&&t&&t.textContent.trim()===opt.textContent.trim())||(!visible(w)&&visible(input)));};
+   input.value=opt.value;change(input);
+   if(!matches()&&widget&&typeof window.jQuery==='function'){try{const jq=window.jQuery(input);if(typeof jq.selectmenu==='function'){try{jq.selectmenu('value',opt.value);}catch{}try{jq.selectmenu('refresh');}catch{}}}catch{}}
+   if(!matches()&&widget&&form.contains(widget)&&input.isConnected&&input.value===opt.value){input.style.setProperty('display','inline-block','important');input.style.setProperty('max-width','100%');input.style.setProperty('color-scheme','dark');if(visible(input))widget.style.setProperty('display','none','important');}
+   if(!matches()){if(input.isConnected){input.value=original;change(input);}pending.push(label);}else checks.push([label,matches]);
+  }catch{pending.push(label);}
+ }
+ try{const fee=one('input.input-money[type="text"]'),mirror=one('input[type="hidden"][name="betAmount"]'),target=String(e.fee??0),money=v=>String(v).replace(/[$,\s]/g,'');
+  const matches=()=>one('input.input-money[type="text"]')===fee&&one('input[type="hidden"][name="betAmount"]')===mirror&&visible(fee)&&mirror&&mirror.isConnected&&money(fee.value)===target&&String(mirror.value)===target;
+  if(!form.isConnected||!visible(fee)||fee.readOnly||!mirror){pending.push('entry fee');}else{if(!matches()){fee.value=target;change(fee);}if(!matches())pending.push('entry fee');else checks.push(['entry fee',matches]);}
+ }catch{pending.push('entry fee');}
+ for(const [label,check] of checks){try{if(!form.isConnected||!check())pending.push(label);}catch{pending.push(label);}}
+ for(const [label,selector,value] of [['race name','input[name="title"][type="text"]',e.name],['required drivers','input[name="minDrivers"]',String(e.minDrivers??2)],['maximum drivers','input[name="maxDrivers"]',String(e.maxDrivers??100)],['laps','input[name="laps"]',String(e.laps)],['passcode','input[name="passcode_temp"]',e.password]]){try{const x=one(selector);if(!visible(x)||x.value!==value)pending.push(label);}catch{pending.push(label);}}
+ return pending.length?'Basic details filled. Set or verify manually: '+[...new Set(pending)].join(', ')+('. Scheduled start '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT.')+' Do not start until all settings match.':'All race settings filled. Verify the native form and race list, then start and join manually.';
+}
+// Shared racing cache is account/token scoped and memory-only. Local drafts/results remain separate.
+let raceSharedCache=new Map(),raceSharedBusy=new Map(),raceSharedAttempt=new Map(),guestProfile=null,guestAccess=null;
+const raceSharedEndpoint=()=>HQ_URL.replace('/report','/racing-v2');
+const sharedMonthAt=s=>new Date(s*1000).toISOString().slice(0,7);
+const localRaceIdentity=()=>positiveId(report?.id)&&report?.faction===FACTION&&get('key','')?report.id:null;
+function noteRacingProfile(id,faction){
+ if(faction===FACTION){guestProfile=null;guestAccess=null;return;}
+ if(!positiveId(id)||!get('key','')){guestProfile=null;guestAccess=null;return;}
+ if(guestProfile?.id!==id||guestProfile?.key!==get('key','')){raceSharedCache.clear();raceSharedAttempt.clear();guestAccess=null;}
+ guestProfile={id,key:get('key',''),at:Date.now(),epoch:generation};
+}
+function guestCandidate(){return guestProfile&&guestProfile.epoch===generation&&guestProfile.key===get('key','')&&Date.now()-guestProfile.at<600000&&get('hqToken','')?guestProfile.id:null;}
+function racingIdentity(){const id=localRaceIdentity();if(id)return id;const g=guestCandidate();return g&&guestAccess?.id===g&&guestAccess.token===get('hqToken','')&&guestAccess.until>Date.now()?g:null;}
+function sharedActor(){return localRaceIdentity()||guestCandidate();}
+function sharedKey(id,m){return id+'|'+m;}
+function sharedRaceAccess(id){return sharedActor()===id&&Boolean(get('hqToken',''));}
+function sharedCurrent(id,m){const c=raceSharedCache.get(sharedKey(id,m));return c&&c.token===get('hqToken','')&&c.epoch===generation?c:null;}
+function sharedFresh(id,m){const c=sharedCurrent(id,m);return c&&Date.now()-c.at<300000?c:null;}
+function validSharedEvent(e,m){return valid(e)&&sharedMonthAt(e.start)===m&&['league','oneOff'].includes(e.kind)&&positiveId(e.hostId)&&typeof e.passwordRequired==='boolean'&&(e.start<=Date.now()/1000||e.passwordRequired===Boolean(e.password))&&(e.kind==='oneOff'||validRules(e.rules));}
+function validSharedRecord(r,m){return r&&positiveId(r.id)&&typeof r.title==='string'&&Number.isSafeInteger(r.start)&&sharedMonthAt(r.start)===m&&validRules(r.rules)&&Array.isArray(r.rows)&&r.rows.length>0&&r.rows.length<=100&&r.rows.every(x=>positiveId(x.id)&&typeof x.crash==='boolean'&&(x.crash?x.place===null:Number.isInteger(x.place)&&x.place>=1&&x.place<=r.rows.length)&&Number.isInteger(x.points))&&new Set(r.rows.map(x=>x.id)).size===r.rows.length;}
+function acceptShared(id,m,r,token,epoch){
+ if(!sharedRaceAccess(id)||get('hqToken','')!==token||generation!==epoch||r?.version!==2||r.actorId!==id||r.month!==m||!['leader','member','guest'].includes(r.scope)||!Number.isSafeInteger(r.revision)||r.revision<0||!Array.isArray(r.events)||r.events.length>60||!r.events.every(x=>validSharedEvent(x,m))||!Array.isArray(r.results)||r.results.length>60||!r.results.every(x=>validSharedRecord(x,m)))throw Error('Shared racing response not verified.');
+ if(guestCandidate()===id&&localRaceIdentity()!==id&&r.scope!=='guest')throw Error('Guest scope not verified.');
+ if(r.scope==='guest')guestAccess={id,token,until:Date.now()+300000};
+ raceSharedCache.set(sharedKey(id,m),{token,epoch,at:Date.now(),data:r});
+ // Keep at most 14 month snapshots in memory. Never touch local storage history.
+ while(raceSharedCache.size>14)raceSharedCache.delete(raceSharedCache.keys().next().value);
+ panelStamp='';return r;
+}
+async function sharedRead(id,m,force=false){
+ if(!sharedRaceAccess(id)||!validMonth(m))throw Error('Connect HQ to shared racing.');
+ const k=sharedKey(id,m),fresh=sharedFresh(id,m);if(!force&&fresh)return fresh.data;
+ if(raceSharedBusy.has(k))return raceSharedBusy.get(k);
+ if(!force&&Date.now()-(raceSharedAttempt.get(k)||0)<300000)return null;
+ raceSharedAttempt.set(k,Date.now());const token=get('hqToken',''),epoch=generation;
+ const promise=(async()=>{try{
+ const r=await hqRequest('GET',token,undefined,raceSharedEndpoint()+'?month='+encodeURIComponent(m)+(guestCandidate()===id&&localRaceIdentity()!==id?'&guest=1':''));return acceptShared(id,m,r,token,epoch);
+ }catch(e){if(get('hqToken','')===token&&generation===epoch&&/HTTP (401|403)/.test(e.message||'')){raceSharedCache.clear();guestAccess=null;panelStamp='';}throw e;}finally{raceSharedBusy.delete(k);}})();
+ raceSharedBusy.set(k,promise);return promise;
+}
+async function sharedWrite(id,m,p,revision){
+ if(!localRaceIdentity()||localRaceIdentity()!==id||!sharedRaceAccess(id))throw Error('Member access required.');
+ const token=get('hqToken',''),epoch=generation,k=sharedKey(id,m);
+ if(raceSharedBusy.has(k))throw Error('Racing update in progress; retry.');
+ const promise=(async()=>{try{const r=await hqRequest('POST',token,{...p,month:m,expectedRevision:revision},raceSharedEndpoint());if(r.accepted!==true)throw Error('Not accepted');return acceptShared(id,m,r,token,epoch);}catch(e){if(get('hqToken','')===token&&generation===epoch&&/HTTP (401|403|409)/.test(e.message||'')){raceSharedCache.delete(k);panelStamp='';}throw e;}finally{raceSharedBusy.delete(k);}})();
+ raceSharedBusy.set(k,promise);return promise;
+}
+function refreshSharedRacing(){
+ const id=sharedActor();if(!id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!safeBadgeLocation(location.pathname,location.search)||!sharedRaceAccess(id))return;
+ const now=new Date(Date.now()),current=now.toISOString().slice(0,7),next=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)).toISOString().slice(0,7);
+ void sharedRead(id,current).then(r=>r?sharedRead(id,next):null).then(()=>{if(racingIdentity()===id&&isRacePage())renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}).catch(()=>{});
+}
+function scheduledEvents(id){
+ const fresh=[...raceSharedCache.values()].filter(c=>c.token===get('hqToken','')&&c.epoch===generation&&c.data.actorId===id&&Date.now()-c.at<300000);
+ const published=new Set(fresh.filter(c=>c.data.revision>0).map(c=>c.data.month));
+ const shared=[...raceSharedCache.values()].filter(c=>c.data.actorId===id&&c.token===get('hqToken','')&&c.epoch===generation).flatMap(c=>c.data.events.filter(e=>Date.now()-c.at<300000||e.start<=Date.now()/1000).map(e=>({...e,shared:true,leagueMonth:e.kind==='league'?c.data.month:undefined})));
+ // Stale previously published months must not silently revert to potentially obsolete local drafts.
+ for(const c of raceSharedCache.values())if(c.data.actorId===id&&c.token===get('hqToken','')&&c.epoch===generation&&c.data.revision>0)published.add(c.data.month);
+ const locals=localRaceIdentity()===id?events(id).filter(e=>!published.has(sharedMonthAt(e.start))||e.start<=Date.now()/1000&&!shared.some(x=>x.start===e.start&&x.name===e.name)):[];
+ return [...shared,...locals];
+}
+function sharedRecords(id,m){const c=sharedFresh(id,m);return c?c.data.results:[];}
+function publicEvent(e){return {start:e.start,name:e.name,track:e.track,car:e.car,laps:e.laps,maxDrivers:e.maxDrivers??100,minDrivers:e.minDrivers??2,fee:e.fee??0,password:e.password,prize:e.prize||''};}
+function sharedMonthControls(parent,id,state){
+ const box=el('section'),load=el('button','Load shared month'),publish=el('button','Publish saved league month'),note=el('small');load.type=publish.type='button';publish.disabled=true;let loaded=null;
+ const permitted=()=>localRaceIdentity()===id&&isHQLeader(id);
+ load.onclick=async()=>{if(!permitted())return;const m=state.plan.month;publish.disabled=true;loaded=null;try{const r=await sharedRead(id,m,true);if(!r||state.plan.month!==m||!permitted())return;loaded=r;note.textContent='Shared revision '+r.revision+'; '+r.events.length+' scheduled.';publish.disabled=false;}catch{note.textContent='Shared service unavailable; local schedule unchanged.';}};
+ publish.onclick=async()=>{if(!permitted()||!loaded||state.plan.month!==loaded.month)return;const m=loaded.month,local=league(id),saved=savedPlans(local)[m],planned=events(id).filter(e=>valid(e)&&e.start>Date.now()/1000&&sharedMonthAt(e.start)===m&&leagueEvent(e));if(!saved||!validRules(local.rules)||!planned.length){note.textContent='Save the local month and scoring rules first.';return;}
+ if(!confirm('Publish '+planned.length+' future league races for '+m+' to authorized HQ racing members? Existing one-offs and started races stay.'))return;
+ publish.disabled=true;try{const r=await sharedWrite(id,m,{action:'publishLeague',events:planned.map(publicEvent),rules:local.rules},loaded.revision);loaded=r;note.textContent='Published shared revision '+r.revision;tick(true);}catch{loaded=null;note.textContent='Publish not confirmed. Reload shared month.';}};
+ box.append(el('strong','Shared league schedule'),load,publish,note);parent.append(box);
+}
+function renderRacingGuestControls(parent,id){
+ if(localRaceIdentity()!==id||!isHQLeader(id))return;
+ const panel=el('details');panel.append(el('summary','Manage racing guests'),el('small','Grant racing-only read access to a verified former faction member for up to 30 days. HQ reporting and leadership permissions do not change.'));
+ const player=el('input'),days=el('input'),grant=el('button','Grant racing access'),revoke=el('button','Revoke racing access'),note=el('small');
+ player.type='text';player.inputMode='numeric';player.placeholder='Player ID';days.type='number';days.min=1;days.max=30;days.value='7';days.setAttribute('aria-label','Guest access days');grant.type=revoke.type='button';
+ const submit=async action=>{if(localRaceIdentity()!==id||!isHQLeader(id))return;const target=Number(player.value),duration=Number(days.value);if(!positiveId(target)||target===id||!Number.isInteger(duration)||duration<1||duration>30){note.textContent='Enter a player ID and 1-30 days.';return;}if(!confirm((action==='grantGuest'?'Grant racing-only access to ':'Revoke racing-only access from ')+target+'?'))return;
+ const token=get('hqToken',''),epoch=generation;grant.disabled=revoke.disabled=true;try{const r=await hqRequest('POST',token,{action,id:target,expiresAt:Math.floor(Date.now()/1000)+duration*86400},raceSharedEndpoint());if(epoch!==generation||token!==get('hqToken','')||localRaceIdentity()!==id)return;if(r.accepted!==true)throw Error();note.textContent='Guest access updated.';}catch{note.textContent='Guest change not confirmed; eligibility and service must be verified.';}finally{grant.disabled=revoke.disabled=false;}};
+ grant.onclick=()=>void submit('grantGuest');revoke.onclick=()=>void submit('revokeGuest');panel.append(player,days,grant,revoke,note);parent.append(panel);
+}
+function shareOneOff(id,e,note,button){
+ if(localRaceIdentity()!==id||e.kind!=='oneOff')return;
+ void (async()=>{button.disabled=true;try{const m=sharedMonthAt(e.start),r=await sharedRead(id,m,true);if(!r)return;const old=r.events.find(x=>x.kind==='oneOff'&&x.hostId===id&&x.name===e.name&&x.start===e.start);
+ if(!confirm('Share '+e.name+' and its optional prize/passcode with authorized faction racers?'))return;
+ await sharedWrite(id,m,{action:'publishOneOff',event:publicEvent(e),replaceKey:old?old.start+'|'+old.name:undefined},r.revision);note.textContent='Shared successfully.';tick(true);
+ }catch{note.textContent='Not shared; reload or check conflicts. Local draft retained.';}finally{button.disabled=false;}})();
+}
+function renderSharedOneOffs(parent,id){
+ const now=Date.now()/1000,items=scheduledEvents(id).filter(e=>e.shared&&e.kind==='oneOff'&&e.start>now);
+ if(!items.length)return;
+ const box=el('section');box.append(el('strong','Shared member races'));
+ for(const e of items.slice(0,8)){const line=el('div');line.append(el('p',e.name+' | '+new Date(e.start*1000).toISOString().slice(0,16)+' TCT'));if(e.prize)line.append(el('small','Host prize: '+e.prize));
+ if(localRaceIdentity()===id&&(e.hostId===id||isHQLeader(id))){const b=el('button','Cancel shared race'),status=el('small');b.type='button';b.onclick=async()=>{if(!confirm('Cancel this shared schedule entry? This does not cancel the Torn race.'))return;b.disabled=true;try{const m=sharedMonthAt(e.start),r=await sharedRead(id,m,true);if(!r)throw Error();await sharedWrite(id,m,{action:'cancelOneOff',eventKey:e.start+'|'+e.name},r.revision);line.remove();tick(true);}catch{status.textContent='Not cancelled; check shared revision.';b.disabled=false;}};line.append(b,status);}
+ box.append(line);}parent.append(box);
+}
+// One-time December 2026 historical reconciliation, read-only until the owner approves a separate migration.
+const decemberHistory=Object.freeze([[1,'Speedway'],[2,'Mudpit'],[3,'Uptown'],[7,'Two Islands'],[8,'Commerce'],[9,'Hammerhead'],[10,'Underdog'],[14,'Stone Park'],[15,'Docks'],[16,'Parkland'],[17,'Vector'],[18,'Withdrawal']]);
+const decemberCandidateIds=Object.freeze({1:21809066,2:21825951,3:21839434,7:21893248,8:21908376,9:21917275,10:21929509,14:21987486,15:21996108,16:22017207,17:22027822,18:22039349});
+const historyDate=d=>'2026-12-'+String(d).padStart(2,'0');
+function historyParse(raw){
+ const found=new Map(),ids=new Set();
+ for(const line of raw.trim().split(/\n/)){
+  if(!line.trim())continue;
+  const m=/^(\d{1,2})\s*:\s*(.*?)\s*$/.exec(line.trim()),day=Number(m?.[1]);
+  if(!m||!decemberHistory.some(x=>x[0]===day)||found.has(day))throw Error('Use one line per listed date: day: race ID(s).');
+  const values=m[2]?m[2].split(/[ ,]+/):[];
+  if(values.length>(day===16?2:1)||values.some(v=>!/^[1-9]\d{0,11}$/.test(v)||ids.has(Number(v))))throw Error('Invalid or repeated race ID; only Dec 16 can have two IDs.');
+  const nums=values.map(Number);for(const n of nums){if(ids.has(n))throw Error('Repeated race ID.');ids.add(n);}found.set(day,nums);
+ }
+ return decemberHistory.map(([day,track])=>({day,track,ids:found.get(day)||[]}));
+}
+function historyHeat(raw,day,track,id,c,rules){
+ const meta=raceRecord(raw),result=raceResult(raw,rules),date=historyDate(day),title='R3 league '+date.slice(2);
+ if(!meta)throw Error('Race metadata incomplete or invalid.');
+ const differences=[],compare=(name,expected,actual)=>{if(expected!==actual)differences.push(name+': expected '+expected+'; returned '+actual);};
+ compare('race ID',id,meta.id);compare('official race',false,meta.official);compare('status','finished',meta.status);
+ const trackId=c?.tracks?.[track.toLowerCase()],carId=c?.cars?.trident;
+ if(!trackId)differences.push('track catalog unavailable');else compare('track ID',trackId,meta.track);
+ if(!carId)differences.push('Trident catalog unavailable');else compare('car ID',carId,meta.car);
+ compare('stock only',true,meta.stock);compare('laps',15,meta.laps);compare('entry fee',0,meta.fee);
+ if(meta.max>100)differences.push('driver limit exceeds 100');
+ // Owner supplied native race info for this exact historical race: unpadded day.
+ const firstRaceAlias=day===1&&id===21809066&&meta.id===21809066&&['R3 league 26-12-1','R3 league 26-12-01'].includes(meta.title.normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\s+/g,' ').trim());
+ if(!firstRaceAlias&&meta.title!==title){compare('title',title,meta.title);if(day===1&&id===21809066)differences.push('title code points: '+Array.from(meta.title).map(x=>x.codePointAt(0).toString(16)).join(' '));}
+ compare('date',date,new Date(meta.start*1000).toISOString().slice(0,10));
+ if(!result)differences.push('complete eligible results unavailable');
+ if(differences.length)throw Error(differences.join('; '));
+ return {id,day,track,start:meta.start,title,rows:result.rows.map(r=>({...r,time:r.crash?null:raw.results.find(x=>x.driver_id===r.id).race_time}))};
+}
+function historyCombine(day,heats,rules){
+ if(!validRules(rules)||heats.length!==(day===16?2:1)||heats.some(h=>h.day!==day)||new Set(heats.map(h=>h.id)).size!==heats.length)throw Error('Missing or repeated heat.');
+ const all=heats.flatMap(h=>h.rows),n=all.length;
+ if(!n||n>100||new Set(all.map(r=>r.id)).size!==n)throw Error('Repeated driver or invalid field size; manual review required.');
+ const finish=all.filter(r=>!r.crash);
+ if(heats.length===2){finish.sort((a,b)=>a.time-b.time);if(finish.some((r,i)=>!Number.isFinite(r.time)||r.time<=0||(i&&r.time===finish[i-1].time)))throw Error('Equal or missing times; manual review required.');}
+ else finish.sort((a,b)=>a.place-b.place);
+ const rows=[...finish.map((r,i)=>({id:r.id,place:heats.length===2?i+1:r.place,crash:false})),...all.filter(r=>r.crash).map(r=>({id:r.id,place:null,crash:true}))].map(r=>({...r,points:scoreRace(rules,r.crash?'crash':'finish',r.place,n)}));
+ return {id:heats[0].id,sourceRaceIds:heats.map(h=>h.id),title:heats[0].title,start:Math.min(...heats.map(h=>h.start)),rules:{...rules},rows,track:heats[0].track};
+}
+// December 16's original and delayed heats: two bounded public custom-race windows.
+// A full page is not proof of uniqueness; subdivide once and refuse incomplete searches.
+async function findParklandHeats(known,c,read,active){
+ const base=Date.UTC(2026,11,16)/1000,found=[];
+ if(!c?.tracks?.parkland||!c?.cars?.trident)throw Error('Parkland or Trident catalog unavailable');
+ async function scan(from,to,split){
+  if(!active())throw Error('Parkland search paused');
+  const res=await read('/v2/racing/races?cat=custom&limit=100&from='+from+'&to='+to);
+  if(!active())throw Error('Parkland search paused');
+  if(!Array.isArray(res?.races)||res.races.length>100)throw Error('Parkland race list unavailable');
+  if(res.races.length===100||res._metadata?.links?.next){
+   if(!split)throw Error('Parkland race list incomplete; no IDs added');
+   const rows=[];for(let t=from;t<to;t+=300)rows.push(...await scan(t,t+300,false));return rows;
+  }
+  return res.races;
+ }
+ for(const offset of [3300,6900]){
+  const from=base+offset,to=from+900,rows=await scan(from,to,true),matches=new Map();
+  for(const raw of rows){
+   if(raw?.title!=='R3 league 26-12-16')continue;
+   const r=raceRecord(raw);
+   if(!r||r.start<=from||r.start>to)throw Error('Parkland race metadata incomplete or outside requested window; no IDs added');
+   if(!r.official&&r.status==='finished'&&r.track===c.tracks.parkland&&r.car===c.cars.trident&&r.stock&&r.laps===15&&r.fee===0)matches.set(r.id,r);
+  }
+  if(matches.size!==1)throw Error('Parkland '+(offset===3300?'01:00':'02:00')+' window: '+matches.size+' eligible candidates; no IDs added');
+  found.push([...matches.keys()][0]);
+ }
+ if(new Set(found).size!==2||known.some(x=>!found.includes(x)))throw Error('Parkland candidates conflict with known ID; no IDs added');
+ return found;
+}
+// Compare the actual scoring fields rather than JSON object insertion order.
+function historyRowsMatch(a,b){
+ if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
+ const ordered=rows=>[...rows].sort((x,y)=>x.id-y.id);
+ const left=ordered(a),right=ordered(b);
+ return left.every((x,i)=>['id','place','points','crash'].every(k=>x[k]===right[i][k]));
+}
+// Keep a selectable plain-text report visible after any completed check. Some PDA WebViews
+// lack clipboard support or reject it; a manual copy stays available in either case.
+async function copyHistoryReport(value,box,field,note,clipboard,selectCopy,active){
+ if(!active())return;
+ box.hidden=false;field.value=value;
+ note.textContent='If Paste is empty, press and hold the report, then Select All and Copy.';
+ let copied=false;
+ try{if(typeof clipboard?.writeText==='function'){await clipboard.writeText(value);copied=true;}}catch{}
+ if(!active()||field.value!==value)return;
+ if(!copied){try{field.focus();field.select();field.setSelectionRange(0,value.length);copied=selectCopy()===true;}catch{}}
+ if(active()&&field.value===value)note.textContent=copied?'Copied. If Paste is empty, press and hold the report, then Select All and Copy.':'Copy automatically unavailable. Press and hold the report, then Select All and Copy.';
+}
+function historyReportReady(state){return !state.busy&&(state.records.length>0||Boolean(state.status));}
+let historyDraft=null;
+function renderHistoryBackfill(body,id){
+ if(id!==HQ_OWNER||identity()!==id||!isHQLeader(id))return;
+ const epoch=generation,key=get('key',''),rules=league(id).rules,stamp=JSON.stringify(rules);
+ if(historyDraft?.id!==id||historyDraft.epoch!==epoch||historyDraft.key!==key||historyDraft.stamp!==stamp)historyDraft={id,epoch,key,stamp,raw:decemberHistory.map(([d])=>d+': '+(d===16?'22015745, 22017207':decemberCandidateIds[d]||'')).join('\n'),heats:new Map(),busy:false,status:'',records:[]};
+ const state=historyDraft,publish=el('button','Publish verified December results'),section=el('details'),input=el('textarea'),status=el('p'),preview=el('div'),check=el('button','Check historical races'),discover=el('button','Find missing race IDs'),copy=el('button','Copy reconciliation'),exportBox=el('div'),exportField=el('textarea'),exportNote=el('p');
+ section.id='rrr-history-backfill';section.open=state.open===true;section.ontoggle=()=>{state.open=section.open;};input.value=state.raw;input.rows=12;input.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit';input.setAttribute('aria-label','December race IDs by day');check.type=copy.type=discover.type='button';exportBox.hidden=true;exportField.readOnly=true;exportField.rows=12;exportField.setAttribute('aria-label','Selectable December reconciliation report');exportField.style.cssText='display:block;width:100%;box-sizing:border-box;background:#29292e;color:#fff;border:1px solid #555;border-radius:6px;padding:8px;font:inherit;user-select:text;-webkit-user-select:text';exportBox.append(exportNote,exportField);
+ function reportText(){const names=raceNames(id),lines=raceStandings(state.records,'2026-12').map(a=>(names.get(a.id)||'#'+a.id)+' ['+a.id+'] | '+a.races+' starts | '+a.places[0]+' wins | '+a.points+' pts');return ['December reconciliation: '+state.records.length+'/12 dates | owner build 1.0.70',state.status,...(()=>{try{return historyParse(state.raw).map(g=>'Dec '+g.day+': '+(g.ids.join(', ')||'missing'));}catch{return ['Race ID input needs correction'];}})(),...state.records.map(r=>r.title+' '+r.sourceRaceIds.join(',')),...lines].join('\n');}
+ function show(){status.textContent=state.status;
+  publish.type='button';publish.disabled=state.busy||state.records.length!==12||state.status!=='All 12 dates checked. Compare totals with the existing December leaderboard before any publication.';publish.hidden=publish.disabled&&!state.published;preview.replaceChildren();const rows=state.records;preview.append(el('p',rows.length+'/'+decemberHistory.length+' race dates verified. '+(state.published?'Published to shared standings.':'Preview only; no results saved or shared.')));
+  for(const r of rows)preview.append(el('div',r.title+' | '+r.track+' | '+r.rows.length+' drivers'+(r.sourceRaceIds.length===2?' | combined heats':'')));
+  if(rows.length){const names=raceNames(id);for(const a of raceStandings(rows,'2026-12'))preview.append(el('div',(names.get(a.id)||'#'+a.id)+' | '+a.races+' starts | '+a.points+' pts'));}
+  const reportReady=historyReportReady(state);copy.disabled=!reportReady;check.disabled=discover.disabled=input.disabled=state.busy;
+  exportBox.hidden=!reportReady;exportBox.style.display=reportReady?'block':'none';exportField.value=reportReady?reportText():'';exportNote.textContent='Reconciliation report: press and hold the text, then Select All and Copy. The button is optional.';}
+ const active=()=>historyDraft===state&&identity()===id&&generation===epoch&&get('key','')===key&&JSON.stringify(league(id).rules)===stamp&&isHQLeader(id)&&isRacePage()&&!document.hidden&&section.isConnected;
+ input.oninput=()=>{state.raw=input.value;state.records=[];state.status='IDs changed. Check again.';show();};
+ discover.onclick=async()=>{if(!active()||state.busy||queryBusy||raceWatchBusy)return;let groups;try{groups=historyParse(state.raw);}catch(e){state.status=e.message;show();return;}state.busy=true;state.status='Looking for missing race IDs...';show();const notes=[];
+  try{for(const g of groups){if(!active())return;if(nextRaceWatch(id,Date.now())){notes.push('Paused for live race results; retry missing dates later.');break;}const needed=g.day===16?2:1;if(g.ids.length===needed)continue;
+   if(g.day===16){
+    try{let c=get('racingCatalog',null);const searchActive=()=>active()&&!nextRaceWatch(id,Date.now())&&!queryBusy&&!raceWatchBusy;
+     if(c?.id!==id||!c.tracks||!c.cars||Date.now()-c.at>7*DAY){if(!searchActive())throw Error('Parkland search paused');const t=await api('/v2/racing/tracks',key);if(!searchActive())throw Error('Parkland search paused');const a=await api('/v2/racing/cars',key);if(!searchActive())throw Error('Parkland search paused');c={id,at:Date.now(),...raceCatalog(t,a)};set('racingCatalog',c);}
+     const ids=await findParklandHeats(g.ids,c,path=>api(path,key),searchActive);if(!active())return;if(ids.some(x=>groups.some(other=>other!==g&&other.ids.includes(x))))throw Error('Parkland ID already used on another date');g.ids=ids;notes.push('Dec 16: both candidate IDs located; check results');
+     state.raw=groups.map(x=>x.day+': '+x.ids.join(', ')).join('\n');input.value=state.raw;
+    }catch(e){if(!active())return;notes.push('Dec 16: '+(e.message||'Parkland search unavailable'));}
+    continue;
+   }
+   const date=historyDate(g.day),from=Date.parse(date+'T00:00:00Z')/1000-1,to=from+86400,title='R3 league '+date.slice(2);
+   const res=await api('/v2/user/races?limit=100&from='+from+'&to='+to,key);if(!active())return;
+   if(!Array.isArray(res.races)||res.races.length>=100||res._metadata?.links?.next){notes.push('Dec '+g.day+': history incomplete');continue;}
+   const candidates=res.races.filter(x=>x?.title===title&&positiveId(x.id)&&Number.isSafeInteger(x.schedule?.start)&&sharedMonthAt(x.schedule.start)==='2026-12'&&new Date(x.schedule.start*1000).toISOString().slice(0,10)===date).map(x=>x.id),all=[...new Set([...g.ids,...candidates])];
+   if(all.length>needed){notes.push('Dec '+g.day+': ambiguous IDs, review manually');continue;}g.ids=all;if(all.length<needed)notes.push('Dec '+g.day+': still needs '+(needed-all.length)+' ID(s)');
+   // User race history includes details. Reuse verified normalized rows rather than refetching the same race.
+   const catalog=get('racingCatalog',null);if(catalog?.id===id&&Date.now()-catalog.at<=7*DAY&&validRules(rules))for(const rx of res.races){if(!all.includes(rx?.id))continue;try{state.heats.set(g.day+':'+rx.id,historyHeat(rx,g.day,g.track,rx.id,catalog,rules));}catch{}}
+   state.raw=groups.map(x=>x.day+': '+x.ids.join(', ')).join('\n');input.value=state.raw;
+  }state.records=[];state.status=notes.length?notes.join(' | '):'IDs located. Check historical races to verify details.';}catch{if(active())state.status='Race history unavailable; retained IDs already found. Enter missing IDs manually.';}finally{state.busy=false;if(active())show();}};
+ check.onclick=async()=>{if(!active()||state.busy)return;let groups;try{groups=historyParse(state.raw);if(!validRules(rules))throw Error('Save December scoring rules first.');}catch(e){state.status=e.message;show();return;}
+  if(queryBusy||raceWatchBusy){state.status='Live racing check in progress; try again shortly.';show();return;}
+  state.busy=true;state.status='Checking completed races...';state.records=[];show();let c=get('racingCatalog',null),issues=[];
+  try{if(c?.id!==id||!c.tracks||!c.cars||Date.now()-c.at>7*DAY){const t=await api('/v2/racing/tracks',key);if(!active())return;const a=await api('/v2/racing/cars',key);if(!active())return;c={id,at:Date.now(),...raceCatalog(t,a)};set('racingCatalog',c);}
+   for(const g of groups){if(!active())return;if(nextRaceWatch(id,Date.now())){issues.push('Paused for live race results; retry missing dates later.');break;}if(g.ids.length!==(g.day===16?2:1)){issues.push('Dec '+g.day+': missing ID(s)');continue;}
+    const heats=[];try{for(const rid of g.ids){if(!active())return;const cacheKey=g.day+':'+rid;let h=state.heats.get(cacheKey);if(!h){const res=await api('/v2/racing/'+rid+'/race',key);if(!active())return;h=historyHeat(res.race,g.day,g.track,rid,c,rules);state.heats.set(cacheKey,h);}heats.push(h);}state.records.push(historyCombine(g.day,heats,rules));}catch(e){issues.push('Dec '+g.day+': '+(e.message||'check failed'));}}
+   // Preserve on-device existing reviewed records; report conflicts instead of altering them.
+   for(const rec of state.records){const old=raceStore(id).find(r=>r.title===rec.title);if(old&&(old.id!==rec.id||!historyRowsMatch(old.rows,rec.rows)))issues.push(rec.title+': differs from local reviewed result');}
+   if(active())state.status=issues.length?issues.join(' | '):'All 12 dates checked. Compare totals with the existing December leaderboard before any publication.';
+  }catch{if(active())state.status='Race catalog or result service unavailable. Retry only missing checks.';}finally{state.busy=false;if(active())show();}};
+ copy.onclick=()=>{if(!active()||!historyReportReady(state))return;let clipboard=null;try{clipboard=navigator.clipboard;}catch{};void copyHistoryReport(reportText(),exportBox,exportField,exportNote,clipboard,()=>typeof document.execCommand==='function'&&document.execCommand('copy'),active);};
+ publish.onclick=async()=>{
+  if(!active()||publish.disabled||state.busy||!confirm('Publish all 12 verified historical race dates to the shared December standings? Existing schedule and later results are retained.'))return;
+  const records=state.records.map(r=>({sourceRaceIds:r.sourceRaceIds,start:r.start,title:r.title,rows:r.rows.map(x=>({id:x.id,place:x.place,crash:x.crash}))}));
+  state.busy=true;show();try{
+   const snap=await sharedRead(id,'2026-12',true);if(!active()||!snap||snap.scope!=='leader')throw Error();
+   const result=await sharedWrite(id,'2026-12',{action:'backfillDecember2026',rules,records,names:knownRaceNames(id,records)},snap.revision);
+   if(!active())return;
+   if(!records.every(r=>result.results.some(x=>x.historicalBackfill&&x.title===r.title&&JSON.stringify(x.sourceRaceIds)===JSON.stringify(r.sourceRaceIds))))throw Error();
+   state.published=true;state.status='Historical results published; shared revision '+result.revision+'.';
+  }catch{if(active())state.status='Publication not confirmed. Reload shared standings before retrying; no local data removed.';}
+  finally{state.busy=false;if(active())show();}
+ };
+ section.append(el('summary','December historical import preview'),el('small','Enter race IDs by date, two IDs for Dec 16. Checking is read-only. Publishing requires explicit confirmation and verified matching totals.'),input,discover,check,status,publish,exportBox,copy,preview);body.append(section);show();
+}
+
+function renderPublishResults(body,id,records){
+ if(localRaceIdentity()!==id||!isHQLeader(id))return;
+ const available=records.filter(r=>{const c=sharedFresh(id,sharedMonthAt(r.start));const e=c?.data.events.find(e=>e.kind==='league'&&e.name===r.title&&Math.abs(e.start-r.start)<=60);return e&&!c.data.results.some(x=>x.id===r.id||x.eventKey===e.start+'|'+e.name)&&JSON.stringify(e.rules)===JSON.stringify(r.rules)&&r.rows.every(x=>x.points===scoreRace(e.rules,x.crash?'crash':'finish',x.place,r.rows.length));});
+ if(!available.length)return;
+ const button=el('button',available.length===1?'Share '+available[0].title:'Share '+available.length+' reviewed results'),status=el('small');button.type='button';
+ button.onclick=async()=>{if(!confirm('Publish reviewed league results to authorized faction racing standings?\n'+available.map(r=>r.title+' (#'+r.id+')').join('\n')))return;button.disabled=true;let done=0;try{for(const r of available){const m=sharedMonthAt(r.start),snap=await sharedRead(id,m,true),e=snap?.events.find(x=>x.kind==='league'&&x.name===r.title&&Math.abs(x.start-r.start)<=60);if(!e||JSON.stringify(e.rules)!==JSON.stringify(r.rules))throw Error();await sharedWrite(id,m,{action:'publishResult',eventKey:e.start+'|'+e.name,raceId:r.id,start:r.start,title:r.title,rows:r.rows.map(x=>({id:x.id,place:x.place,crash:x.crash})),names:knownRaceNames(id,[r])},snap.revision);done++;}status.textContent=done+' results shared.';panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}catch{status.textContent=done+' shared; remaining not confirmed. Local results retained.';button.disabled=false;}};
+ body.append(button,status);
+}
+
+function raceViewButton(label,fn,primary=false){const b=el('button',label);b.type='button';if(primary)b.className='rrr-race-primary';b.onclick=fn;return b;}
+function raceWatchNote(w,now){return w.state!=='ready'&&now>w.start*1000+raceWatchLifetime?'Tracking expired. Review manually.':w.note||(w.autoRules?'Waiting for start. Automatic sharing enabled.':'Waiting for scheduled start.');}
+function raceWatchAttention(w,now){return w.state==='review'||w.state==='ready'||now>w.start*1000+raceWatchLifetime;}
+function renderRacePage(id,e){
+ if(!isRacePage()||identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden){racePanel?.remove();racePanel=null;return;}
+ const anchor=document.getElementById('racingMainContainer')||document.getElementById('racing-leaderboard-header-root');if(!anchor?.parentNode)return;
+ if(!racePanel?.isConnected||racePanelId!==id){
+  racePanel?.remove();racePanel=el('details');racePanel.id='rrr-racing-panel';racePanel.className='rrr-panel rrr-race-panel';anchor.parentNode.insertBefore(racePanel,anchor);panelStamp='';
+  if(racePanelId!==id){racingView='home';reviewRaceId=null;seasonView='';}racePanelId=id;
+ }
+ const now=Date.now(),owner=id===HQ_OWNER&&isHQLeader(id),localRecords=raceStore(id),sharedSnapshots=[...raceSharedCache.values()].filter(c=>c.data.actorId===id&&c.token===get('hqToken','')&&c.epoch===generation&&now-c.at<300000),records=localRecords,watch=owner?raceWatches(id):[];
+ if(!owner&&(racingView==='manage'||racingView==='review')){racingView='home';reviewRaceId=null;}
+ const ready=watch.filter(w=>w.state==='ready'&&w.record),attention=watch.filter(w=>raceWatchAttention(w,now));
+ const selected=ready.find(w=>w.raceId===reviewRaceId);if(racingView==='review'&&!selected){racingView='manage';reviewRaceId=null;}
+ const currentMonth=new Date(now).toISOString().slice(0,7),months=[...new Set([currentMonth,...records.map(x=>new Date(x.start*1000).toISOString().slice(0,7)),...sharedSnapshots.map(c=>c.data.month)])].sort().reverse(),month=validMonth(seasonView)?seasonView:currentMonth;
+ const s=e&&discovery?.key===id+':'+e.start+':'+e.name?discovery:null,prepare=!queryBusy&&canPrepareRace(id,e,s,now),locate=!queryBusy&&canLocateRace(id,e,s,now),nativeForm=prepare?nativeRaceForm():null;
+ const ruleReady=owner&&(validRules(league(id).rules)||watch.some(w=>validRules(watchEvent(id,w)?.rules))),catalogReady=owner&&get('racingCatalog',null)?.id===id;
+ const fresh=Boolean(s&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<300000&&(s.fingerprint===raceFingerprint(e)||(s.state==='unknown'&&!s.fingerprint&&!s.notFound)));
+ const stamp=JSON.stringify([racingView,reviewRaceId,owner,month,sharedSnapshots.map(c=>[c.data.month,c.data.revision]),e?raceFingerprint(e):null,e?.kind,e?.prize,s?.at,s?.state,fresh,records.map(x=>[x.id,x.at]),watch.map(x=>[x.raceId,x.state,x.note,x.nextAt,raceWatchAttention(x,now)]),queryBusy,prepare,locate,Boolean(nativeForm),ruleReady,catalogReady]);
+ if(stamp===panelStamp)return;
+ // Do not disrupt owner-entered text or a reviewed manual import while its view is open.
+ if(racingView==='manage'&&racePanel.querySelector('#rrr-race-manage')&&(racePanel.contains(document.activeElement)&&document.activeElement?.tagName==='INPUT'||racePanel.querySelector('#rrr-race-import')?.dataset.busy==='true'||historyDraft?.busy||racePanel.querySelector('#rrr-history-backfill')?.contains(document.activeElement)))return;
+ panelStamp=stamp;const wasOpen=racePanel.open;
+ const header=el('summary'),mark=el('span','R3'),title=el('span','Renegade Racing League'),chevron=el('span');header.className='rrr-race-header';mark.className='rrr-race-mark';mark.setAttribute('aria-hidden','true');title.className='rrr-race-title';chevron.className='rrr-race-chevron';chevron.setAttribute('aria-hidden','true');header.append(mark,title,chevron);
+ const body=el('div');body.className='rrr-race-body';racePanel.replaceChildren(header,body);racePanel.open=wasOpen;
+ const openView=(v,rid=null)=>{if(identity()!==id||!isRacePage())return;if((v==='manage'||v==='review')&&(id!==HQ_OWNER||!isHQLeader(id)))return;racingView=v;reviewRaceId=rid;panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));};
+ const back=(v='home')=>raceViewButton('Back',()=>openView(v));
+ const compact=(label,fn)=>{const b=raceViewButton(label,fn);b.className='rrr-race-secondary';return b;};
+ if(racingView==='home'){
+  if(e){
+   const info=el('p',e.name+' - '+new Date(e.start*1000).toISOString().slice(11,16)+' TCT');info.className='rrr-race-event';
+   const settings=el('small',e.track+' | '+e.car+' | '+e.laps+(e.laps===1?' lap':' laps')+(fresh&&s.race?' | '+s.race.count+'/'+s.race.max+' drivers':' | '+(e.maxDrivers??100)+' max')+((e.fee??0)>0?' | $'+e.fee:'')+((e.minDrivers??2)!==2?' | '+e.minDrivers+' required':''));
+   settings.className='rrr-race-discovery';body.append(info,settings);
+   if(e.kind==='oneOff')body.append(el('small','One-off race; not league scoring'));if(e.prize)body.append(el('p','Host prize: '+e.prize));
+   const discoveryNote=el('small',queryBusy?'Checking race...':locate?'Matching race available; verify and join manually.':prepare?'No matching race on checked list. Verify before creating.':fresh?s.note:s?'Race check expired; check again.':'Race not checked yet');
+   discoveryNote.className='rrr-race-discovery';body.append(discoveryNote);
+   const actions=el('div');actions.className='rrr-race-actions';const check=()=>{const current=upcoming(id,Math.floor(Date.now()/1000));if(identity()===id&&(prefs(id).enabled||isRacePage())&&isRacePage()&&current&&raceFingerprint(current)===raceFingerprint(e))void scanRace(id,current,true);};
+   if(queryBusy){const busy=raceViewButton('Checking race...',()=>{},true);busy.disabled=true;actions.append(busy);}
+   else if(locate){const [find,findStatus]=findRaceButton(id,e,s);find.textContent='Find league race';if(e.kind==='oneOff')find.textContent='Find race';actions.append(find,findStatus);}
+   else if(prepare&&nativeForm){const fill=el('button','Fill race details'),status=el('small','Fills scheduled settings. Review every field before starting. No race is created.');fill.type='button';fill.className='rrr-race-primary';fill.onclick=()=>{try{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||nativeRaceForm()!==nativeForm||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){status.textContent='Race check or form changed. Check race again before filling.';return;}const current=upcoming(id,Math.floor(Date.now()/1000)),basic=fillRaceBasics(nativeForm,current);status.textContent=basic.startsWith('Basic details filled.')?fillRaceExtras(nativeForm,current):basic;}catch{status.textContent='Form filling interrupted. Review all fields manually.';}};actions.append(fill,status);}
+   else if(prepare){const create=racingLink();create.textContent='Prepare race';create.href=CREATE_URL;create.className='rrr-race-primary';create.onclick=ev=>{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){ev.preventDefault();panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}};actions.append(create);}
+   else actions.append(raceViewButton('Check race',check,true));
+   body.append(actions);
+   if(!queryBusy&&(locate||prepare))body.append(compact('Recheck race',check));
+   if(!queryBusy&&!locate&&!prepare&&s){const link=racingLink();link.className='rrr-race-secondary';link.textContent='Browse custom races';body.append(link);}
+  }else body.append(el('p','No upcoming scheduled race available.'));
+  const lower=el('div');lower.className='rrr-race-footer';lower.append(compact('League standings',()=>openView('standings')));
+  if(owner){const pending=watch.filter(w=>!raceWatchAttention(w,now)).length;if(pending)lower.append(el('small',pending===1?'1 race tracked; waiting for results':pending+' races tracked; waiting for results'));
+   if(!ruleReady)lower.append(el('small','Save scoring rules in Events to collect results.'));
+   if(ready.length===1)lower.append(raceViewButton('Review result',()=>openView('review',ready[0].raceId),true));
+   else if(ready.length>1)lower.append(raceViewButton('Review '+ready.length+' results',()=>openView('manage'),true));
+   else if(attention.length)lower.append(raceViewButton('Review tracking issue',()=>openView('manage'),true));
+   lower.append(compact('Manage results',()=>openView('manage')));
+  }body.append(lower);body.append(el('small',e?.shared?'Shared faction schedule':sharedFresh(id,currentMonth)?.data.revision?'Shared racing connected; no upcoming shared race':'Local draft / shared schedule not available'));return;
+ }
+ if(racingView==='standings'){
+  const header=el('div'),backButton=back();header.className='rrr-race-standings-title';backButton.className='rrr-race-standings-back';header.append(el('strong','League standings'),backButton);body.append(header);
+  const monthNav=el('div');monthNav.className='rrr-race-season';const move=delta=>{const d=new Date(month+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+delta);seasonView=d.toISOString().slice(0,7);panelStamp='';renderRacePage(id,e);};const previous=raceViewButton('‹',()=>move(-1)),next=raceViewButton('›',()=>move(1));previous.setAttribute('aria-label','Previous');next.setAttribute('aria-label','Next');previous.disabled=month<=sharedMonthAt(now/1000-366*86400);next.disabled=month>=currentMonth;
+  monthNav.append(previous,el('strong',new Date(month+'-01T00:00:00Z').toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})),next);body.append(monthNav);if(sharedRaceAccess(id)&&!sharedFresh(id,month))void sharedRead(id,month).then(r=>{if(r&&racingView==='standings'&&identity()===id){panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}}).catch(()=>{});
+  const snapshot=sharedCurrent(id,month),shown=snapshot?.data.revision?snapshot.data.results:localRecords,rows=raceStandings(shown,month),names=raceNames(id);const imported=shown.filter(x=>new Date(x.start*1000).toISOString().slice(0,7)===month).length,summary=el('small',imported+(imported===1?' race':' races')+(snapshot?.data.revision?(sharedFresh(id,month)?' shared':' shared · Last saved view'):' imported · Local only'));summary.className='rrr-race-standings-status';body.append(summary);
+  if(rows.length){const table=el('div');table.className='rrr-race-standings';table.setAttribute('role','table');table.setAttribute('aria-label','League standings');const head=el('div');head.className='rrr-race-rankrow rrr-race-rankhead';head.setAttribute('role','row');for(const [i,t] of ['#','Driver','Races','Wins','Pts'].entries()){const cell=el('span',t);cell.setAttribute('role','columnheader');if(i===0)cell.setAttribute('aria-label','Rank');head.append(cell);}table.append(head);for(const a of rows){const row=el('div');row.className='rrr-race-rankrow';row.setAttribute('role','row');if(a.id===id)row.classList.add('rrr-race-own');if(a.rank<=3)row.dataset.podium=String(a.rank);for(const [i,v] of [a.rank,names.get(a.id)||('#'+a.id),a.races,a.places[0],a.points].entries()){const cell=el('span',String(v));cell.className='rrr-race-cell';cell.setAttribute('role','cell');if(i===1)cell.classList.add('rrr-race-driver');if(i===4)cell.classList.add('rrr-race-points');row.append(cell);}table.append(row);}body.append(table);const copy=el('button','Copy standings');copy.type='button';copy.onclick=()=>{const text=['Renegade Racing League '+month+(snapshot?.data.revision?' (shared)':' (local pilot)'),...rows.map(x=>x.rank+'. '+(names.get(x.id)||'#'+x.id)+' — '+x.points+' pts')].join('\n');if(navigator.clipboard?.writeText)navigator.clipboard.writeText(text).then(()=>{copy.textContent='Copied';}).catch(()=>{copy.textContent='Copy unavailable';});};body.append(copy);}else body.append(el('p','No finished races imported for this season.'));
+return;
+ }
+ if(racingView==='review'){
+  const w=selected;body.append(back('manage'),el('strong',w.name+' - review result'),el('small',w.record.rows.length+' drivers. Confirm eligibility and captured scoring rules.'));
+  if(Number.isSafeInteger(w.record.actualStart)&&w.record.actualStart!==w.start){body.append(el('small','Scheduled '+new Date(w.start*1000).toISOString().slice(11,19)+' TCT; actual '+new Date(w.record.actualStart*1000).toISOString().slice(11,19)+' TCT ('+(w.record.actualStart-w.start)+'s difference).'));}
+  const drivers=raceNames(id);for(const v of w.record.rows)body.append(el('small',(drivers.get(v.id)||'#'+v.id)+' | '+(v.crash?'Crash':'Place '+v.place)+' | '+v.points+' pts'));
+  const accept=raceViewButton('Add reviewed result',()=>{},true);accept.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!watchEvent(id,w))return;const latest=raceWatches(id).find(x=>x.raceId===w.raceId&&x.state==='ready'&&x.fingerprint===w.fingerprint);if(!latest||!latest.record)return;if(!confirm('Add '+w.name+' ('+latest.record.rows.length+' drivers) using the captured scoring rules? Confirm driver eligibility before importing.'))return;patchRaceWatch(id,latest,{},latest.record);racingView='manage';reviewRaceId=null;panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));};body.append(accept);return;
+ }
+ body.id='rrr-race-manage';body.append(back(),el('strong','Manage results'),el('small','Open Racing after the finish. Verified shared league races publish automatically. Exceptions need review.'));renderPublishResults(body,id,localRecords);
+ if(!ruleReady)body.append(el('small','Scoring rules not saved. Save them in Events.'));if(!catalogReady)body.append(el('small','Check race once to load the catalog.'));
+ if(!watch.length)body.append(el('small','No results tracked.'));
+ for(const w of watch){
+  const line=el('div'),remove=raceViewButton('Remove from queue',()=>{});line.className='rrr-race-manage-row';line.append(el('p',w.name+' | #'+w.raceId),el('small',raceWatchNote(w,now)),remove);remove.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!confirm('Remove this race from the queue? A later matching race check can track it again. Imported standings are unchanged.'))return;const data=raceData(id);data.watches=data.watches.filter(x=>x.raceId!==w.raceId);set('racingResults',data);panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));};
+  if(w.state==='ready'&&w.record)line.append(raceViewButton('Review result',()=>openView('review',w.raceId),true));
+  if(w.state==='review'&&now<=w.start*1000+raceWatchLifetime){const retry=raceViewButton('Recheck tracked race',()=>{},true),note=el('small','');retry.onclick=()=>{retry.disabled=true;if(!retryRaceWatch(id,w.raceId)){note.textContent='Recheck unavailable: confirm saved schedule, scoring rules and race catalog. Queue retained.';retry.disabled=false;}else note.textContent='Checking the same race ID; no automatic import.';};line.append(retry,note);}
+  body.append(line);
+ }
+ if(leagueEvent(e)&&!watch.some(w=>w.start===e.start&&w.name===e.name)){const label=el('label','Track scheduled race by ID'),input=el('input'),track=el('button','Track result'),status=el('small','');input.type='text';input.inputMode='numeric';input.placeholder='Race ID';const draftKey=id+':'+e.start+':'+e.name;input.value=watchDraft?.key===draftKey?watchDraft.value:s?.state==='matched'?String(s.race.id):'';input.oninput=()=>{watchDraft={key:draftKey,value:input.value};};label.append(input);track.type='button';track.onclick=()=>{const raw=input.value.trim();if(!/^[1-9]\d{0,11}$/.test(raw)){status.textContent='Enter the actual league race ID.';return;}status.textContent=trackRaceResult(id,e,Number(raw));if(status.textContent.startsWith('Result tracked')){panelStamp='';renderRacePage(id,e);}};body.append(label,el('small',e.name),track,status);}
+
+ const edit=el('section'),field=el('input'),b=el('button','Check finished race'),status=el('p'),verify=el('button','Import reviewed race');edit.id='rrr-race-import';edit.append(el('strong','Import result by race ID'),el('small','Save league scoring rules first. Only import actual league races; imports stay on this device.'),field,b,status,verify);field.type='text';field.inputMode='numeric';field.placeholder='Race ID';b.type=verify.type='button';verify.disabled=true;let candidate=null;field.oninput=()=>{candidate=null;verify.disabled=true;status.textContent='';};
+b.onclick=async()=>{const raw=field.value.trim(),rules=league(id).rules,epoch=generation,key=get('key','');if(!/^[1-9]\d{0,11}$/.test(raw)||!validRules(rules)){status.textContent='Enter a valid race ID and save scoring rules first.';return;}candidate=null;verify.disabled=true;b.disabled=true;edit.dataset.busy='true';try{const res=await api('/v2/racing/'+raw+'/race',key);if(identity()!==id||generation!==epoch||get('key','')!==key||!isRacePage()||!edit.isConnected||field.value.trim()!==raw)return;const rec=raceResult(res.race,rules),meta=raceRecord(res.race);if(!rec||!meta)throw Error();const month=new Date(rec.start*1000).toISOString().slice(0,7),plan=savedPlans(league(id))[month],prefix=plan?.prefix||'R3 league';if(events(id).some(e=>e.kind==='oneOff'&&e.name===rec.title)||rec.id!==Number(raw)||!rec.title.startsWith(prefix+' ')||!/^\d{2}-\d{2}-\d{2}$/.test(rec.title.slice(prefix.length+1))||meta.laps!==Number(plan?.laps??15)||meta.stock!==((plan?.restriction??'Stock')==='Stock')||meta.fee!==Number(plan?.fee??0))throw Error();candidate=rec;status.textContent=rec.title+' · '+rec.rows.length+' results · '+new Date(rec.start*1000).toISOString().slice(0,16)+' TCT. Confirm this is the official league race, vehicle and eligibility are correct, and these saved rules apply.';verify.disabled=false;}catch{status.textContent='No complete eligible result verified. Check ID, race completion and scoring evidence.';}finally{b.disabled=false;edit.dataset.busy='false';}};
+verify.onclick=()=>{if(!candidate||identity()!==id||!isHQLeader(id)||!isRacePage())return;const list=raceStore(id);if(list.some(r=>r.id!==candidate.id&&r.title===candidate.title)){status.textContent='A result with this title exists. Resolve replacement before importing.';return;}if(list.some(r=>r.id===candidate.id)){status.textContent='Already imported; existing scoring retained.';return;}if(!confirm('Import '+candidate.title+' using the saved scoring rules?'))return;const data=raceData(id);set('racingResults',{...data,records:[...list,candidate],watches:data.watches.filter(w=>w.raceId!==candidate.id)});seasonView=new Date(candidate.start*1000).toISOString().slice(0,7);racingView='standings';panelStamp='';renderRacePage(id,e);};body.append(edit);renderHistoryBackfill(body,id);
+}
+function tick(force=false){
+refreshSharedRacing();const id=identity();if(!id||(!prefs(id).enabled&&!isRacePage())){if(card||highlight||racePanel)clear();return;}
+if(document.hidden||!safeBadgeLocation(location.pathname,location.search)){clearReminder();racePanel?.remove();racePanel=null;return;}
+if(!isRacePage()&&racePanel){forgetRaceFindIntent();clearHighlight();racePanel.remove();racePanel=null;panelStamp='';}
+if(!force&&Date.now()-tickAt<15000)return;tickAt=Date.now();
+const now=Math.floor(Date.now()/1000),e=upcoming(id,now);
+if(isRacePage()){if(card)clearReminder();if(highlight&&(!highlight.isConnected||!(canLocateRace(id,e,discovery,Date.now())))){clearHighlight();}const seeking=resumeRaceFind(id,e);renderRacePage(id,e);if(!seeking&&!historyDraft?.busy&&(prefs(id).enabled||id===HQ_OWNER)&&due(e,now,prefs(id).lead))void scanRace(id,e);if(!seeking&&!historyDraft?.busy)void pollRaceWatch(id);return;}
+if(!due(e,now,prefs(id).lead)){clearReminder();return;}
+void scanRace(id,e);clearHighlight();
+if(seen(e,id)||document.getElementById('rrr-stack-preview')||document.querySelector('.rrr-oc')){if(card){card.remove();card=null;cardKey='';}return;}
+const k=id+':'+e.start+':'+e.name;if(card&&cardKey===k&&card.isConnected)return;clearReminder();
+card=el('aside');card.id='rrr-racing-reminder';cardKey=k;
+card.style.cssText='position:fixed;z-index:9998;bottom:calc(env(safe-area-inset-bottom,0px) + 100px);left:50%;transform:translateX(-50%);width:min(85vw,340px);box-sizing:border-box;background:#202024;color:#f5f5f5;border:1px solid #53535a;border-radius:12px;padding:12px;font:14px/1.4 system-ui;box-shadow:0 4px 14px #0008;text-align:center';
+const found=discovery?.key===id+':'+e.start+':'+e.name&&Date.now()-discovery.at<300000?discovery:null;const title=el('strong','Upcoming race'),info=el('div',e.name+' · '+new Date(e.start*1000).toISOString().slice(11,16)+' TCT'+(found?' · '+found.note+(found.race?' #'+found.race.id+' '+found.race.count+'/'+found.race.max:''):'')),link=racingLink(),dismiss=el('button','Dismiss');
+if(canLocateRace(id,e,found,Date.now()))link.textContent='Open racing · #'+found.race.id;link.style.margin='4px';dismiss.type='button';dismiss.style.cssText='padding:9px;margin:4px;border:1px solid #53535a;border-radius:8px;background:#303036;color:white';
+const done=()=>{if(identity()===id)mark(e,id);clearReminder();};link.onclick=()=>{if(canLocateRace(id,e,found,Date.now()))saveRaceFindIntent(id,found);done();};dismiss.onclick=done;card.append(title,info);if(e.prize)card.append(el('p','Host prize: '+e.prize));card.append(link,dismiss);document.body.append(card);
+}
+function racingLink(){const a=el('a','Open custom races');a.href=URL;a.className='rrr-race-link';a.style.cssText='display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:36px;padding:8px 10px;border:1px solid #666269;border-radius:8px;background:#29292e;color:#fff!important;text-decoration:none!important;font-weight:600;line-height:1.3;white-space:normal;text-align:center';return a;}
+function renderSettings(parent){
+const id=identity();if(!id)return;
+const box=el('section');box.className='rrr-section';const row=el('div');row.className='rrr-row';
+const caption=el('span','Racing league');caption.style.cssText='flex:1;min-width:0;overflow-wrap:break-word';caption.append(infoButton('Optional racing reminders. Off by default. Choose how long before a race to be reminded. No effect on performance scores. Race joining and creation remain manual.'));
+const p=prefs(id),toggle=el('button',p.enabled?'ON':'OFF');toggle.type='button';toggle.setAttribute('aria-pressed',String(p.enabled));
+toggle.onclick=()=>{if(identity()!==id)return;save(id,{...prefs(id),enabled:!prefs(id).enabled});clear();render();tick(true);};
+const controls=el('div');controls.style.cssText='display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-shrink:0';
+if(p.enabled){
+const select=el('select');select.style.cssText='font:inherit;color:#f5f5f5;background:#242424;border:1px solid #414141;border-radius:8px;min-height:32px;padding:4px;box-sizing:border-box;max-width:100%';select.title='Time before race';select.setAttribute('aria-label','Racing reminder lead time');
+for(const lead of leads){const o=el('option',lead===30?'30 min':lead/60+'h');o.value=String(lead);select.append(o);}select.value=String(p.lead);
+select.onchange=()=>{if(identity()!==id)return;save(id,{...prefs(id),lead:Number(select.value)});tick(true);};controls.append(select);
+}
+controls.append(toggle);row.append(caption,controls);box.append(row);parent.append(box);
+if(!p.enabled)return;
+const e=upcoming(id,Math.floor(Date.now()/1000));
+if(e){box.append(el('p',e.name+' · '+new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',e.track+' · '+e.laps+' laps · '+e.car));box.append(racingLink());}else box.append(el('small','No upcoming race available.'));
+}
+function renderSingleRace(box){
+const id=identity();if(!id)return;
+const ownerAllowed=()=>identity()===id;
+const canLeague=()=>id===HQ_OWNER&&isHQLeader(id);
+if(singleForm?.id!==id||singleForm?.epoch!==generation){
+const defaults={date:'',time:'01:00',name:'',track:'Docks',car:'Stock Trident',laps:'15',maxDrivers:'100',minDrivers:'2',fee:'0',password:'',kind:canLeague()?'league':'oneOff',offerPrize:'no',prize:''};
+const saved=get('racingForm',null), values={...defaults};
+if(saved?.id===id)for(const k of Object.keys(defaults))if(typeof saved.values?.[k]==='string')values[k]=saved.values[k];
+if(!canLeague()||!['league','oneOff'].includes(values.kind))values.kind='oneOff';if(!['yes','no'].includes(values.offerPrize))values.offerPrize='no';values.prize=values.prize.slice(0,500);
+singleForm={id,epoch:generation,values,auto:saved?.id===id?saved.auto!==false:true,node:null,saving:false};
+}
+const state=singleForm;
+if(!ownerAllowed())return;
+if(!canLeague()&&state.values.kind==='league'){singleForm=null;return renderSingleRace(box);}
+if(state.node){state.refreshList();box.append(state.schedule,state.node);renderSharedOneOffs(box,id);return;}
+const draft=el('details');state.node=draft;draft.className='rrr-draft';draft.style.cssText='max-width:100%;box-sizing:border-box;overflow:hidden';draft.append(el('summary','Set up a race'),el('small','Local draft only. Create the race in Torn manually; copy an announcement to invite others.'));
+const allowed=()=>ownerAllowed()&&state===singleForm&&state.epoch===generation;
+const fields={},msg=el('small'),button=el('button','Save local race'),schedule=el('section'),list=el('div'),scheduleStatus=el('small');state.schedule=schedule;schedule.className='rrr-section';schedule.append(list,scheduleStatus);schedule.hidden=true;
+const generatedName=date=>{if(!/^20\d{2}-\d{2}-\d{2}$/.test(date))return '';const ms=Date.parse(date+'T00:00:00Z');if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==date)return '';const prefix=state.values.kind==='oneOff'?'R3 race '+id:(savedPlans(league(id))[date.slice(0,7)]?.prefix?.trim()||'R3 league');return prefix+' '+date.slice(2);};
+const persist=()=>{if(!allowed())return;const value={id,values:{...state.values},auto:state.auto};if(JSON.stringify(get('racingForm',null))!==JSON.stringify(value))set('racingForm',value);};
+function edit(k,v){
+if(!allowed()||state.saving)return;
+state.values[k]=v;
+if(k==='name')state.auto=!v.trim()||v===generatedName(state.values.date);
+if(k==='date'||k==='kind'){if(state.auto){state.values.name=generatedName(state.values.date);fields.name.value=state.values.name;}}
+if(k==='offerPrize')prizeLabel.hidden=v!=='yes';msg.textContent='';persist();
+}
+const prizeLabel=el('label','Prize details (up to 500 characters)');
+if(canLeague()){const l=el('label','Race type'),select=el('select');for(const [v,t] of [['league','League race'],['oneOff','One-off race']]){const opt=el('option',t);opt.value=v;select.append(opt);}select.value=state.values.kind;fields.kind=select;select.onchange=()=>edit('kind',select.value);l.append(select);draft.append(l);}
+for(const [key,label,type] of [['date','Date (TCT)','date'],['time','Start time (24-hour TCT)','text'],['name','Race name','text'],['track','Track','text'],['car','Vehicle / restrictions','text'],['laps','Laps','number'],['maxDrivers','Maximum drivers','number'],['minDrivers','Required drivers','number'],['fee','Entry fee','number'],['password','Race password (optional)','text']]){
+const input=el(key==='track'||key==='car'?'select':'input');if(key==='track'||key==='car'){const choices=key==='track'?tracks:cars.flatMap(c=>['Stock '+c,c]);for(const v of choices){const opt=el('option',v);opt.value=v;input.append(opt);}}else input.type=type;
+input.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;background:#242424;color:#f5f5f5;border:1px solid #444;border-radius:8px;padding:8px;font:inherit';
+input.value=state.values[key];if(type==='text')input.maxLength=80;if(key==='laps'){input.min=1;input.max=100;}
+if(key==='time'){input.placeholder='HH:MM';input.maxLength=5;input.pattern='(?:[01][0-9]|2[0-3]):[0-5][0-9]';}
+if(key==='date')input.style.cssText+=';appearance:none;-webkit-appearance:none';
+fields[key]=input;input.oninput=input.onchange=()=>{if(state.values[key]!==input.value)edit(key,input.value);};const l=el('label',label);l.append(input);draft.append(l);
+}
+const offer=el('select'),offerLabel=el('label','Offer a prize?');for(const [v,t] of [['no','No'],['yes','Yes']]){const opt=el('option',t);opt.value=v;offer.append(opt);}offer.value=state.values.offerPrize;fields.offerPrize=offer;offer.onchange=()=>edit('offerPrize',offer.value);offerLabel.append(offer);draft.append(offerLabel);
+const prize=el('textarea');prize.maxLength=500;prize.rows=4;prize.placeholder='1st: 3 Xanax; 2nd: 2 Xanax; 3rd: 1 Xanax';prize.style.cssText='width:100%;max-width:100%;box-sizing:border-box;background:#242424;color:#f5f5f5;border:1px solid #444;border-radius:8px;padding:8px;font:inherit';prize.value=state.values.prize;fields.prize=prize;prize.oninput=prize.onchange=()=>edit('prize',prize.value);prizeLabel.append(prize);prizeLabel.hidden=offer.value!=='yes';draft.append(prizeLabel);
+button.type='button';
+async function writeSchedule(next,success){
+const epoch=generation,key=get('key',''),value={id,events:next};
+state.saving=true;button.disabled=true;for(const field of Object.values(fields))field.disabled=true;
+try{set('racingDraft',value);await nativeQueue;if(!allowed()||epoch!==generation||key!==get('key',''))return;
+const stored=native?await native.get('rrr.racingDraft',null):get('racingDraft',null);
+if(!allowed()||epoch!==generation||key!==get('key',''))return;
+if(nativeFailed||stored?.id!==id||JSON.stringify(stored.events)!==JSON.stringify(next))throw Error('Save could not be confirmed. Check the local schedule before retrying.');
+msg.textContent=success;scheduleStatus.textContent=success;state.refreshList();render();tick(true);
+}catch(e){msg.textContent=e.message||'Could not save. Check the local schedule before retrying.';scheduleStatus.textContent=msg.textContent;schedule.hidden=false;}finally{state.saving=false;button.disabled=false;for(const field of Object.values(fields))field.disabled=false;}
+}
+button.onclick=async()=>{if(!allowed()||state.saving)return;
+for(const [k,field] of Object.entries(fields))if(state.values[k]!==field.value)edit(k,field.value);
+const time=state.values.time.trim(),date=state.values.date;if(!state.values.name.trim()&&state.auto&&generatedName(date)){state.values.name=generatedName(date);fields.name.value=state.values.name;}if(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)){msg.textContent='Enter start time as HH:MM (24-hour TCT).';return;}
+const e={start:Date.parse(date+'T'+time+':00Z')/1000,name:state.values.name.trim(),track:state.values.track.trim(),car:state.values.car.trim(),laps:Number(state.values.laps),maxDrivers:Number(state.values.maxDrivers),minDrivers:Number(state.values.minDrivers),fee:Number(state.values.fee),password:state.values.password};
+if(!generatedName(date)||!valid(e)||!tracks.includes(e.track)||!cars.flatMap(c=>['Stock '+c,c]).includes(e.car)||e.start<=Date.now()/1000){msg.textContent='Choose a future TCT date/time, race name and valid race settings.';return;}
+const kind=state.values.kind==='league'&&canLeague()?'league':'oneOff',prizeText=state.values.offerPrize==='yes'?state.values.prize.trim():'';
+if(state.values.offerPrize==='yes'&&(!prizeText||prizeText.length>500)){msg.textContent='Enter prize details (1–500 characters) or switch prizes off.';return;}
+if(kind==='oneOff'&&['R3 league',...Object.values(savedPlans(league(id))).map(p=>p.prefix)].some(p=>p&&e.name.toLowerCase().startsWith(p.toLowerCase()+' '))){msg.textContent='Choose a one-off race name distinct from the league title.';return;}
+if(kind==='oneOff')e.kind='oneOff';if(prizeText){e.prize=prizeText;e.hostId=id;}
+const existing=events(id),same=existing.filter(x=>x.start===e.start),conflict=existing.some(x=>x.start!==e.start&&x.start>Date.now()/1000&&x.name===e.name);
+if(conflict){msg.textContent='A race with that name already exists at a different time. Edit or delete that draft first.';return;}
+if(same.some(x=>(x.kind==='oneOff')!==(kind==='oneOff'))){msg.textContent='A different race type is already scheduled at this time. Choose another time.';return;}
+if(same.length&&!confirm('Replace the existing local race at this TCT date/time? Other races will remain.'))return;
+const next=existing.filter(x=>x.start!==e.start);
+if(next.filter(x=>valid(x)&&x.start>Date.now()/1000).length>=366){msg.textContent='Limit of 366 upcoming local drafts.';return;}
+persist();await writeSchedule([...next,e],e.name+' saved locally. Other races unchanged.');
+};
+let listStamp=null;const openMonths=new Set();
+function raceCard(x,heading){
+const r=el('div');r.className='rrr-draft rrr-race-event-card';r.style.cssText='margin:6px 0;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere';
+if(heading){const h=el('small',heading);h.style.cssText='color:#ff909d;font-weight:700;letter-spacing:.02em';r.append(h);}
+const title=el('strong',x.name);title.style.cssText='display:block;line-height:1.35';r.append(title,el('p',new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',x.track+' · '+x.laps+' laps · '+x.car));
+if(x.kind==='oneOff')r.append(el('small','One-off race · not league scoring'));if(x.prize)r.append(el('p','Host prize: '+x.prize));
+const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';const remove=el('button','Delete'),copy=el('button','Copy announcement'),link=racingLink();remove.type=copy.type='button';
+remove.onclick=async()=>{if(!allowed()||state.saving||(!canLeague()&&x.kind!=='oneOff')||!confirm('Delete only '+x.name+' from local drafts?'))return;await writeSchedule(events(id).filter(y=>y.start!==x.start),x.name+' deleted locally.');};
+copy.onclick=()=>{if(!allowed())return;const announcement=[x.name,new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT',x.track+' · '+x.car+' · '+x.laps+' laps',(x.maxDrivers??100)+' maximum drivers · $'+(x.fee??0)+' entry fee',x.prize?'Prizes offered by host #'+x.hostId+': '+x.prize:'','Check Torn custom races to join.'].filter(Boolean).join('\n');const manualCopy=()=>{const manual=el('textarea');manual.value=announcement;manual.readOnly=true;r.append(manual);manual.select?.();copy.textContent='Select and copy';};if(navigator.clipboard?.writeText)navigator.clipboard.writeText(announcement).then(()=>{copy.textContent='Copied';}).catch(manualCopy);else manualCopy();};
+actions.append(link,copy,remove);if(x.kind==='oneOff'&&sharedRaceAccess(id)){const publish=el('button','Share race'),status=el('small');publish.type='button';publish.onclick=()=>shareOneOff(id,x,status,publish);actions.append(publish,status);}r.append(actions);return r;
+}
+state.refreshList=()=>{const upcoming=events(id).filter(x=>valid(x)&&x.start>Date.now()/1000&&(canLeague()||x.kind==='oneOff')).sort((a,b)=>a.start-b.start),stamp=JSON.stringify(upcoming);if(stamp===listStamp)return;listStamp=stamp;list.replaceChildren();
+schedule.hidden=!upcoming.length&&!scheduleStatus.textContent;if(!upcoming.length)return;
+list.append(el('h3','Upcoming races'),el('small','Local schedule · not shared yet'));
+const first=upcoming[0],special=upcoming.find(x=>x.kind==='oneOff');list.append(raceCard(first,'🏁 Next race'));
+if(special&&special!==first)list.append(raceCard(special,'🏆 Next one-off race'));
+const groups=new Map();for(const x of upcoming){if(x===first||x===special)continue;const month=new Date(x.start*1000).toISOString().slice(0,7);if(!groups.has(month))groups.set(month,[]);groups.get(month).push(x);}
+for(const [month,races] of groups){const group=el('details'),summary=el('summary',new Date(month+'-01T00:00:00Z').toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})+' · '+races.length+' more '+(races.length===1?'race':'races')),content=el('div');group.className='rrr-draft';group.style.margin='6px 0';group.append(summary,content);list.append(group);let populated=false;const populate=()=>{if(populated)return;populated=true;for(const x of races)content.append(raceCard(x,''));};group.open=openMonths.has(month);if(group.open)populate();group.ontoggle=()=>{if(group.open){openMonths.add(month);populate();}else openMonths.delete(month);};}
+};
+draft.append(button,msg);state.refreshList();box.append(schedule,draft);renderSharedOneOffs(box,id);
+}
+let singleForm=null;
+renderSettings.eventSetup=renderSingleRace;
+renderSettings.editing=()=>Boolean(singleForm?.node?.isConnected&&singleForm.id===identity()&&singleForm.epoch===generation&&singleForm.node.contains(document.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName));
+
+const tracks=['Uptown','Withdrawal','Underdog','Parkland','Docks','Commerce','Two Islands','Industrial','Vector','Mudpit','Hammerhead','Sewage','Meltdown','Speedway','Stone Park','Convict'];
+const cars=['Alpha Milano 156','Bavaria M5','Bavaria X5','Bavaria Z8','Bedford Nova','Bedford Racer','Chevalier CVR','Chevalier CZ06','Coche Basurero','Colina Tanprice','Cosmos EX','Çagoutte 10-6','Dart Rampager','Echo Quadrato','Echo R8','Echo S3','Echo S4','Edomondo ACD','Edomondo IR','Edomondo Localé','Edomondo NSX','Edomondo S2','Invader H3','Knight Firebrand','Lambrini Torobravo','Limoen Saxon','Lolo 458','Mercia SLR','Nano Cavalier','Nano Pioneer','Oceania SS','Papani Colé','Stormatti Casteon','Sturmfahrt 111','Stålhög 860','Tabata RM2','Trident','Tsubasa Impressor','Veloria LFA','Verpestung Insecta','Verpestung Sport','Vita Bravo','Volt GT','Volt MNG','Volt RS','Weston Marlin 177','Wington GGU','Yotsuhada EVX','Zaibatsu GT-R','Zaibatsu Macro'].sort();
+const defaultRules=()=>({start:1,noStart:0,first:6,second:4,third:3,fourth:2,fifth:1,other:0,dnf:0,crash:0,topPct:10,topBonus:2,nextPct:25,nextBonus:1});
+const ruleNames={start:'Starting points',noStart:'Joined but did not start',first:'1st place bonus',second:'2nd place bonus',third:'3rd place bonus',fourth:'4th place bonus',fifth:'5th place bonus',other:'Other finish bonus',dnf:'DNF adjustment',crash:'Confirmed crash adjustment',topPct:'Top tier (%)',topBonus:'Top tier bonus',nextPct:'Second tier (%)',nextBonus:'Second tier bonus'};
+function validRules(r){return Object.keys(defaultRules()).every(k=>Number.isInteger(r?.[k])&&Math.abs(r[k])<=1000)&&r.topPct>=0&&r.nextPct<=100&&r.topPct<=r.nextPct;}
+function scoreRace(r,status,place,starters){
+if(!validRules(r)||!['noStart','finish','dnf','crash'].includes(status)||!Number.isInteger(starters)||starters<0)return null;
+if(status==='noStart')return r.noStart;
+if(starters<1)return null;
+if(status==='dnf'||status==='crash')return r.start+r.dnf+(status==='crash'?r.crash:0);
+if(!Number.isInteger(place)||place<1||place>starters)return null;
+const bonus=r[['first','second','third','fourth','fifth'][place-1]||'other'];
+return r.start+bonus+(place<=Math.floor(starters*r.topPct/100)?r.topBonus:place<=Math.floor(starters*r.nextPct/100)?r.nextBonus:0);
+}
+const defaultPlan=()=>({month:new Date(Date.now()).toISOString().slice(0,7),time:'01:00',prefix:'R3 league',track:'Docks',rotation:'Rotate tracks',vehicle:'Trident',restriction:'Stock',laps:'15',maxDrivers:'100',minDrivers:'2',fee:'0',password:'',excluded:''});
+const league=id=>{const s=get('racingLeague',null);return s?.id===id?s:{};};
+const validMonth=m=>typeof m==='string'&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(m);
+function savedPlans(s){const out={};if(validMonth(s?.plan?.month))out[s.plan.month]={...s.plan};for(const [m,p] of Object.entries(s?.plansByMonth||{}))if(validMonth(m)&&p?.month===m)out[m]={...p};return out;}
+function mergeSavedPlan(s,id,p){return {...s,id,plan:{...p},plansByMonth:{...savedPlans(s),[p.month]:{...p}}};}
+function switchPlan(state,m){const old=state.plan;if(m===old.month)return;state.monthEdits??={};if(validMonth(old.month))state.monthEdits[old.month]={...old};if(!validMonth(m)){state.plan={...old,month:m};return;}const found=state.monthEdits[m]||state.savedMonths?.[m];state.plan=found?{...defaultPlan(),...found,month:m}:{...old,month:m,excluded:''};}
+function selectedMonthEvent(e,m,now){return e?.leagueMonth===m&&Number.isFinite(e.start)&&e.start>now&&new Date(e.start*1000).toISOString().slice(0,7)===m;}
+function planMonth(p,existing,now){
+if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p.month)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time)||!tracks.includes(p.track)||!cars.includes(p.vehicle)||!['Stock','Upgrades allowed'].includes(p.restriction)||!['Rotate tracks','Same track'].includes(p.rotation)||!p.prefix.trim()||p.prefix.trim().length>65||!/^\d+$/.test(p.laps)||Number(p.laps)<1||Number(p.laps)>100||p.password.length>80||!raceCapacity({maxDrivers:Number(p.maxDrivers??100),minDrivers:Number(p.minDrivers??2)})||!raceFee({fee:Number(p.fee??0)}))throw Error('Check month, time, title and race settings.');
+const exclusions=new Set(p.excluded.split(/[\s,;]+/).filter(Boolean));
+for(const d of exclusions){const ms=Date.parse(d+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==d||!d.startsWith(p.month+'-'))throw Error('Excluded dates must be valid YYYY-MM-DD dates in the chosen month.');}
+const kept=existing.filter(e=>!selectedMonthEvent(e,p.month,now));
+const race=[],skipped=[];let n=0;
+for(let d=1;d<=31;d++){const date=p.month+'-'+String(d).padStart(2,'0'),start=Date.parse(date+'T'+p.time+':00Z')/1000;if(!Number.isFinite(start)||new Date(start*1000).toISOString().slice(0,10)!==date)continue;
+if(start<=now)continue;
+if(exclusions.has(date)){skipped.push(date+' · excluded');continue;}
+if(kept.some(e=>e.start===start)){skipped.push(date+' · existing race kept');continue;}
+const track=tracks[(tracks.indexOf(p.track)+(p.rotation==='Rotate tracks'?n:0))%tracks.length];n++;
+race.push({start,name:p.prefix.trim()+' '+date.slice(2),track,car:(p.restriction==='Stock'?'Stock ':'')+p.vehicle,laps:Number(p.laps),maxDrivers:Number(p.maxDrivers??100),minDrivers:Number(p.minDrivers??2),fee:Number(p.fee??0),password:p.password,leagueMonth:p.month});
+}
+if(kept.filter(e=>valid(e)&&e.start>now).length+race.length>366)throw Error('Limit of 366 upcoming local races. Remove some first.');
+return {race,skipped,all:[...kept,...race],replaced:existing.filter(e=>selectedMonthEvent(e,p.month,now)).length};
+}
+let plannerEdits=null,plannerNode=null;
+function renderPlanner(parent){
+const id=identity(),allowed=()=>identity()===id&&id===HQ_OWNER&&isHQLeader(id);if(!allowed())return;
+const saved=league(id);
+if(plannerEdits?.id!==id||plannerEdits?.epoch!==generation){plannerNode=null;plannerEdits={id,epoch:generation,plan:{...defaultPlan(),...saved.plan},savedMonths:savedPlans(saved),monthEdits:{},status:'',preview:null,saving:false,rules:validRules(saved.rules)?{...saved.rules}:defaultRules()};}
+if(plannerNode){parent.append(plannerNode);return;}
+const state=plannerEdits,box=el('details');plannerNode=box;box.className='rrr-draft';box.append(el('summary','Racing league planner (owner test)'),el('small','Local drafts only. No races are created or shared automatically.'));
+const control=(parent,label,key,value,options,type='text',change)=>{const l=el('label',label),i=el(options?'select':'input');i.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;background:#242424;color:#f5f5f5;border:1px solid #444;border-radius:8px;padding:8px;font:inherit';if(options){for(const v of options){const o=el('option',v);o.value=v;i.append(o);}}else i.type=type;i.value=String(value);i.oninput=i.onchange=()=>change(key,i.value);l.append(i);parent.append(l);return i;};
+const fields=[['month','Month (YYYY-MM)'],['time','Start time (24-hour TCT)'],['prefix','Race name prefix'],['rotation','Track schedule',['Rotate tracks','Same track']],['track','Starting / fixed track',tracks],['vehicle','Vehicle',cars],['restriction','Restrictions',['Stock','Upgrades allowed']],['laps','Laps',null,'number'],['maxDrivers','Maximum drivers',null,'number'],['minDrivers','Required drivers',null,'number'],['fee','Entry fee',null,'number'],['password','Race password (optional)']];
+const output=el('div'),preview=el('button','Preview month'),commit=el('button','Save local schedule'),fieldControls={};preview.type=commit.type='button';commit.disabled=state.saving;
+const showOutput=()=>{output.replaceChildren();if(state.status)output.append(el('p',state.status));const result=state.preview;if(!result)return;output.append(el('p',result.race.length+' races · '+result.skipped.length+' skipped · '+result.replaced+' upcoming generated drafts replaced'));for(const e of result.race)output.append(el('small',new Date(e.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT · '+e.track+' · '+e.maxDrivers+' slots'));for(const x of result.skipped)output.append(el('small',x));};
+const dateBox=el('details'), dateSummary=el('summary'), calendar=el('div');
+dateBox.append(dateSummary,calendar);
+dateBox.open=Boolean(state.calendarOpen);dateBox.ontoggle=()=>{state.calendarOpen=dateBox.open;};
+function renderCalendar(){
+ const month=state.plan.month, validMonth=/^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+ const selected=new Set(String(state.plan.excluded||'').split(/[\s,;]+/).filter(Boolean));
+ dateSummary.textContent='Exclude dates';
+ calendar.replaceChildren();
+ if(!validMonth){calendar.append(el('small','Enter a valid month above first.'));return;}
+ const first=new Date(month+'-01T00:00:00Z');
+ if(!Number.isFinite(first.getTime()))return;
+ const year=first.getUTCFullYear(), monthIndex=first.getUTCMonth(), last=new Date(first.getTime());last.setUTCMonth(monthIndex+1,0);
+ calendar.append(el('strong',selected.size+' excluded · '+first.toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})),el('small','Tap days to exclude them. Red days will be skipped.'));
+ const grid=el('div');grid.style.cssText='display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;max-width:100%;margin:8px 0;';
+ for(const day of ['Su','Mo','Tu','We','Th','Fr','Sa']){const label=el('small',day);label.style.textAlign='center';grid.append(label);}
+ for(let i=0;i<first.getUTCDay();i++)grid.append(el('span'));
+ for(let d=1;d<=last.getUTCDate();d++){
+  const date=month+'-'+String(d).padStart(2,'0'), b=el('button',String(d));b.type='button';
+  b.setAttribute('aria-label',date);b.setAttribute('aria-pressed',String(selected.has(date)));
+  const excluded=selected.has(date);b.textContent=excluded?String(d)+' ×':String(d);b.setAttribute('aria-label',date+(excluded?' excluded':' included'));
+  b.style.cssText='margin:0;padding:6px 0;min-width:0;min-height:36px;border-radius:6px;font:inherit;';
+  for(const [k,v] of Object.entries(excluded?{'background':'#a31627','color':'#fff','border':'2px solid #ff596c','text-decoration':'line-through','font-weight':'700'}:{'background':'#242424','color':'#fff','border':'1px solid #555','text-decoration':'none','font-weight':'400'}))b.style.setProperty(k,v,'important');
+  b.onclick=()=>{if(!allowed())return;if(selected.has(date))selected.delete(date);else selected.add(date);updatePlan('excluded',[...selected].sort().join(', '));};grid.append(b);
+ }
+ const clear=el('button','Clear dates'),done=el('button','Done');clear.type=done.type='button';clear.onclick=()=>{if(allowed())updatePlan('excluded','');};done.onclick=()=>{dateBox.open=false;state.calendarOpen=false;};
+ calendar.append(grid,clear,done);
+}
+function updatePlan(k,v){
+ if(state.saving||!allowed())return;
+ if(k==='month'){if(v===state.plan.month)return;switchPlan(state,v);for(const [key,input] of Object.entries(fieldControls))if(key!=='month')input.value=String(state.plan[key]??'');}
+ else {if(state.plan[k]===v)return;state.plan[k]=v;}
+ state.preview=null;state.status='';commit.disabled=false;showOutput();if(k==='month'||k==='excluded')renderCalendar();
+}
+for(const [k,l,o,t] of fields)fieldControls[k]=control(box,l,k,state.plan[k],o,t,updatePlan);
+box.append(dateBox);renderCalendar();showOutput();
+preview.onclick=()=>{if(!allowed()||state.saving)return;try{state.preview=planMonth(state.plan,events(id),Date.now()/1000);state.status='Preview for '+state.plan.month+' — other months unchanged.';}catch(e){state.preview=null;state.status=e.message;}showOutput();};
+commit.onclick=async()=>{if(!allowed()||state.saving)return;const epoch=generation,key=get('key',''),p={...state.plan};try{
+const result=planMonth(p,events(id),Date.now()/1000);
+if(result.replaced>0&&!confirm('Replace '+result.replaced+' upcoming generated races for '+p.month+' ONLY? All other months and completed races will remain.'))return;
+state.saving=true;commit.disabled=true;preview.disabled=true;for(const input of Object.values(fieldControls))input.disabled=true;
+state.preview=null;state.status='Saving '+p.month+'…';showOutput();
+const draft={id,events:result.all},meta=mergeSavedPlan(league(id),id,p);
+set('racingDraft',draft);set('racingLeague',meta);
+await nativeQueue;
+if(!allowed()||epoch!==generation||key!==get('key',''))return;
+const persisted=native?await native.get('rrr.racingDraft',null):get('racingDraft',null),settings=native?await native.get('rrr.racingLeague',null):get('racingLeague',null);
+if(!allowed()||epoch!==generation||key!==get('key',''))return;
+if(nativeFailed||persisted?.id!==id||JSON.stringify(persisted.events)!==JSON.stringify(draft.events)||settings?.id!==id||JSON.stringify(savedPlans(settings)[p.month])!==JSON.stringify(p))throw Error('Save could not be confirmed. Refresh and check the selected month before retrying.');
+state.savedMonths=savedPlans(settings);state.monthEdits[p.month]={...p};state.status=p.month+' saved: '+result.race.length+' generated races. All other months unchanged.';showOutput();if(singleForm?.id===id&&singleForm.epoch===generation)singleForm.refreshList?.();tick(true);
+}catch(e){state.status=e.message||'Save failed. Check your schedule before retrying.';state.preview=null;showOutput();}finally{state.saving=false;commit.disabled=false;preview.disabled=false;for(const input of Object.values(fieldControls))input.disabled=false;}};
+box.append(preview,output,commit);
+const scoring=el('details');scoring.append(el('summary','League scoring'),el('small','Place bonuses are added to starting points. Crash adjustment is added to ordinary DNF points, only for confirmed crashes. Percentage bonuses apply exclusively to finishers and use the number of starters. These rules are for racing only.'));
+const sample=el('p'),message=el('small');const updateSample=()=>{const r=state.rules;sample.textContent=validRules(r)?'Base totals: 1st '+(r.start+r.first)+' · 2nd '+(r.start+r.second)+' · 3rd '+(r.start+r.third)+' · 4th '+(r.start+r.fourth)+' · 5th '+(r.start+r.fifth)+' · DNF '+(r.start+r.dnf)+' · Crash '+(r.start+r.dnf+r.crash):'Enter valid whole-number points and percentage tiers.';};
+for(const [k,l] of Object.entries(ruleNames))control(scoring,l,k,state.rules[k],null,'number',(key,v)=>{state.rules[key]=v.trim()===''?null:Number(v);updateSample();});
+updateSample();const saveRules=el('button','Save scoring rules'),reset=el('button','Reset to standard rules');saveRules.type=reset.type='button';
+saveRules.onclick=()=>{if(!allowed())return;if(!validRules(state.rules)){message.textContent='Use whole numbers from -1000 to 1000; tiers must be ordered from 0 to 100%.';return;}set('racingLeague',{...league(id),id,rules:{...state.rules}});message.textContent='Local scoring rules saved.';};
+reset.onclick=()=>{if(!allowed()||state.saving)return;state.rules=defaultRules();plannerNode=null;render();};scoring.append(sample,saveRules,reset,message,el('small','Tie-break: most wins, then seconds through fifths, then race-off. Results can be reviewed and imported locally on the racing page.'));box.append(scoring);parent.append(box);sharedMonthControls(box,id,state);renderRacingGuestControls(box,id);
+}
+let shareBusy=false,shareRevision=null;
+function shareControls(box,id,state){
+const section=el('details'),open=el('button','Open shared scheduling');
+section.append(el('summary','Shared schedule (owner test)'),open);box.append(section);
+open.type='button';open.onclick=()=>{
+try{
+const load=el('button','Load shared revision'),publish=el('button','Publish saved month'),note=el('p');
+load.type=publish.type='button';publish.disabled=true;
+const auth=()=>identity()===id&&id===HQ_OWNER&&isHQLeader(id)&&get('hqToken','');
+const endpoint=HQ_URL.replace('/report','/racing');
+const active=(token,epoch,month)=>auth()===token&&generation===epoch&&state.plan.month===month;
+load.onclick=async()=>{
+if(shareBusy||!auth())return;
+const token=auth(),epoch=generation,month=state.plan.month;
+if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)){note.textContent='Choose a valid month first.';return;}
+shareBusy=true;shareRevision=null;publish.disabled=true;note.textContent='Loading…';
+try{
+const r=await hqRequest('GET',token,undefined,endpoint+'?month='+month);
+if(!active(token,epoch,month))return;
+if(r.month!==month||!Number.isSafeInteger(r.revision)||r.revision<0||!Array.isArray(r.events)||r.events.length>60||!r.events.every(valid))throw Error();
+shareRevision={id,token,epoch,month,revision:r.revision};
+note.textContent='Revision '+r.revision+' · '+r.events.length+' races. Publish replaces future races only.';publish.disabled=false;
+}catch{note.textContent='Shared schedule unavailable. Local drafts unchanged.';}finally{shareBusy=false;}
+};
+publish.onclick=async()=>{
+const a=shareRevision;if(shareBusy||!a||!active(a.token,a.epoch,a.month))return;
+try{
+const s=league(id);if(s.plan?.month!==a.month||!validRules(s.rules))throw Error('Save local schedule and scoring rules first.');
+const now=Date.now()/1000;
+const future=events(id).filter(e=>valid(e)&&e.start>now&&new Date(e.start*1000).toISOString().slice(0,7)===a.month).map(e=>({start:e.start,name:e.name,track:e.track,car:e.car,laps:e.laps,password:e.password}));
+if(!future.length)throw Error('No upcoming saved races. Nothing published.');
+if(!confirm('Publish '+future.length+' upcoming races for '+a.month+'? This replaces the shared upcoming schedule.'))return;
+if(!active(a.token,a.epoch,a.month))return;
+shareBusy=true;shareRevision=null;publish.disabled=true;note.textContent='Publishing…';
+try{
+const r=await hqRequest('POST',a.token,{month:a.month,expectedRevision:a.revision,rules:s.rules,events:future},endpoint);
+if(!active(a.token,a.epoch,a.month))return;
+if(r.accepted!==true||r.month!==a.month||r.revision!==a.revision+1)throw Error();
+note.textContent='Published revision '+r.revision+'.';
+}catch{note.textContent='Publish not confirmed. Reload revision before retrying.';}finally{shareBusy=false;}
+}catch(e){note.textContent=e.message||'Check your saved drafts.';}
+};
+section.replaceChildren(el('summary','Shared schedule (owner test)'),el('small','Save your month and scoring rules, then load the revision before publishing. No automatic race actions.'),load,publish,note);
+}catch{section.append(el('small','Shared scheduling unavailable. HQ remains active.'));}
+};
+}
+return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan,noteRacingProfile};
+})();
+
+function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
 async function mount(){if(!document.body||window.top!==window.self)return;
 const bridge=typeof PDA_storage!=='undefined'?PDA_storage:window.PDA_storage;
 const pda=typeof PDA_httpGet==='function'||typeof window.PDA_httpGet==='function'||typeof bridge!=='undefined'||Boolean(window.flutter_inappwebview);
@@ -1105,9 +2078,9 @@ if(isHQFactionPage(location.pathname,location.search,document))(document.querySe
 return;
 }
 native=bridge;
-try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');for(const k of ['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague'])nativeCache[k]=await native.get('rrr.'+k,null);for(const k of Object.keys(nativeCache))if(nativeCache[k]===null)delete nativeCache[k];}catch{failNative();if(isHQFactionPage(location.pathname,location.search,document))(document.querySelector('#mainContainer')||document.body).append(el('p','RRR Tracker: native storage verification failed; credential entry disabled.'));return;}
+try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');for(const k of ['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm'])nativeCache[k]=await native.get('rrr.'+k,null);for(const k of Object.keys(nativeCache))if(nativeCache[k]===null)delete nativeCache[k];}catch{failNative();if(isHQFactionPage(location.pathname,location.search,document))(document.querySelector('#mainContainer')||document.body).append(el('p','RRR Tracker: native storage verification failed; credential entry disabled.'));return;}
 }else if(typeof GM_getValue!=='function'||typeof GM_setValue!=='function'||typeof GM_deleteValue!=='function')return;
-if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textContent='.rrr-panel .rrr-section{min-width:0;box-sizing:border-box}.rrr-panel .rrr-section h3{font-size:14px;margin:10px 0 6px}.rrr-panel [hidden]{display:none!important}.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:block;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:9999;background:#a31627;color:white!important;padding:10px 16px;border:2px solid #ff6a78;border-radius:10px;font:bold 14px system-ui;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px #0009;animation:rrrpulse 1.4s ease-in-out infinite}.rrr-oc.rrr-oc-join{top:50%;transform:translate(-50%,-50%);padding:20px 28px;min-width:180px;max-width:85vw;text-align:center;font:bold 22px system-ui;box-sizing:border-box}@keyframes rrrpulse{50%{background:#f04455;box-shadow:0 0 12px #f04455}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden],.rrr-panel .rrr-compact-score[hidden]{display:none!important}.rrr-panel .rrr-compact-score{font-weight:700;font-size:15px;white-space:nowrap;color:#eee;margin-left:auto}.rrr-panel .rrr-header h2{min-width:0;flex:1}.rrr-panel .rrr-actions{flex-shrink:0}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel label{display:block;margin:6px 0;color:#ddd}.rrr-panel label input,.rrr-panel label textarea{display:block;width:100%;margin:3px 0!important}.rrr-panel summary{cursor:pointer;font-weight:600}.rrr-panel .rrr-row{min-height:26px}.rrr-panel .rrr-draft{padding:8px;border:1px solid #38383c;border-radius:10px;background:#1b1b1d;min-width:0}.rrr-panel .rrr-draft label{font-size:12px;margin:8px 0}.rrr-panel .rrr-draft input,.rrr-panel .rrr-draft textarea{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;background:#252528!important;color:#f5f5f5!important;border:1px solid #45454a!important;border-radius:8px!important;padding:8px!important;font:inherit!important;color-scheme:dark;min-height:36px}.rrr-panel .rrr-draft input[type=date]{appearance:none;-webkit-appearance:none}.rrr-panel .rrr-draft input[type=date]::-webkit-date-and-time-value{text-align:left}.rrr-panel .rrr-draft button:first-of-type{background:#8e2635!important;border-color:#a93646!important}.rrr-panel .rrr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}.rrr-panel .rrr-nav button{margin:0!important;min-height:40px;font-weight:600!important}.rrr-panel .rrr-nav button[aria-pressed=true]{background:#8e2635!important;border-color:#f04455!important;color:#fff!important}.rrr-panel .rrr-pane{min-width:0}.rrr-panel .rrr-overview{background:linear-gradient(135deg,#292024,#1b1b1d);border:1px solid #483139;border-radius:12px;padding:12px!important;margin-bottom:8px}.rrr-panel .rrr-overview small{display:block;margin-top:4px}.rrr-panel .rrr-score{display:block;font-size:32px;color:#fff;letter-spacing:-.03em}.rrr-panel .rrr-pane>details{padding:8px;border:1px solid #38383c;border-radius:10px;background:#19191b}.rrr-panel .rrr-pane>.rrr-row{padding:8px;border-bottom:1px solid #38383c}.rrr-panel{display:flow-root!important;position:relative!important;float:none!important;clear:both!important;isolation:isolate;flex:0 0 auto;align-self:stretch;width:100%;height:auto!important;max-height:none!important;text-align:left!important;text-transform:none!important}.rrr-panel [hidden]{display:none!important}';css.textContent+='.rrr-panel .rrr-pace-dot{display:inline-block;font-size:.85em;line-height:1;vertical-align:baseline;color:#969696;margin-right:2px}.rrr-panel .rrr-pace-dot[data-pace=green]{color:#55d682}.rrr-panel .rrr-pace-dot[data-pace=yellow]{color:#f6c85f}.rrr-panel .rrr-pace-dot[data-pace=red]{color:#ff6676}';document.head.append(css);const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY){report=cachedReport(saved);reportKey=get('key','');}ensureHQPanel();renderBadge();autoRefresh();document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();autoRefresh();}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();autoRefresh();});setInterval(()=>{ensureHQPanel();renderBadge();autoRefresh();},15000);}
+if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textContent='.rrr-panel .rrr-section{min-width:0;box-sizing:border-box}.rrr-panel .rrr-section h3{font-size:14px;margin:10px 0 6px}.rrr-panel [hidden]{display:none!important}.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:block;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:9999;background:#a31627;color:white!important;padding:10px 16px;border:2px solid #ff6a78;border-radius:10px;font:bold 14px system-ui;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px #0009;animation:rrrpulse 1.4s ease-in-out infinite}.rrr-oc.rrr-oc-join{top:50%;transform:translate(-50%,-50%);padding:20px 28px;min-width:180px;max-width:85vw;text-align:center;font:bold 22px system-ui;box-sizing:border-box}@keyframes rrrpulse{50%{background:#f04455;box-shadow:0 0 12px #f04455}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden],.rrr-panel .rrr-compact-score[hidden]{display:none!important}.rrr-panel .rrr-compact-score{font-weight:700;font-size:15px;white-space:nowrap;color:#eee;margin-left:auto}.rrr-panel .rrr-header h2{min-width:0;flex:1}.rrr-panel .rrr-actions{flex-shrink:0}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel label{display:block;margin:6px 0;color:#ddd}.rrr-panel label input,.rrr-panel label textarea{display:block;width:100%;margin:3px 0!important}.rrr-panel summary{cursor:pointer;font-weight:600}.rrr-panel .rrr-row{min-height:26px}.rrr-panel .rrr-draft{padding:8px;border:1px solid #38383c;border-radius:10px;background:#1b1b1d;min-width:0}.rrr-panel .rrr-draft label{font-size:12px;margin:8px 0}.rrr-panel .rrr-draft input,.rrr-panel .rrr-draft textarea{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;background:#252528!important;color:#f5f5f5!important;border:1px solid #45454a!important;border-radius:8px!important;padding:8px!important;font:inherit!important;color-scheme:dark;min-height:36px}.rrr-panel .rrr-draft input[type=date]{appearance:none;-webkit-appearance:none}.rrr-panel .rrr-draft input[type=date]::-webkit-date-and-time-value{text-align:left}.rrr-panel .rrr-draft button:first-of-type{background:#8e2635!important;border-color:#a93646!important}.rrr-panel .rrr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}.rrr-panel .rrr-nav button{margin:0!important;min-height:40px;font-weight:600!important}.rrr-panel .rrr-nav button[aria-pressed=true]{background:#8e2635!important;border-color:#f04455!important;color:#fff!important}.rrr-panel .rrr-pane{min-width:0}.rrr-panel .rrr-overview{background:linear-gradient(135deg,#292024,#1b1b1d);border:1px solid #483139;border-radius:12px;padding:12px!important;margin-bottom:8px}.rrr-panel .rrr-overview small{display:block;margin-top:4px}.rrr-panel .rrr-score{display:block;font-size:32px;color:#fff;letter-spacing:-.03em}.rrr-panel .rrr-pane>details{padding:8px;border:1px solid #38383c;border-radius:10px;background:#19191b}.rrr-panel .rrr-pane>.rrr-row{padding:8px;border-bottom:1px solid #38383c}.rrr-panel{display:flow-root!important;position:relative!important;float:none!important;clear:both!important;isolation:isolate;flex:0 0 auto;align-self:stretch;width:100%;height:auto!important;max-height:none!important;text-align:left!important;text-transform:none!important}.rrr-panel [hidden]{display:none!important}';css.textContent+='.rrr-panel .rrr-pace-dot{display:inline-block;font-size:.85em;line-height:1;vertical-align:baseline;color:#969696;margin-right:2px}.rrr-panel .rrr-pace-dot[data-pace=green]{color:#55d682}.rrr-panel .rrr-pace-dot[data-pace=yellow]{color:#f6c85f}.rrr-panel .rrr-pace-dot[data-pace=red]{color:#ff6676}';css.textContent+="#rrr-racing-panel.rrr-panel{margin:8px 0!important;max-width:100%!important;border:1px solid #6d303a!important;border-left:3px solid #f04455!important;border-radius:10px!important;background:linear-gradient(105deg,#27171b 0%,#19191b 60%,#1c1c1f 100%)!important;padding:0!important;overflow:hidden;box-shadow:0 2px 9px #0003}\n#rrr-racing-panel>.rrr-race-header{display:flex!important;align-items:center;gap:9px;min-height:43px;padding:7px 11px;cursor:pointer;list-style:none;position:relative;isolation:isolate;font:600 15px/1.18 system-ui,sans-serif!important;box-sizing:border-box}\n#rrr-racing-panel>.rrr-race-header::-webkit-details-marker{display:none}\n#rrr-racing-panel>.rrr-race-header::after{content:\"\";position:absolute;inset:0 0 0 auto;width:76px;background:repeating-conic-gradient(#ffffff0f 0% 25%,transparent 0% 50%) 0 0/14px 14px;mask-image:linear-gradient(90deg,transparent,#000);pointer-events:none;z-index:-1}\n#rrr-racing-panel .rrr-race-mark{background:#bd263b;color:white;font:bold italic 15px/1 system-ui,sans-serif;letter-spacing:-.08em;padding:7px 8px;border-radius:5px;flex-shrink:0;box-shadow:inset 0 1px #ffffff38}\n#rrr-racing-panel .rrr-race-title{color:#fff;flex:1;min-width:0;overflow-wrap:anywhere;letter-spacing:.015em}\n#rrr-racing-panel .rrr-race-chevron{width:8px;height:8px;border:solid #ff6676;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 4px 4px 4px;flex-shrink:0}\n#rrr-racing-panel[open] .rrr-race-chevron{transform:rotate(225deg);margin-top:6px}\n#rrr-racing-panel[open]>.rrr-race-header{border-bottom:1px solid #60313a;margin-bottom:7px}\n#rrr-racing-panel[open]{padding-bottom:9px!important}\n#rrr-racing-panel>:not(summary){margin-left:10px!important;margin-right:10px!important}\n#rrr-racing-panel .rrr-race-note,#rrr-racing-panel .rrr-race-discovery{display:block;color:#b8b5ba;font-size:12px;line-height:1.4}\n#rrr-racing-panel .rrr-race-event{font-size:15px;font-weight:700;color:#ffd6db;margin-top:7px}\n#rrr-racing-panel .rrr-race-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;margin-bottom:8px}\n#rrr-racing-panel .rrr-race-actions button,#rrr-racing-panel .rrr-race-actions a{flex:1 1 115px;min-height:36px;box-sizing:border-box;text-align:center;border-radius:7px;margin:0!important;padding:8px;font:600 12px/1.3 system-ui!important;text-decoration:none!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-actions .rrr-race-primary{background:#98283b!important;border-color:#d04456!important}\n#rrr-racing-panel .rrr-race-link{background:#29292e;border:1px solid #555158;display:flex;align-items:center;justify-content:center}\n#rrr-racing-panel .rrr-race-body{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0 10px 10px} #rrr-racing-panel .rrr-race-body small{display:block;overflow-wrap:anywhere} #rrr-racing-panel .rrr-race-body .rrr-race-actions{margin:2px 0;flex-direction:column;align-items:stretch} #rrr-racing-panel .rrr-race-body .rrr-race-actions button,#rrr-racing-panel .rrr-race-body .rrr-race-actions a{flex:0 1 auto;width:100%} #rrr-racing-panel .rrr-race-body .rrr-race-primary{background:#98283b!important;border-color:#d04456!important;color:#fff!important} #rrr-racing-panel .rrr-race-secondary{align-self:flex-start;background:transparent!important;border:0!important;color:#f2d9dd!important;text-decoration:underline!important;padding:4px 0!important;margin:0!important;min-height:30px;text-align:left} #rrr-racing-panel .rrr-race-footer{display:flex;flex-direction:column;gap:4px;border-top:1px solid #38343a;padding-top:5px;margin-top:2px} #rrr-racing-panel .rrr-race-manage-row,#rrr-racing-panel #rrr-race-import{border-top:1px solid #38343a;padding-top:7px;margin-top:5px} #rrr-racing-panel .rrr-race-body input{display:block;width:100%;background:#29292e;color:#fff;border:1px solid #5b565e;border-radius:7px} #rrr-racing-panel .rrr-race-body>small:last-child{color:#b8b5ba;font-size:11px} #rrr-racing-panel .rrr-race-season{display:flex;align-items:center;gap:8px;justify-content:space-between}\n#rrr-racing-panel select{background:#29292e;color:#f5f5f5;border:1px solid #5b565e;border-radius:6px;padding:6px;min-height:32px;font:inherit;color-scheme:dark}\n#rrr-racing-panel .rrr-race-standings-title{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#fff!important;font-size:15px}\n#rrr-racing-panel .rrr-race-standings-back{margin:0!important;padding:4px 10px!important;min-height:30px;font:600 12px/1.3 system-ui!important;width:auto!important}\n#rrr-racing-panel .rrr-race-season{gap:6px;margin:3px 0 0}\n#rrr-racing-panel .rrr-race-season button{flex:0 0 34px;min-width:34px!important;min-height:32px;margin:0!important;padding:0!important;font:600 21px/1 system-ui!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-season button:disabled{opacity:.38}\n#rrr-racing-panel .rrr-race-season strong{font:700 14px/1.3 system-ui!important;color:#fff!important;text-align:center}\n#rrr-racing-panel .rrr-race-standings-status{color:#c2b9c0!important;font:12px/1.35 system-ui!important;margin:2px 0 4px}\n#rrr-racing-panel .rrr-race-standings{display:block;width:100%;min-width:0;box-sizing:border-box;background:#18181d!important;border:1px solid #3c353b;border-radius:8px;overflow:hidden;color:#f5f3f5!important;font:12px/1.3 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow{display:grid!important;grid-template-columns:24px minmax(0,1fr) 34px 28px 34px;column-gap:6px;align-items:center;box-sizing:border-box;min-height:31px;padding:5px 7px;border-top:1px solid #353138;color:#f5f3f5!important;background:#1d1c21!important}\n#rrr-racing-panel .rrr-race-rankrow:nth-child(odd){background:#222126!important}\n#rrr-racing-panel .rrr-race-rankrow>span{display:block;min-width:0;color:#f5f3f5!important;background:transparent!important;font:inherit!important;text-align:right;font-variant-numeric:tabular-nums}\n#rrr-racing-panel .rrr-race-rankrow>span:nth-child(-n+2){text-align:left}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-rankhead{min-height:28px;background:#29242a!important;border-top:0;border-bottom:1px solid #75404a}\n#rrr-racing-panel .rrr-race-rankhead>span{color:#d2c7ce!important;font:600 10px/1.25 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-driver{font-weight:600!important;overflow-wrap:anywhere}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-points{font-weight:800!important;color:#ffcad2!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"1\"]>span:first-child{color:#ffd06e!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"3\"]>span:first-child{color:#f1ae86!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own{background:#263b31!important;box-shadow:inset 3px 0 #4eac77}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own>span{color:#e6ffed!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"1\"]>span:first-child{color:#ffd06e!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"3\"]>span:first-child{color:#f1ae86!important}\n#rrr-racing-panel>.rrr-race-header:focus-visible,#rrr-racing-panel a:focus-visible,#rrr-racing-panel button:focus-visible{outline:2px solid #ff7887;outline-offset:1px}\n@media(max-width:380px){#rrr-racing-panel>.rrr-race-header{font-size:14px!important;gap:7px;padding:6px 8px}#rrr-racing-panel .rrr-race-mark{font-size:13px;padding:6px 7px}}";document.head.append(css);const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY){report=cachedReport(saved);reportKey=get('key','');}ensureHQPanel();renderBadge();autoRefresh();document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();autoRefresh();}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();autoRefresh();});setInterval(()=>{ensureHQPanel();renderBadge();autoRefresh();},15000);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
 
