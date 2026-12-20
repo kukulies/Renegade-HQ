@@ -1759,11 +1759,15 @@ function findRaceButton(id,e,s){const b=el('button','Find exact race'),status=el
 const FILL_INTENT='rrr.leagueFill.v1';let fillFloat=null,fillTimer=null;
 function endFloat(){fillFloat?.remove();fillFloat=null;clearTimeout(fillTimer);fillTimer=null;try{sessionStorage.removeItem(FILL_INTENT);}catch{}}
 function armFloat(id,e,s){if(!leagueEvent(e))return;endFloat();try{sessionStorage.setItem(FILL_INTENT,JSON.stringify({id,key:s.key,fingerprint:s.fingerprint,at:s.at,state:'unknown',notFound:true}));}catch{}}
+function fillRoute(){
+ const q=new URLSearchParams(location.search);
+ return isRacePage()&&(!q.has('tab')||q.get('tab')==='customrace')&&(!q.has('section')||q.get('section')==='createCustomRace');
+}
 function checkFloat(){
  let p;try{p=JSON.parse(sessionStorage.getItem(FILL_INTENT)||'null');}catch{return;}
  if(!p){fillFloat?.remove();fillFloat=null;return;}
  const id=identity(),e=id&&upcoming(id,Math.floor(Date.now()/1000)),form=nativeRaceForm();
- if(Date.now()-p.at>=300000||!isRacePage()||(id&&id!==p.id)){endFloat();return;}
+ if(Date.now()-p.at>=300000||!fillRoute()||(id&&id!==p.id)||(fillFloat&&!form&&!document.hidden)){endFloat();return;}
  if(document.hidden||!id||!e||!form){fillFloat?.remove();fillFloat=null;return;}
  if(!leagueEvent(e)||!canPrepareRace(id,e,p,Date.now())||(discovery?.key===p.key&&discovery.at>=p.at&&!canPrepareRace(id,e,discovery,Date.now()))){endFloat();return;}
  if(fillFloat?.isConnected&&fillFloat.boundForm===form)return;
@@ -1773,7 +1777,7 @@ function checkFloat(){
  fill.type=close.type='button';fill.style.cssText='min-height:44px;background:#9b223a;color:white;font-weight:bold';close.onclick=endFloat;
  fill.onclick=()=>{const current=identity()===id&&upcoming(id,Math.floor(Date.now()/1000));
  let active=false;try{active=sessionStorage.getItem(FILL_INTENT)===JSON.stringify(p);}catch{}
- if(!active||fillFloat!==box||!box.isConnected||!current||!leagueEvent(current)||document.hidden||!isRacePage()||queryBusy||nativeRaceForm()!==form||!canPrepareRace(id,current,p,Date.now())||(discovery?.key===p.key&&discovery.at>=p.at&&!canPrepareRace(id,current,discovery,Date.now()))){note.textContent='Race or form changed. Recheck the race.';return;}
+ if(!active||fillFloat!==box||!box.isConnected||!current||!leagueEvent(current)||document.hidden||!fillRoute()||queryBusy||nativeRaceForm()!==form||!canPrepareRace(id,current,p,Date.now())||(discovery?.key===p.key&&discovery.at>=p.at&&!canPrepareRace(id,current,discovery,Date.now()))){note.textContent='Race or form changed. Recheck the race.';return;}
  try{const basic=fillRaceBasics(form,current),result=basic.startsWith('Basic details filled.')?fillRaceExtras(form,current):basic;
  if(result.startsWith('All race settings filled.'))endFloat();else note.textContent=result;}catch{note.textContent='Review the native fields before retrying.';}};
  box.boundForm=form;box.append(note,fill,close);fillFloat=box;document.body.append(box);
@@ -2114,7 +2118,7 @@ function renderRacePage(id,e){
    if(queryBusy){const busy=raceViewButton('Checking race...',()=>{},true);busy.disabled=true;actions.append(busy);}
    else if(locate){const [find,findStatus]=findRaceButton(id,e,s);find.textContent='Find league race';if(e.kind==='oneOff')find.textContent='Find race';actions.append(find,findStatus);}
    else if(prepare&&nativeForm){const fill=el('button','Fill race details'),status=el('small','Fills scheduled settings. Review every field before starting. No race is created.');fill.type='button';fill.className='rrr-race-primary';fill.onclick=()=>{try{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||nativeRaceForm()!==nativeForm||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){status.textContent='Race check or form changed. Check race again before filling.';return;}const current=upcoming(id,Math.floor(Date.now()/1000)),basic=fillRaceBasics(nativeForm,current);status.textContent=basic.startsWith('Basic details filled.')?fillRaceExtras(nativeForm,current):basic;}catch{status.textContent='Form filling interrupted. Review all fields manually.';}};actions.append(fill,status);}
-   else if(prepare){const create=racingLink();create.textContent='Prepare race';create.href=CREATE_URL;create.className='rrr-race-primary';create.onclick=ev=>{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){ev.preventDefault();panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}else {armFloat(id,e,s);watchFloat();}};actions.append(create);}
+   else if(prepare){const create=racingLink();create.textContent='Prepare race';create.href=CREATE_URL;create.className='rrr-race-primary';create.onclick=ev=>{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){ev.preventDefault();panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}else {armFloat(id,e,s);if(fillRoute())watchFloat();}};actions.append(create);}
    else actions.append(raceViewButton('Check race',check,true));
    body.append(actions);
    if(!queryBusy&&(locate||prepare))body.append(compact('Recheck race',check));
