@@ -179,6 +179,8 @@ Main v1.0.1 source includes more than the centered OC reminder:
 
 ## Known bugs and verification gaps
 
+- **P0 recurrence, 2026-12-20 21:40 TCT:** owner PDA screenshot shows current-week Playtime score Pending, 65/100 available (war/chain also pending). Installed build not shown. Prioritize ahead of racing shortcut. Compare sanitized shareable report's current live seconds, official snapshot, upload stamp and current-week points to week-matched shared score/cohort. Reproduce Sunday rollover with delayed snapshot, cached report and later sync; distinguish missing duration from missing benchmark. Preserve prior week, never score unknown as zero; do not infer cause or change release without evidence.
+
 - 2026-12-20 — Owner reports v1.0.78 looks good on PDA. December shared racing standings still display #3781219 and #3859378 rather than driver names. Trace absent/stale name metadata versus redraw; resolve missing IDs from authorized sources, reuse verified names across results, and refresh labels/copy without changing IDs, points, ranks or historical results. Test guest/former-member cases and avoid repeated lookups. Not yet fixed or approved for beta.
 
 - **Release risk:** comparison at review showed main/beta diverged (23 main-only, 8 beta-only commits). Review both sides; never blindly overwrite beta or force-push.
