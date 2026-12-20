@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.86
+// @version      1.0.87
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.86', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.87', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -179,7 +179,7 @@ function shareableText(r){
  const window=x=>x?pick(x,['from','to','seconds','exact','retained']):null;
  const label=x=>{try{return playLabel(x);}catch{return 'Pending';}};
  const entries=a=>(Array.isArray(a)?a:[]).filter(x=>x&&Number.isSafeInteger(x.requested)).slice(-20).map(x=>({...pick(x,['requested','at','value']),...( ['category','stat','historical'].includes(x.source)?{source:x.source}:{}),...(['array','activity.time','activity.time.value','other.time_played','other.timeplayed','timeplayed','time_played','useractivity','none'].includes(x.field)?{field:x.field}:{}),...(['array','null','object','undefined','number','string','boolean'].includes(x.shape)?{shape:x.shape}:{}),...(['missing','number','string','object','boolean','undefined'].includes(x.valueType)?{valueType:x.valueType}:{}),...(['missing','number','string','object','boolean','undefined'].includes(x.timestampType)?{timestampType:x.timestampType}:{}),...(['No valid historical sample','Historical request unavailable','Live sample accepted','Live sample cannot reconcile with baseline','No valid live sample','Live request unavailable','Missing playtime counter','Invalid playtime counter','Invalid playtime timestamp','Stale playtime timestamp'].includes(x.status)?{status:x.status}:{})}));
- const diagnostic={sundayBaseline:sundayStatus(p,Date.parse(r.start)/1000),current:window(p.current),previous:window(p.previous),live:window(p.live),dailySamples:entries(p.diagnostic),observations:entries(p.observations)};
+ const diagnostic={localReadingsSkipped:localEvidence(p,Date.parse(r.start)/1000,Math.floor(Date.now()/1000)).skipped,sundayBaseline:sundayStatus(p,Date.parse(r.start)/1000),current:window(p.current),previous:window(p.previous),live:window(p.live),dailySamples:entries(p.diagnostic),observations:entries(p.observations)};
  let reportText='';
  try{reportText=summary(r);}catch{reportText='Full weekly summary unavailable; playtime diagnostic follows.';}
  return ['Renegade HQ '+VERSION+' | '+(r.status?.startsWith('Cached')?'Saved report — updating':'Member report'),'Report through: '+(Number.isFinite(Date.parse(r.coverage?.asOf))?new Date(Date.parse(r.coverage.asOf)).toISOString():'Pending'),'Playtime this week: '+(partialPlayLabel(p,Date.parse(r.start)/1000)||label(currentPlaytime(p,Date.parse(r.start)/1000||(p.live?.from??p.current?.from)))),'Official daily playtime snapshot: '+label(p.current),'Current-week playtime points: '+(()=>{try{return previewLabel(reportPreview(r).points.playtime);}catch{return 'Pending';}})(),'Live playtime uploaded: '+(()=>{try{const stamp=get('hqPlayUpload',null);return stamp?.id===r.id&&stamp.from===Date.parse(r.start)/1000&&Number.isFinite(stamp.liveSeconds)?leaderDuration(stamp.liveSeconds)+' through '+leaderDate(stamp.liveTo):'Not confirmed';}catch{return 'Not confirmed';}})(),'Playtime last week: '+label(p.previous),'Playtime diagnostic (no API key or raw logs): '+JSON.stringify(diagnostic),reportText].join('\n\n');
@@ -330,8 +330,46 @@ function counterSeries(p,week,now){
   if(validCounter(x,week-604800,hi))map.set(x.at,x.value);
  return [...map].sort((a,b)=>a[0]-b[0]).map(([at,value])=>({at,value}));
 }
+// Keep raw checkpoints for later reconciliation. Select a physically possible
+// subsequence for display and comparisons without adding or clamping seconds.
+function stableCounters(rows){
+ if(rows.length<2||rows.every((x,i)=>!i||playDelta(rows[i-1],x)))return rows;
+ const paths=[];
+ let best=[];
+ for(const x of rows){
+  let prefix=[];
+  for(const path of paths){
+   if(path.length>prefix.length&&playDelta(path.at(-1),x))prefix=path;
+  }
+  const next=[...prefix,x];paths.push(next);
+  if(next.length>best.length||next.length===best.length&&x.value>=best.at(-1).value)best=next;
+ }
+ return best;
+}
+function localEvidence(p,week,now){
+ const rows=counterSeries(p,week,now).filter(x=>x.at>=week);
+ const daily=stableCounters(dailyPlaySamples(p?.diagnostic,week,Math.min(week+604799,now)));
+ // Official boundaries take precedence over nearby live counters.
+ const eligible=rows.filter(x=>daily.every(d=>x.at===d.at?x.value===d.value:
+  x.at<d.at?playDelta(x,d):playDelta(d,x)));
+ const series=stableCounters(eligible);
+ return {series,skipped:rows.length-series.length};
+}
+function recoverLive(result,week){
+ const now=Math.floor(Date.now()/1000),day=Math.floor(now/86400)*86400;
+ const baseline=result.diagnostic.find(x=>x.at===week);
+ if(!baseline||(!result.live&&!result.liveRaw&&!result.trail?.some(x=>x.at>=week)))return result;
+ const {series}=localEvidence(result,week,now);
+ const latest=series.at(-1);
+ const rebased=reconcileLivePlay(result.diagnostic,week,day,latest,week+604800);
+ // Never reuse a weekly delta calculated from a superseded starting value.
+ if(rebased)result.live=rebased;
+ else if(result.trail?.some(x=>x.at>=week)||result.liveRaw)result.live=null;
+ return result;
+}
 function rolloverRange(p,week,now){
- const series=counterSeries(p,week,now),before=series.filter(x=>x.at<week).at(-1),first=series.find(x=>x.at>=week),last=series.at(-1);
+ const before=counterSeries(p,week,now).filter(x=>x.at<week).at(-1);
+ const {series}=localEvidence(p,week,now),first=series[0],last=series.at(-1);
  if(!before||!first||first.at-before.at>1800||!playDelta(before,first)||last.at<=week)return null;
  const lower=Math.max(before.value,first.value-(first.at-week));
  const upper=Math.min(first.value,before.value+week-before.at);
@@ -359,17 +397,16 @@ function comparisonCache(old,history,week,roster,now){
 }
 // Only interpolate inside measured spans. Never project a whole day's rate onto a short session.
 function overlapReview(p,week,id,c,now){
- const fail=(why,count=0)=>({estimate:null,message:count+(count===1?' comparable peer. ':' comparable peers. ')+why});
- if(!Number.isSafeInteger(week)||now<week||now>=week+604800)return fail('Refresh the current weekly report.');
+ const fail=(why,count=0)=>({estimate:null,checked:true,skipped,message:count+(count===1?' comparable peer. ':' comparable peers. ')+why});
+ if(!Number.isSafeInteger(week)||now<week||now>=week+604800)return {estimate:null,message:'Refresh the current weekly report.',checked:false};
  const series=q=>counterSeries(q,week,now).filter(x=>x.at>=week);
- const own=series(p);
+ const {series:own,skipped}=localEvidence(p,week,now);
  const span=s=>s.length>1?s.at(-1).at-s[0].at:0;
- const valid=s=>s.every((x,i)=>!i||playDelta(s[i-1],x));
- if(!own.length)return fail('Waiting for your first reading.');
- if(!valid(own))return fail('Your counters disagree. Waiting for consistent readings.');
- if(span(own)<1800)return fail('Your readings cover '+Math.floor(span(own)/60)+' of 30 minutes.');
- if(now-own.at(-1).at>86400)return fail('Your latest reading is over a day old.');
- if(!Array.isArray(c?.roster)||c.owner!==id)return fail('Waiting for the leadership roster.');
+ const waiting=why=>({estimate:null,message:'Comparison pending. '+why,skipped,checked:false});
+ if(!own.length)return waiting('Waiting for your first valid reading.');
+ if(span(own)<1800)return waiting('Your consistent readings cover '+Math.floor(span(own)/60)+' of 30 minutes.');
+ if(now-own.at(-1).at>86400)return waiting('Your latest consistent reading is over a day old.');
+ if(!Array.isArray(c?.roster)||c.owner!==id)return waiting('Waiting for the leadership roster.');
  const peers=[],seen=new Set([id]);
  let any=0,longest=0;
  for(const m of c.roster){
@@ -379,8 +416,8 @@ function overlapReview(p,week,id,c,now){
   const weekly=c.comparison?.week===week?series({trail:c.comparison.values?.[m.id]}).filter(x=>x.value<=x.at-week):[];
   if(daily.length||weekly.some(x=>x.at>week))any++;
   const options=[];
-  for(const s of [daily,weekly]){
-   if(s.length<2||!valid(s))continue;
+  for(const s of [stableCounters(daily),stableCounters(weekly)]){
+   if(s.length<2)continue;
    const start=Math.max(s[0].at,own[0].at),end=Math.min(s.at(-1).at,own.at(-1).at);
    if(now-end>86400)continue;
    longest=Math.max(longest,end-start);
@@ -425,7 +462,7 @@ function overlapReview(p,week,id,c,now){
   if(!best||count>best.count||count===best.count&&(to>best.to||to===best.to&&from<best.from))
    best={from,to,seconds,count,points:20*seconds*count/sum};
  }
- if(best)return {estimate:best};
+ if(best)return {estimate:best,skipped,checked:true};
  return zero?fail('No recorded playtime during the overlap.',zero):fail('Readings are too far apart to estimate a shared window.');
 }
 function comparablePlay(...args){return overlapReview(...args).estimate;}
@@ -439,7 +476,8 @@ function sundayStatus(p,week){
  if(p?.diagnostic?.some(x=>x.at===week))return '';
  const probe=p?.sundayProbe;
  if(probe?.week!==week)return 'Sunday baseline pending. Waiting for the next history check.';
- return 'Sunday baseline pending. '+probe.reason+' Checked '+leaderDate(probe.checked)+'.';
+ const label=/^Torn returned (an older reading|a reading dated)/.test(probe.reason)?'Sunday snapshot missing. ':'Sunday baseline pending. ';
+ return label+probe.reason+' Checked '+leaderDate(probe.checked)+'.';
 }
 function playEstimateText(e,subtotal){
  return 'Estimated playtime points '+e.points.toFixed(1)+' / 20 · Estimated subtotal '+((subtotal??0)+e.points).toFixed(1)+' / 100 · '+e.count+' members including you, '+leaderDate(e.from)+' to '+leaderDate(e.to)+'. Partial comparison only. Excluded from shared scores.';
@@ -470,7 +508,7 @@ const candidates=[fresh?.[k],...(recovered&&(k==='current'||recovered.to===from)
 const best=candidates.sort((a,b)=>b.to-a.to||Number(b.exact===true)-Number(a.exact===true))[0];
 result[k]=best?(best===fresh?.[k]||best===recovered?best:{...best,retained:true}):null;
 }
-if(result.liveRaw)result.live=reconcileLivePlay(diagnostic,from,Math.floor(Date.now()/86400000)*86400,result.liveRaw,from+604800)??result.live;
+recoverLive(result,from);
 if(result.current&&result.live&&result.current.to>=result.live.to)result.live={...result.current};
 return result;
 }
@@ -489,13 +527,7 @@ function reconcileLivePlay(daily,start,day,raw,end){
  return delta?{...delta,exact:false,verifiedThrough:verified?.to??start}:null;
 }
 function keepPlaytime(fresh,saved,id,start){
- const result=mergePlayWindows(fresh,saved,id,start),old=saved?.id===id?saved.playtime:null;
- const day=Math.floor(Date.now()/86400000)*86400,week=start/1000;
- const raw=[fresh?.liveRaw,old?.liveRaw].filter(x=>x&&x.at>=week&&x.at<week+604800).sort((a,b)=>b.at-a.at)[0];
- if(raw){result.liveRaw=raw;result.live=reconcileLivePlay(result.diagnostic,week,day,raw,week+604800)??result.live;}
- // Official snapshot is authoritative whenever it covers (or passes) the cached live observation.
- if(result.current&&result.live&&result.current.to>=result.live.to)result.live={...result.current};
- return result;
+ return mergePlayWindows(fresh,saved,id,start);
 }
 function partialPlayLabel(p,week){
  if(currentPlaytime(p,week))return '';
@@ -504,7 +536,8 @@ function partialPlayLabel(p,week){
   const fmt=m=>Math.floor(m/60)+'h '+m%60+'m';
   return 'Estimated since Sunday '+fmt(Math.floor(range.min/60))+' to '+fmt(Math.ceil(range.max/60))+' through '+leaderDate(range.to)+' (weekly baseline pending)';
  }
- const a=p?.firstLive,b=p?.liveRaw;
+ const {series}=localEvidence(p,week,Math.floor(Date.now()/1000));
+ const a=series[0],b=series.at(-1);
  if(!a||!b||a.at<week||b.at>=week+604800||b.at<a.at)return '';
  const delta=playDelta(a,b),since=new Date(a.at*1000).toISOString().slice(0,16).replace('T',' ')+' TCT';
  return delta?'At least '+Math.floor(delta.seconds/3600)+'h '+Math.floor(delta.seconds%3600/60)+'m since '+since+' (partial; weekly baseline pending)':'Tracking since '+since+' (weekly baseline pending)';
@@ -518,7 +551,7 @@ async function readPlaytime(id,prev,w,key,cached=null,self=false){
  let sundayProbe=cached?.sundayProbe?.week===start?cached.sundayProbe:null;
  function record(t,reason){
   if(!self||t<start||t>=start+86400)return;
-  if(sundayProbe?.checked===checkAt&&sundayProbe.reason.includes('returned a reading'))return;
+  if(sundayProbe?.checked===checkAt&&/^Torn returned (an older reading|a reading dated)/.test(sundayProbe.reason)&&!reason.includes('a reading dated'))return;
   sundayProbe={week:start,checked:checkAt,reason};
  }
  async function fetchDay(t){
@@ -546,12 +579,11 @@ async function readPlaytime(id,prev,w,key,cached=null,self=false){
  for(const t of [priorStart,start,day])await fetchDay(t);
  // Exact-midnight historical queries can keep returning the prior published snapshot.
  // Torn rounds to the nearest date. Keep the alternate probe before noon and trust only the response date.
- if(!samples.some(x=>x.at===start)&&checkAt>=start+3600)await fetchDay(start+Math.min(39600,Math.floor((checkAt-start)/3600)*3600));
- if(!samples.some(x=>x.at===start)&&day>=start+86400)await fetchDay(start+86400);
+ if(!samples.some(x=>x.at===start&&!x.recovered)&&checkAt>=start+3600)await fetchDay(start+Math.min(39600,Math.floor((checkAt-start)/3600)*3600));
+ if(!samples.some(x=>x.at===start&&!x.recovered)&&day>=start+86400)await fetchDay(start+86400);
  let daily=dailyPlaySamples(samples,priorStart,day);
  if(!dailyPlayWindow(daily,start,day)&&day>start+86400){await fetchDay(day-86400);daily=dailyPlaySamples(samples,priorStart,day);}
- const current=dailyPlayWindow(daily,start,day);
- const previous=dailyPlayWindow(daily,priorStart,start);
+
  let live=null,liveRaw=null;
  // Only a key owner may request live personal stats. Leadership reads other members' daily snapshots only.
  if(self){
@@ -562,6 +594,7 @@ async function readPlaytime(id,prev,w,key,cached=null,self=false){
    }catch{observations.push({requested:Math.floor(Date.now()/1000),source,status:'Live request unavailable'});}
   }
  }
+ const current=dailyPlayWindow(daily,start,day),previous=dailyPlayWindow(daily,priorStart,start);
  return {sundayProbe,previous:previous?.to===start?previous:null,current,live,liveRaw,diagnostic:daily,observations,dailyAttempts:Object.fromEntries(Object.entries(dailyAttempts).filter(([t])=>+t>=priorStart&&+t<=checkAt))};
 }
 let playBusy=false,playAttempt=0;
@@ -1154,7 +1187,11 @@ const partial=partialPlayLabel(r.playtime,week);
 if(partial)note('Playtime · '+partial);
 if(review){
  note(review.estimate?playEstimateText(review.estimate,preview.subtotal):review.message);
- if(!currentPlaytime(r.playtime,week))note(sundayStatus(r.playtime,week));
+ if(review.skipped)note('Local check · '+review.skipped+' inconsistent '+(review.skipped===1?'reading':'readings')+' set aside. HQ rechecks on refresh.');
+ if(!currentPlaytime(r.playtime,week)){
+  const status=sundayStatus(r.playtime,week);
+  note(status||'Sunday baseline available. Waiting for a compatible later reading.');
+ }
 }
 if(preview.retained?.length)note('Saved scores shown while updating');if(r.ocBackfill?.retained||(!r.ocBackfill||r.ocBackfill.error||r.ocBackfill.more||r.ocBackfill.current?.missing!==0)&&reportPreview(r).points.oc!==null)note('Organized crimes: saved or observed score · history updating');if(r.verifiedEvents?.current?.retained)note('War / chain: last recorded score · awaiting verification');body.append(d);}
 function futureMenu(parent,title,items){const d=el('details');d.append(el('summary',title));for(const label of items){const b=el('button',label+' · Coming soon');b.type='button';b.disabled=true;d.append(b);}parent.append(d);}
