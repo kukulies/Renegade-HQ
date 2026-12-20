@@ -98,7 +98,11 @@ Last reviewed: 2026-12-17 (TCT). Canonical planning document on `main`. This is 
 - v1.0.56 navigates to canonical Custom Races URL on explicit Find tap if the actual list is absent (reloads if already at canonical address), preserves bounded one-use find intent, resumes verification and highlight after loading; no automatic repeat navigation or join. Check race and Find exact race remain; separate Open custom races link hidden only while verified match is locatable, retained for manual browsing when no verified match. Passcode assist unchanged.
 - Main `fd29bf040bfca4d24c9853bdc3b029a415bcdfeb`, immutable `release/v1.0.56-owner` commit `f50e0c7dd79adad9db551c2b8acbb74aa4dee954`, blob `86070ada7831c71046bf4202a949f95428cc03c4`. Source guard, four startup mocks, 64 locator, 25 fallback, 41 prefill, 29 focus, 33 passcode and 17 navigation/button checks passed. Main bytes verified, beta/backend unchanged. Await owner PDA verification from non-Custom Races tab.
 
-## Active release checkpoint (2026-12-14)
+## Active release checkpoint — v1.0.79 (2026-12-20)
+
+Owner confirmed both missing driver names resolve on TornPDA and in copied standings. Approved and locked for testers at the next scheduled release: **v1.0.79**, exact owner commit `34455537f2d920bad5f214c3637db9fa1f726619`. This supersedes older checkpoints and the prior v1.0.79 approval hold. Promote only this candidate to beta with beta-specific URLs/configuration; verify remote contents and report outcome. Scheduled, not yet recorded as deployed. Later main changes are not approved.
+
+## Historical release checkpoint (2026-12-14)
 
 - Owner-approved candidate v1.0.22: immutable commit `3a4b12086940bb0f2bb040c84f3f9c9f42628ca3`, branch [release/v1.0.22](https://github.com/kukulies/Renegade-HQ/tree/release/v1.0.22), userscript blob `79d2f18464c6ded9e867fb1147e18777027b239b`. Faction beta currently v1.0.9. Next scheduled release 2026-12-15 00:05 TCT (December 14 19:05 Detroit).
 - Release automation updated to promote this exact checkpoint only, preserving beta update/download URLs and reconciling beta-specific changes. Future experimental main changes, including racing, excluded until explicitly approved checkpoint. Never downgrade beta or deploy legacy checked-in worker.
