@@ -3,8 +3,8 @@
 // @namespace    rrr.local
 // @version      1.0.79
 // @match        https://www.torn.com/*
-// @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
-// @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
+// @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
+// @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
 // @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -1756,6 +1756,29 @@ function openNativeRaceList(id,s){
  return saved;
 }
 function findRaceButton(id,e,s){const b=el('button','Find exact race'),status=el('small','');b.type='button';b.className='rrr-race-primary';b.onclick=()=>{try{clearHighlight();forgetRaceFindIntent();const current=upcoming(id,Math.floor(Date.now()/1000));if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canLocateRace(id,current,s,Date.now())){status.textContent='Race check expired or changed. Check race again.';return;}const result=nativeRaceResult(current,s);status.textContent=result.note;if(result.needsList||(!result.row&&new URLSearchParams(location.search).get('tab')!=='customrace')){status.textContent='Opening Custom Races and locating the scheduled race...';openNativeRaceList(id,s);return;}if(result.row){if(focusNativeRace(result)){armPasscodeAssist(id,current,s,result);status.textContent='Race cells highlighted in pink. Expand the race and tap Join this Race. Review the passcode and confirm manually.';}else status.textContent='Matched race but could not safely focus its visible cells. Verify manually.';}}catch{clearHighlight();status.textContent='Could not locate the native row. Verify manually.';}};return [b,status];}
+const FILL_INTENT='rrr.leagueFill.v1';let fillFloat=null,fillTimer=null;
+function endFloat(){fillFloat?.remove();fillFloat=null;clearTimeout(fillTimer);fillTimer=null;try{sessionStorage.removeItem(FILL_INTENT);}catch{}}
+function armFloat(id,e,s){if(!leagueEvent(e))return;endFloat();try{sessionStorage.setItem(FILL_INTENT,JSON.stringify({id,key:s.key,fingerprint:s.fingerprint,at:s.at,state:'unknown',notFound:true}));}catch{}}
+function checkFloat(){
+ let p;try{p=JSON.parse(sessionStorage.getItem(FILL_INTENT)||'null');}catch{return;}
+ if(!p){fillFloat?.remove();fillFloat=null;return;}
+ const id=identity(),e=id&&upcoming(id,Math.floor(Date.now()/1000)),form=nativeRaceForm();
+ if(Date.now()-p.at>=300000||!isRacePage()||(id&&id!==p.id)){endFloat();return;}
+ if(document.hidden||!id||!e||!form){fillFloat?.remove();fillFloat=null;return;}
+ if(!leagueEvent(e)||!canPrepareRace(id,e,p,Date.now())||(discovery?.key===p.key&&discovery.at>=p.at&&!canPrepareRace(id,e,discovery,Date.now()))){endFloat();return;}
+ if(fillFloat?.isConnected&&fillFloat.boundForm===form)return;
+ fillFloat?.remove();
+ const box=el('aside'),fill=el('button','Fill race details'),close=el('button','Dismiss'),note=el('small',e.name);
+ box.style.cssText='position:fixed;z-index:9999;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;gap:8px;max-width:86vw;background:#211d20;color:white;border:2px solid #ec405b;border-radius:12px;padding:14px;text-align:center';
+ fill.type=close.type='button';fill.style.cssText='min-height:44px;background:#9b223a;color:white;font-weight:bold';close.onclick=endFloat;
+ fill.onclick=()=>{const current=identity()===id&&upcoming(id,Math.floor(Date.now()/1000));
+ let active=false;try{active=sessionStorage.getItem(FILL_INTENT)===JSON.stringify(p);}catch{}
+ if(!active||fillFloat!==box||!box.isConnected||!current||!leagueEvent(current)||document.hidden||!isRacePage()||queryBusy||nativeRaceForm()!==form||!canPrepareRace(id,current,p,Date.now())||(discovery?.key===p.key&&discovery.at>=p.at&&!canPrepareRace(id,current,discovery,Date.now()))){note.textContent='Race or form changed. Recheck the race.';return;}
+ try{const basic=fillRaceBasics(form,current),result=basic.startsWith('Basic details filled.')?fillRaceExtras(form,current):basic;
+ if(result.startsWith('All race settings filled.'))endFloat();else note.textContent=result;}catch{note.textContent='Review the native fields before retrying.';}};
+ box.boundForm=form;box.append(note,fill,close);fillFloat=box;document.body.append(box);
+}
+function watchFloat(){clearTimeout(fillTimer);checkFloat();try{if(sessionStorage.getItem(FILL_INTENT)&&!document.hidden)fillTimer=setTimeout(watchFloat,fillFloat?2000:500);}catch{}}
 function nativeRaceForm(){try{const f=document.getElementById('createCustomRace');return f&&f.isConnected&&f.getClientRects().length?f:null;}catch{return null;}}
 function fillRaceBasics(form,e){
  if(!valid(e)||e.name.length>25||e.password.length>25)return 'Check race name and passcode limits. No fields changed.';
@@ -2091,7 +2114,7 @@ function renderRacePage(id,e){
    if(queryBusy){const busy=raceViewButton('Checking race...',()=>{},true);busy.disabled=true;actions.append(busy);}
    else if(locate){const [find,findStatus]=findRaceButton(id,e,s);find.textContent='Find league race';if(e.kind==='oneOff')find.textContent='Find race';actions.append(find,findStatus);}
    else if(prepare&&nativeForm){const fill=el('button','Fill race details'),status=el('small','Fills scheduled settings. Review every field before starting. No race is created.');fill.type='button';fill.className='rrr-race-primary';fill.onclick=()=>{try{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||nativeRaceForm()!==nativeForm||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){status.textContent='Race check or form changed. Check race again before filling.';return;}const current=upcoming(id,Math.floor(Date.now()/1000)),basic=fillRaceBasics(nativeForm,current);status.textContent=basic.startsWith('Basic details filled.')?fillRaceExtras(nativeForm,current):basic;}catch{status.textContent='Form filling interrupted. Review all fields manually.';}};actions.append(fill,status);}
-   else if(prepare){const create=racingLink();create.textContent='Prepare race';create.href=CREATE_URL;create.className='rrr-race-primary';create.onclick=ev=>{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){ev.preventDefault();panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}};actions.append(create);}
+   else if(prepare){const create=racingLink();create.textContent='Prepare race';create.href=CREATE_URL;create.className='rrr-race-primary';create.onclick=ev=>{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){ev.preventDefault();panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}else {armFloat(id,e,s);watchFloat();}};actions.append(create);}
    else actions.append(raceViewButton('Check race',check,true));
    body.append(actions);
    if(!queryBusy&&(locate||prepare))body.append(compact('Recheck race',check));
@@ -2136,7 +2159,7 @@ b.onclick=async()=>{const raw=field.value.trim(),rules=league(id).rules,epoch=ge
 verify.onclick=()=>{if(!candidate||identity()!==id||!isHQLeader(id)||!isRacePage())return;const list=raceStore(id);if(list.some(r=>r.id!==candidate.id&&r.title===candidate.title)){status.textContent='A result with this title exists. Resolve replacement before importing.';return;}if(list.some(r=>r.id===candidate.id)){status.textContent='Already imported; existing scoring retained.';return;}if(!confirm('Import '+candidate.title+' using the saved scoring rules?'))return;const data=raceData(id);set('racingResults',{...data,records:[...list,candidate],watches:data.watches.filter(w=>w.raceId!==candidate.id)});seasonView=new Date(candidate.start*1000).toISOString().slice(0,7);racingView='standings';panelStamp='';renderRacePage(id,e);};body.append(edit);renderHistoryBackfill(body,id);
 }
 function tick(force=false){
-refreshSharedRacing();const id=identity();if(!id||(!prefs(id).enabled&&!isRacePage())){if(card||highlight||racePanel)clear();return;}
+watchFloat();refreshSharedRacing();const id=identity();if(!id||(!prefs(id).enabled&&!isRacePage())){if(card||highlight||racePanel)clear();return;}
 if(document.hidden||!safeBadgeLocation(location.pathname,location.search)){clearReminder();racePanel?.remove();racePanel=null;return;}
 if(!isRacePage()&&racePanel){forgetRaceFindIntent();clearHighlight();racePanel.remove();racePanel=null;panelStamp='';}
 if(!force&&Date.now()-tickAt<15000)return;tickAt=Date.now();
