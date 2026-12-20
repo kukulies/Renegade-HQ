@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.80
+// @version      1.0.81
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/owner-chain-watch/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/owner-chain-watch/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.80', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.81', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1122,11 +1122,13 @@ function watchView(s,t){
  return {line,tier,call,label,claim,mine,canClaim:mine&&tier&&!claim&&(tier===3||(mine==='primary'?!s.pass||s.failed==='backup':tier>=2))};
 }
 const chainWatch=(()=>{
+ const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
+ let solo=false,partner='',run=0,asBackup=false;
  let root,info,state,notice,goal,buttons={},mode='',device='',timer,seq=0,busy=false,last=0,s,token,gen,since,problem='',high=0,key='';
  const visible=()=>!document.hidden&&safeBadgeLocation(location.pathname,location.search);
  const permitted=()=>report?.id===HQ_OWNER&&report.faction===FACTION&&isHQLeader(HQ_OWNER);
  function reset(){
-  clearInterval(timer);mode='';s=null;seq++;busy=false;last=0;problem='';high=0;
+  clearInterval(timer);solo=false;partner='';run=0;asBackup=false;mode='';s=null;seq++;busy=false;last=0;problem='';high=0;
   notice?.remove();notice=null;
  }
  function draw(){
@@ -1135,11 +1137,14 @@ const chainWatch=(()=>{
   for(const a in buttons)show(a,false);
   state.textContent=goal.textContent='';
   if(notice&&(!s||problem||!visible()))notice.hidden=true;
-  if(!mode){info.textContent='Owner test | Foreground only. Use Torn for real saves.';show('shadow',true);show('drill',true);return}
+  if(!mode){info.textContent='Owner test | Foreground only. Use Torn for real saves.';show('solo',true);show('shadow',true);show('drill',true);return}
   show('leave',true);
-  const drill=mode==='drill',tag=drill?'DRILL':'SHADOW';
+  const drill=mode==='drill',tag=solo?'SOLO DRILL':drill?'DRILL':'SHADOW';
+  if(solo&&problem){info.textContent='SOLO DRILL | '+problem;return}
   if(!visible()||!s||problem){info.textContent=tag+' | '+(problem||'Checking')+' - check Torn timer';return}
-  const t=s.server+(Date.now()-since)/1000,v=watchView(s,t);
+  const t=s.server+(Date.now()-since)/1000;
+  if(solo&&s.phase==='Active'&&s.end-t<=90){asBackup=true;s.who='backup'}
+  const v=watchView(s,t);
   if(notice&&(!v.call||v.claim&&v.tier<2))notice.hidden=true;
   info.textContent=tag+' | '+v.line;
   if(!drill){
@@ -1148,6 +1153,19 @@ const chainWatch=(()=>{
    goal.textContent=(plan?'Calendar only | '+plan.title+' | Goal '+plan.target+' | ':'')+'Cap and eligibility unverified. '+(s.ms!=null?'Observed within '+s.ms+'ms. ':'')+(v.label?'Would alert '+v.label:'No dispatch');
    return;
   }
+  if(solo){
+   if(s.phase==='Drill over'){state.textContent='Drill ended. Leave watcher to reset.';return}
+   show('stop',true);
+   if(!v.mine||!v.line.startsWith('Active')){state.textContent='Waiting for fresh role confirmation';return}
+   state.textContent='You are '+v.mine+' | Both roles simulated on this phone';
+   goal.textContent=s.n>4998?'Hit confirmed in drill. Timer reset. End drill when ready.':
+    v.tier===3?'Emergency! Both roles alerted. Tap Simulate hit.':
+    !v.tier?'Wait for the primary alert at 2:00.':
+    v.claim?(v.mine==='primary'?'Tap Pass / failed to hand off.':'Wait for the 1:00 emergency or tap Simulate hit.'):
+    v.mine==='backup'?'Backup on duty. Tap Responding.':'Tap Responding, then Pass / failed.';
+   show('claim',v.canClaim);show('pass',v.mine==='primary'&&v.tier>0);
+   show('advance',v.mine==='backup'||v.tier===3);
+  }else{
   if(!s.phase||s.phase==='Drill over'){show('start',true);return}
   if(!v.label&&!v.line.startsWith('Active'))return;
   state.textContent=['primary','backup'].map(k=>k+' '+(s[k]>t?'ready':'open')).join(' | ')+(v.mine?' | You are '+v.mine:' | Check in below');
@@ -1155,6 +1173,7 @@ const chainWatch=(()=>{
   for(const k of ['primary','backup'])show(k,!v.mine&&!(s[k]>t));
   show('claim',v.canClaim);show('pass',v.claim?.role===v.mine&&!!v.mine||v.mine==='primary'&&v.tier&&!s.pass);
   show('advance',v.mine);show('stop',v.mine==='primary');
+  }
   if(key!==s.incident){high=0;key=s.incident}
   if(v.call&&(!v.claim||v.tier>=2)){
    if(!notice){
@@ -1170,26 +1189,56 @@ const chainWatch=(()=>{
   if(busy||!visible()||!mode)return;
   const serial=seq,at=Date.now();busy=true;last=at;
   try{
-   const r=await hqRequest('POST',token,{mode,device,action,incident:s?.incident||''},HQ_URL.replace('/v1/beta/report','/v1/owner/chain'));
+   const request=async(id,op,inc=s?.incident||'')=>{
+    if(serial!==seq||!visible()||generation!==gen||!permitted()||token!==get('hqToken',''))throw Error();
+    return hqRequest('POST',token,{mode,device:id,action:op,incident:inc},HQ_URL.replace('/v1/beta/report','/v1/owner/chain'));
+   };
+   let r;
+   if(solo){
+    // Two independent role leases on the existing owner drill. Never take over another run.
+    if(!run){
+     const prior=await request(device,'');
+     if(prior.end>prior.server)throw Error('Drill already running. Leave and use Open drill or wait for it to finish.');
+     const started=await request(device,'start');
+     if(serial!==seq)return;
+     run=started.start;
+     const primary=await request(device,'primary',started.incident);
+     if(primary.who!=='primary'||primary.start!==run)throw Error();
+     r=await request(partner,'backup',primary.incident);
+     if(r.who!=='backup'||r.start!==run)throw Error();
+    }else{
+     const usePartner=asBackup&&action!=='stop';
+     const other=await request(usePartner?device:partner,'');
+     if(other.start!==run)throw Error('Drill changed. Leave and reopen.');
+     if(other.phase==='Active'&&other.who!==(usePartner?'primary':'backup'))throw Error('Check-in expired. Leave and reopen.');
+     r=await request(usePartner?partner:device,action);
+     if(serial!==seq)return;
+     if(r.start!==run||r.phase==='Active'&&r.who!==(usePartner?'backup':'primary'))throw Error('Check-in expired. Leave and reopen.');
+    }
+    if(serial!==seq)return;
+    asBackup=!!r.pass||r.end-r.server<=90;
+    r.who=asBackup?'backup':'primary';
+   }else r=await request(device,action);
    if(serial!==seq)return;
    if(!visible()||!permitted()||generation!==gen||token!==get('hqToken','')||r.mode!==mode||!Number.isSafeInteger(r.server)||Date.now()-at>6000||s&&r.version<s.version)throw Error();
    since=at;s=r;problem='';
-  }catch(e){if(serial===seq)problem=/401|403/.test(e.message)?'Reconnect HQ':'Connection uncertain'}
+  }catch(e){if(serial===seq)problem=/^(Drill |Check-in )/.test(e.message)?e.message:/401|403/.test(e.message)?'Reconnect HQ':'Connection uncertain'}
   finally{if(serial===seq){busy=false;draw()}}
  }
  function tick(){
   if(!mode)return;
   if(gen!==generation||!permitted()||get('hqToken','')!==token||!root.isConnected){reset();draw();return}
   if(!visible()){seq++;s=null;busy=false;last=0;draw();return}
-  draw();if(Date.now()-last>=4000)send();
+  draw();if(!(solo&&(problem||s?.phase==='Drill over'))&&Date.now()-last>=4000)send();
  }
  function act(a){
-  if(a==='leave'){send('leave');reset();draw();return}
+  if(a==='leave'){if(solo){if(run&&s?.phase==='Active'&&visible()&&permitted()&&get('hqToken','')===token)hqRequest('POST',token,{mode,device,action:'stop',incident:s.incident},HQ_URL.replace('/v1/beta/report','/v1/owner/chain')).catch(()=>{});}else send('leave');reset();draw();return}
   if(!permitted()||!visible())return;
   if(busy){state.textContent='Syncing - tap again when ready';return}
   if(!mode){
-   if(!['drill','shadow'].includes(a))return;
-   device=Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
+   if(!['solo','drill','shadow'].includes(a))return;
+   if(a==='solo'){solo=true;partner=newId();a='drill'}
+   device=newId();
    gen=generation;token=get('hqToken','');mode=a;timer=setInterval(tick,1000);tick();return;
   }
   send(a);
@@ -1199,7 +1248,7 @@ const chainWatch=(()=>{
   if(!root){
    root=el('details');info=el('p');state=el('p');goal=el('p');
    root.append(el('summary','Chain Watcher | Owner test'),info,state,goal);
-   for(const [a,label] of Object.entries({shadow:'Observe Torn',drill:'Open drill',start:'Start 130s drill',primary:'Ready as primary',backup:'Ready as backup',claim:'Responding',pass:'Pass / failed',advance:'Simulate hit',stop:'End drill',leave:'Leave watcher'})){
+   for(const [a,label] of Object.entries({solo:'Start solo drill',shadow:'Observe Torn',drill:'Open drill',start:'Start 130s drill',primary:'Ready as primary',backup:'Ready as backup',claim:'Responding',pass:'Pass / failed',advance:'Simulate hit',stop:'End drill',leave:'Leave watcher'})){
     const b=buttons[a]=el('button',label);b.type='button';b.style.cssText='margin:4px;padding:10px';b.onclick=()=>act(a);root.append(b);
    }
    document.addEventListener('visibilitychange',tick);
