@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.76
+// @version      1.0.77
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.76', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.77', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1153,7 +1153,7 @@ const hqCalendar=(()=>{
   return [...a,...b,...c].sort((x,y)=>x.start-y.start);
  }
  function conflict(e,x){
-  if(e.eventId===x.eventId||[e,x].some(v=>v.state==='cancelled'))return '';
+  if([e,x].some(v=>v.kind==="official"&&v.end-v.start>=day)||e.eventId===x.eventId||[e,x].some(v=>v.state==='cancelled'))return '';
   const [a,b]=e.start<x.start?[e,x]:[x,e];
   if(a.end?a.end<=b.start:date(a.start)!==date(b.start))return '';
   return !a.end||!b.end||[a,b].some(v=>v.state!=='confirmed'||v.baseline||v.source==='Private')?'Possible overlap':'Overlap';
@@ -1250,29 +1250,52 @@ const hqCalendar=(()=>{
    to=field(d,'End TCT if known','datetime-local',e?.end?iso(e.end).slice(0,16):''),
    target=field(d,'Chain goal','number',e?.target||5000),hours=field(d,'Official stacking hours (1–40)','number',e?.hours||40),
    opt=field(d,'Optional','checkbox',e?.state==='optional'),notes=field(d,'Notes','text',e?.notes),
-   interval=field(d,'Repeat every 1, 7, 14 or 28 days','number',7),repeat=field(d,'Occurrences (1–52)','number',1),hint=el('div');
-  title.maxLength=64;notes.maxLength=240;repeat.parentNode.hidden=interval.parentNode.hidden=!!e;
+   recurrence=el('label','Repeat'),interval=el('select'),hint=el('div');
+  for(const [n,label] of [[0,'Does not repeat'],[1,'Daily'],[7,'Weekly'],[14,'Every 2 weeks'],[28,'Every 4 weeks']]){
+   const o=el('option',label);o.value=String(n);interval.append(o)
+  }
+  interval.value='0';recurrence.append(interval);recurrence.hidden=!!e;d.append(recurrence);
+  const repeat=field(d,'Total occurrences (2–52)','number',2);
+  repeat.min='2';repeat.max='52';title.maxLength=64;notes.maxLength=240;
+  hint.setAttribute('aria-live','polite');
+  const save=btn('Save to faction',()=>{const p=preview();if(p&&confirm('Save '+p.repeat+' event(s) to the faction calendar?\n'+p.title+'\n'+hint.textContent))void write(p,rev)});
+  save.className='hc-save';
+  const endShortcut=btn('Set end (+48 hours)',()=>{const n=Date.parse(from.value+'Z')/1000;if(Number.isFinite(n)){to.value=iso(n+2*day).slice(0,16);preview()}});
+  to.parentNode.after?.(endShortcut);
   const preview=()=>{
    const k=kind.value,start=Date.parse(from.value+'Z')/1000,end=to.value?Date.parse(to.value+'Z')/1000:null;
-   const p={action:'save',eventId:e?.eventId,title:title.value.trim()||(k==='custom'?'Faction event':k==='war'?'War weekend':'Faction chain'),kind:k,start,end,
-    state:opt.checked?'optional':k==='war'?'planned':'confirmed',target:+target.value,hours:k==='custom'?0:+hours.value,notes:notes.value,repeat:+repeat.value,interval:+interval.value};
+   const recurring=!e&&interval.value!=='0',goal=+target.value;
+   repeat.parentNode.hidden=!recurring;
+   to.min=from.value;endShortcut.hidden=k!=='chain'||!!to.value;
+   const month=Number.isFinite(start)?new Date(start*1000).toLocaleString('en-US',{month:'long',timeZone:'UTC'}):'';
+   title.placeholder=k==='custom'?'Faction event':k==='war'?'War weekend':month+' '+(goal%1000===0?goal/1000+'K':goal)+' chain';
+   const p={action:'save',eventId:e?.eventId,title:title.value.trim()||title.placeholder,kind:k,start,end,
+    state:opt.checked?'optional':k==='war'?'planned':'confirmed',target:+target.value,hours:k==='custom'?0:+hours.value,notes:notes.value,repeat:recurring?+repeat.value:1,interval:recurring?+interval.value:7};
    hours.parentNode.hidden=k==='custom';target.parentNode.hidden=k!=='chain';
    const prep=p.state==='confirmed'&&p.hours;
-   if(!Number.isInteger(start)||start-(prep||0)*3600<=now()||end!==null&&(!(end>start)||end-start>31*day)||![1,7,14,28].includes(p.interval)||!Number.isInteger(p.repeat)||p.repeat<1||p.repeat>52||start+(p.repeat-1)*day*p.interval>now()+366*day||
-     k!=='custom'&&(!Number.isInteger(p.hours)||p.hours<1||p.hours>40)||k==='chain'&&(!Number.isInteger(p.target)||p.target<1||p.target>1000000)){
-    hint.textContent='Check dates, repeat count and hours. Stacking must still be in the future.';return;
-   }
+   save.disabled=true;
+   const invalid=msg=>{hint.textContent=msg;hint.style.color='#ffabb5'};
+   if(!Number.isInteger(start))return invalid('Choose a start date and time.');
+   if(start<=now())return invalid('Choose a future start time.');
+   if(to.validity?.badInput||end!==null&&(!Number.isInteger(end)||end<=start))return invalid('End must be after '+stamp(start)+'. Choose a later time or clear the end.');
+   if(end!==null&&end-start>31*day)return invalid('Events can last up to 31 days.');
+   if(k==='chain'&&(!Number.isInteger(goal)||goal<1||goal>1000000))return invalid('Enter a whole chain goal from 1 to 1,000,000.');
+   if(k!=='custom'&&(!Number.isInteger(p.hours)||p.hours<1||p.hours>40))return invalid('Enter 1–40 whole stacking hours.');
+   if(prep&&start-prep*3600<=now())return invalid('Stacking would start at '+stamp(start-prep*3600)+'. Reduce the hours or move the start later.');
+   if(recurring&&(![1,7,14,28].includes(p.interval)||!Number.isInteger(p.repeat)||p.repeat<2||p.repeat>52))return invalid('Choose a repeat interval and 2–52 occurrences.');
+   if(start+(p.repeat-1)*day*p.interval>now()+366*day)return invalid('The last start must be within 366 days.');
+   save.disabled=false;hint.style.color='';
    const warnings=new Set(),items=list();
    for(let i=0;i<p.repeat;i++){
     const dt=i*p.interval*day,x={...p,eventId:'preview'+i,start:start+dt,end:end?end+dt:null};
     for(const y of items)if(y.eventId!==p.eventId&&conflict(x,y))warnings.add(conflict(x,y)+' · '+y.title);
     items.push(x);
    }
-   hint.textContent=[stamp(start),p.repeat>1?'Next '+stamp(start+day*p.interval)+' · through '+date(items.at(-1).start):'',prep?'Stack from '+stamp(start-p.hours*3600)+' · personal reminder '+reminderPrefs().stackHours+'h':k==='war'?'Pending match. No stacking credit.':'',...warnings,'Only loaded dates checked for conflicts.'].filter(Boolean).join('\n');
+   hint.textContent=[stamp(start)+(end?' to '+stamp(end):''),p.repeat>1?'Next '+stamp(start+day*p.interval)+' · through '+date(items.at(-1).start):'',prep?'Stack from '+stamp(start-p.hours*3600)+' · personal reminder '+reminderPrefs().stackHours+'h':k==='war'?'Pending match. No stacking credit.':'',...warnings,'Only loaded dates checked for conflicts.'].filter(Boolean).join('\n');
    return p;
   };
   d.oninput=preview;d.onchange=preview;
-  d.append(hint,btn('Save to faction',()=>{const p=preview();if(p&&confirm('Save '+p.repeat+' event(s) to the faction calendar?\n'+hint.textContent))void write(p,rev)}),btn('Close editor',()=>{editor=null;paint()}));preview();paint();d.scrollIntoView({block:'nearest'});
+  d.append(hint,save,btn('Close editor',()=>{editor=null;paint()}));preview();paint();d.scrollIntoView({block:'nearest'});
  }
  function settings(){
   const d=fold('Filters & reminders');
@@ -1298,8 +1321,8 @@ const hqCalendar=(()=>{
  function details(e,all){
   const card=el('article'),[kind,,color]=kinds[e.kind],rev=cache?.revision;
   card.style.borderLeft='3px solid '+color;
-  card.append(el('strong',e.title),el('small',kind+' · '+status(e,now())+' · '+e.source),
-   el('div',stamp(e.start)+(e.end?' to '+stamp(e.end):' · End unknown')));
+  card.append(el('strong',e.title),el('small',[...new Set([kind,status(e,now()),e.source])].join(' · ')),
+   el('div',stamp(e.start)+(e.end?' to '+stamp(e.end):'')));
   if(pref.local)card.append(el('small','Local · '+new Date(e.start*1000).toLocaleString()));
   if(e.baseline)card.append(el('small','Torn baseline · personal slot unverified'));
   if(e.personal)card.append(el('small','Personal start · local setting'));
@@ -1313,7 +1336,7 @@ const hqCalendar=(()=>{
   }
   if(e.kind==='race'){
    const p=races().prefs;
-   card.append(el('small',p.enabled?p.lead+' min reminder':'Race reminders off'));
+   card.append(el('small',p.enabled?(p.lead%60?p.lead+' minutes':p.lead/60+(p.lead===60?' hour':' hours'))+' before start':'Race reminders off'));
    const link=el('a','Open Racing');link.href='https://www.torn.com/page.php?sid=racing';card.append(link);
    if(id===HQ_OWNER&&isHQLeader(id))card.append(btn('League planner',()=>{const box=[...root.parentNode.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent.startsWith('Racing league planner'));if(box){box.open=true;box.scrollIntoView({block:'start'})}}));
   }
@@ -1341,20 +1364,24 @@ const hqCalendar=(()=>{
   nav.firstChild.setAttribute('aria-label','Previous month');nav.children[2].setAttribute('aria-label','Next month');
   grid.className='hc-grid';legend.className='hc-key';
   for(const [k,[name,code,color]] of Object.entries(kinds))if(!pref.hidden.includes(k)){const n=el('span',code+' '+name);n.style.color=color;legend.append(n)}
+  const stacks=visible.filter(e=>['war','chain'].includes(e.kind)&&e.state==='confirmed'&&e.hours>0);
+  if(stacks.some(e=>date(e.start-e.hours*3600).startsWith(month))){const n=el('span','S Stack');n.style.color='#a4efa2';legend.append(n)}
   for(const x of ['M','T','W','T','F','S','S'])grid.append(el('span',x));
   for(let i=(new Date(first*1000).getUTCDay()+6)%7;i>0;i--)grid.append(el('span'));
   for(let d=first;date(d).slice(0,7)===month;d+=day){
-   const key=date(d),items=visible.filter(e=>e.start<d+day&&(e.end||e.start+1)>d);
+   const key=date(d),starts=stacks.filter(e=>date(e.start-e.hours*3600)===key),items=visible.filter(e=>e.start<d+day&&(e.end||e.start+1)>d);
    const b=btn(String(+key.slice(-2)),()=>{selected=key;paint()});
-   b.setAttribute('aria-pressed',String(key===selected));b.setAttribute('aria-label',key+' · '+items.length+' events');
+   b.setAttribute('aria-pressed',String(key===selected));b.setAttribute('aria-label',key+' · '+items.length+' events'+(starts.length?' · Stacking starts':''));
    if(key===date(t))b.className='hc-today';
    const tags=el('span'),codes=[...new Set(items.filter(e=>e.state!=='cancelled').map(e=>e.kind))];
-   for(const k of codes.slice(0,2)){const n=el('span',kinds[k][1]);n.style.color=kinds[k][2];tags.append(n)}
-   if(codes.length>2)tags.append(el('span','+'));
+   if(starts.length){const n=el('span','S');n.style.color='#a4efa2';tags.append(n)}
+   for(const k of codes.slice(0,starts.length?1:2)){const n=el('span',kinds[k][1]);n.style.color=kinds[k][2];tags.append(n)}
+   if(codes.length>(starts.length?1:2))tags.append(el('span','+'));
    b.append(tags);grid.append(b);
-   if(key===selected){agenda.append(el('strong',key+' · TCT'));for(const e of items)agenda.append(details(e,all));if(!items.length)agenda.append(el('small',fresh()?'No visible events in loaded sources.':'No events loaded for this day.'))}
+   if(key===selected){agenda.append(el('strong',key+' · TCT'));for(const e of starts){const a=el('article');a.style.borderLeft='3px solid #a4efa2';a.append(el('strong','Stacking begins · '+e.title),el('div',stamp(e.start-e.hours*3600)),btn('View event',()=>move(date(e.start))));agenda.append(a)}
+    for(const e of items)agenda.append(details(e,visible));if(!items.length&&!starts.length)agenda.append(el('small',fresh()?'No visible events in loaded sources.':'No events loaded for this day.'))}
   }
-  const sync=el('small',[(fresh()?'Shared · r'+cache.revision:failed||'Shared data pending')+(cache&&!fresh()?' · cached '+stamp(cache.at):''),!races().fresh?'Race month unverified':'',!official()?'Torn year unavailable':now()-official().at>21600?'Torn cached':'',!cache?.poll?'Match sync offline':t>cache.poll.due+120?'Match sync stale':cache.poll.status!=='Verified'?cache.poll.status:''].filter(Boolean).join(' · '));
+  const sync=el('small',[(fresh()?'Shared · r'+cache.revision:failed||'Shared data pending')+(cache&&!fresh()?' · cached '+stamp(cache.at):''),!races().fresh?'Race month unverified':'',!official()?'Torn events unavailable for '+month.slice(0,4):now()-official().at>21600?'Torn cached':'',!cache?.poll?'Match sync offline':t>cache.poll.due+120?'Match sync stale':cache.poll.status!=='Verified'?cache.poll.status:''].filter(Boolean).join(' · '));
   const top=el('div');top.className='hc-top';top.append(el('strong','Faction calendar'));
   if(next){const m=Math.ceil((next.start-t)/60);top.append(btn('Next · '+next.title+' · '+Math.floor(m/60)+'h '+m%60+'m · '+status(next,t),()=>move(date(next.start))))}
   const nodes=[top,nav,grid,legend,sync,settings(),agenda];
@@ -2119,7 +2146,7 @@ if(!canLeague()&&state.values.kind==='league'){singleForm=null;return renderSing
 if(state.node){state.refreshList();box.append(state.schedule,state.node);renderSharedOneOffs(box,id);return;}
 const draft=el('details');state.node=draft;draft.className='rrr-draft';draft.style.cssText='max-width:100%;box-sizing:border-box;overflow:hidden';draft.append(el('summary','Set up a race'),el('small','Local draft only. Create the race in Torn manually; copy an announcement to invite others.'));
 const allowed=()=>ownerAllowed()&&state===singleForm&&state.epoch===generation;
-const fields={},msg=el('small'),button=el('button','Save local race'),schedule=el('section'),list=el('div'),scheduleStatus=el('small');state.schedule=schedule;schedule.className='rrr-section';schedule.append(list,scheduleStatus);schedule.hidden=true;
+const fields={},msg=el('small'),button=el('button','Save local race'),schedule=el('section'),list=el('details'),scheduleStatus=el('small');state.schedule=schedule;schedule.className='rrr-section';schedule.append(list,scheduleStatus);schedule.hidden=true;
 const generatedName=date=>{if(!/^20\d{2}-\d{2}-\d{2}$/.test(date))return '';const ms=Date.parse(date+'T00:00:00Z');if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==date)return '';const prefix=state.values.kind==='oneOff'?'R3 race '+id:(savedPlans(league(id))[date.slice(0,7)]?.prefix?.trim()||'R3 league');return prefix+' '+date.slice(2);};
 const persist=()=>{if(!allowed())return;const value={id,values:{...state.values},auto:state.auto};if(JSON.stringify(get('racingForm',null))!==JSON.stringify(value))set('racingForm',value);};
 function edit(k,v){
@@ -2175,15 +2202,15 @@ const r=el('div');r.className='rrr-draft rrr-race-event-card';r.style.cssText='m
 if(heading){const h=el('small',heading);h.style.cssText='color:#ff909d;font-weight:700;letter-spacing:.02em';r.append(h);}
 const title=el('strong',x.name);title.style.cssText='display:block;line-height:1.35';r.append(title,el('p',new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'),el('small',x.track+' · '+x.laps+' laps · '+x.car));
 if(x.kind==='oneOff')r.append(el('small','One-off race · not league scoring'));if(x.prize)r.append(el('p','Host prize: '+x.prize));
-const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';const remove=el('button','Delete'),copy=el('button','Copy announcement'),link=racingLink();remove.type=copy.type='button';
+const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';const remove=el('button','Delete local draft'),copy=el('button','Copy announcement'),link=racingLink();remove.type=copy.type='button';
 remove.onclick=async()=>{if(!allowed()||state.saving||(!canLeague()&&x.kind!=='oneOff')||!confirm('Delete only '+x.name+' from local drafts?'))return;await writeSchedule(events(id).filter(y=>y.start!==x.start),x.name+' deleted locally.');};
 copy.onclick=()=>{if(!allowed())return;const announcement=[x.name,new Date(x.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT',x.track+' · '+x.car+' · '+x.laps+' laps',(x.maxDrivers??100)+' maximum drivers · $'+(x.fee??0)+' entry fee',x.prize?'Prizes offered by host #'+x.hostId+': '+x.prize:'','Check Torn custom races to join.'].filter(Boolean).join('\n');const manualCopy=()=>{const manual=el('textarea');manual.value=announcement;manual.readOnly=true;r.append(manual);manual.select?.();copy.textContent='Select and copy';};if(navigator.clipboard?.writeText)navigator.clipboard.writeText(announcement).then(()=>{copy.textContent='Copied';}).catch(manualCopy);else manualCopy();};
 actions.append(link,copy,remove);if(x.kind==='oneOff'&&sharedRaceAccess(id)){const publish=el('button','Share race'),status=el('small');publish.type='button';publish.onclick=()=>shareOneOff(id,x,status,publish);actions.append(publish,status);}r.append(actions);return r;
 }
 state.refreshList=()=>{const upcoming=events(id).filter(x=>valid(x)&&x.start>Date.now()/1000&&(canLeague()||x.kind==='oneOff')).sort((a,b)=>a.start-b.start),stamp=JSON.stringify(upcoming);if(stamp===listStamp)return;listStamp=stamp;list.replaceChildren();
 schedule.hidden=!upcoming.length&&!scheduleStatus.textContent;if(!upcoming.length)return;
-list.append(el('h3','Upcoming races'),el('small','Local schedule · not shared yet'));
-const first=upcoming[0],special=upcoming.find(x=>x.kind==='oneOff');list.append(raceCard(first,'🏁 Next race'));
+list.append(el('summary','Manage local race drafts ('+upcoming.length+')'),el('small','Device copies. Deleting a draft leaves shared races unchanged.'));
+const first=upcoming[0],special=upcoming.find(x=>x.kind==='oneOff');list.append(raceCard(first,'Next local draft'));
 if(special&&special!==first)list.append(raceCard(special,'🏆 Next one-off race'));
 const groups=new Map();for(const x of upcoming){if(x===first||x===special)continue;const month=new Date(x.start*1000).toISOString().slice(0,7);if(!groups.has(month))groups.set(month,[]);groups.get(month).push(x);}
 for(const [month,races] of groups){const group=el('details'),summary=el('summary',new Date(month+'-01T00:00:00Z').toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})+' · '+races.length+' more '+(races.length===1?'race':'races')),content=el('div');group.className='rrr-draft';group.style.margin='6px 0';group.append(summary,content);list.append(group);let populated=false;const populate=()=>{if(populated)return;populated=true;for(const x of races)content.append(raceCard(x,''));};group.open=openMonths.has(month);if(group.open)populate();group.ontoggle=()=>{if(group.open){openMonths.add(month);populate();}else openMonths.delete(month);};}
@@ -2389,6 +2416,17 @@ if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textCo
 .rrr-panel .hc summary,.rrr-panel .hc a{display:block;cursor:pointer;color:#ffb5be;font-weight:600;padding:11px 0}
 .rrr-panel .hc summary:before{content:'+ '}
 .rrr-panel .hc details[open]>summary:before{content:'− '}
+.rrr-panel .hc label,.rrr-panel .hc .hc-edit{min-width:0;max-width:100%}
+.rrr-panel .hc label input:not([type=checkbox]),.rrr-panel .hc select{box-sizing:border-box!important;min-width:0!important;width:100%!important;max-width:100%!important;border-radius:8px;min-height:42px}
+.rrr-panel .hc input[type=datetime-local]{-webkit-appearance:none;appearance:none;overflow:hidden;font:16px system-ui!important}
+.rrr-panel .hc input::-webkit-date-and-time-value{text-align:left;min-width:0}
+.rrr-panel .hc .hc-edit button,.rrr-panel .hc article button{margin:4px 6px 4px 0!important;min-height:42px}
+.rrr-panel .hc .hc-edit .hc-save{width:100%;background:#99273c!important;color:white!important;border-color:#e34e66!important;font-weight:700!important}
+.rrr-panel .hc .hc-save:disabled{opacity:.55}
+.rrr-panel .hc .hc-grid button{padding:2px!important;margin:0!important}
+.rrr-panel .hc .hc-grid button[aria-pressed=true]{background:#83263c!important}
+.rrr-panel .hc .hc-key{justify-content:flex-start;gap:4px 12px}
+
 `+'.rrr-panel .rrr-section{min-width:0;box-sizing:border-box}.rrr-panel .rrr-section h3{font-size:14px;margin:10px 0 6px}.rrr-panel [hidden]{display:none!important}.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:block;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:9999;background:#a31627;color:white!important;padding:10px 16px;border:2px solid #ff6a78;border-radius:10px;font:bold 14px system-ui;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px #0009;animation:rrrpulse 1.4s ease-in-out infinite}.rrr-oc.rrr-oc-join{top:50%;transform:translate(-50%,-50%);padding:20px 28px;min-width:180px;max-width:85vw;text-align:center;font:bold 22px system-ui;box-sizing:border-box}@keyframes rrrpulse{50%{background:#f04455;box-shadow:0 0 12px #f04455}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden],.rrr-panel .rrr-compact-score[hidden]{display:none!important}.rrr-panel .rrr-compact-score{font-weight:700;font-size:15px;white-space:nowrap;color:#eee;margin-left:auto}.rrr-panel .rrr-header h2{min-width:0;flex:1}.rrr-panel .rrr-actions{flex-shrink:0}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel label{display:block;margin:6px 0;color:#ddd}.rrr-panel label input,.rrr-panel label textarea{display:block;width:100%;margin:3px 0!important}.rrr-panel summary{cursor:pointer;font-weight:600}.rrr-panel .rrr-row{min-height:26px}.rrr-panel .rrr-draft{padding:8px;border:1px solid #38383c;border-radius:10px;background:#1b1b1d;min-width:0}.rrr-panel .rrr-draft label{font-size:12px;margin:8px 0}.rrr-panel .rrr-draft input,.rrr-panel .rrr-draft textarea{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;background:#252528!important;color:#f5f5f5!important;border:1px solid #45454a!important;border-radius:8px!important;padding:8px!important;font:inherit!important;color-scheme:dark;min-height:36px}.rrr-panel .rrr-draft input[type=date]{appearance:none;-webkit-appearance:none}.rrr-panel .rrr-draft input[type=date]::-webkit-date-and-time-value{text-align:left}.rrr-panel .rrr-draft button:first-of-type{background:#8e2635!important;border-color:#a93646!important}.rrr-panel .rrr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}.rrr-panel .rrr-nav button{margin:0!important;min-height:40px;font-weight:600!important}.rrr-panel .rrr-nav button[aria-pressed=true]{background:#8e2635!important;border-color:#f04455!important;color:#fff!important}.rrr-panel .rrr-pane{min-width:0}.rrr-panel .rrr-overview{background:linear-gradient(135deg,#292024,#1b1b1d);border:1px solid #483139;border-radius:12px;padding:12px!important;margin-bottom:8px}.rrr-panel .rrr-overview small{display:block;margin-top:4px}.rrr-panel .rrr-score{display:block;font-size:32px;color:#fff;letter-spacing:-.03em}.rrr-panel .rrr-pane>details{padding:8px;border:1px solid #38383c;border-radius:10px;background:#19191b}.rrr-panel .rrr-pane>.rrr-row{padding:8px;border-bottom:1px solid #38383c}.rrr-panel{display:flow-root!important;position:relative!important;float:none!important;clear:both!important;isolation:isolate;flex:0 0 auto;align-self:stretch;width:100%;height:auto!important;max-height:none!important;text-align:left!important;text-transform:none!important}.rrr-panel [hidden]{display:none!important}';css.textContent+='.rrr-panel .rrr-pace-dot{display:inline-block;font-size:.85em;line-height:1;vertical-align:baseline;color:#969696;margin-right:2px}.rrr-panel .rrr-pace-dot[data-pace=green]{color:#55d682}.rrr-panel .rrr-pace-dot[data-pace=yellow]{color:#f6c85f}.rrr-panel .rrr-pace-dot[data-pace=red]{color:#ff6676}';css.textContent+="#rrr-racing-panel.rrr-panel{margin:8px 0!important;max-width:100%!important;border:1px solid #6d303a!important;border-left:3px solid #f04455!important;border-radius:10px!important;background:linear-gradient(105deg,#27171b 0%,#19191b 60%,#1c1c1f 100%)!important;padding:0!important;overflow:hidden;box-shadow:0 2px 9px #0003}\n#rrr-racing-panel>.rrr-race-header{display:flex!important;align-items:center;gap:9px;min-height:43px;padding:7px 11px;cursor:pointer;list-style:none;position:relative;isolation:isolate;font:600 15px/1.18 system-ui,sans-serif!important;box-sizing:border-box}\n#rrr-racing-panel>.rrr-race-header::-webkit-details-marker{display:none}\n#rrr-racing-panel>.rrr-race-header::after{content:\"\";position:absolute;inset:0 0 0 auto;width:76px;background:repeating-conic-gradient(#ffffff0f 0% 25%,transparent 0% 50%) 0 0/14px 14px;mask-image:linear-gradient(90deg,transparent,#000);pointer-events:none;z-index:-1}\n#rrr-racing-panel .rrr-race-mark{background:#bd263b;color:white;font:bold italic 15px/1 system-ui,sans-serif;letter-spacing:-.08em;padding:7px 8px;border-radius:5px;flex-shrink:0;box-shadow:inset 0 1px #ffffff38}\n#rrr-racing-panel .rrr-race-title{color:#fff;flex:1;min-width:0;overflow-wrap:anywhere;letter-spacing:.015em}\n#rrr-racing-panel .rrr-race-chevron{width:8px;height:8px;border:solid #ff6676;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 4px 4px 4px;flex-shrink:0}\n#rrr-racing-panel[open] .rrr-race-chevron{transform:rotate(225deg);margin-top:6px}\n#rrr-racing-panel[open]>.rrr-race-header{border-bottom:1px solid #60313a;margin-bottom:7px}\n#rrr-racing-panel[open]{padding-bottom:9px!important}\n#rrr-racing-panel>:not(summary){margin-left:10px!important;margin-right:10px!important}\n#rrr-racing-panel .rrr-race-note,#rrr-racing-panel .rrr-race-discovery{display:block;color:#b8b5ba;font-size:12px;line-height:1.4}\n#rrr-racing-panel .rrr-race-event{font-size:15px;font-weight:700;color:#ffd6db;margin-top:7px}\n#rrr-racing-panel .rrr-race-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;margin-bottom:8px}\n#rrr-racing-panel .rrr-race-actions button,#rrr-racing-panel .rrr-race-actions a{flex:1 1 115px;min-height:36px;box-sizing:border-box;text-align:center;border-radius:7px;margin:0!important;padding:8px;font:600 12px/1.3 system-ui!important;text-decoration:none!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-actions .rrr-race-primary{background:#98283b!important;border-color:#d04456!important}\n#rrr-racing-panel .rrr-race-link{background:#29292e;border:1px solid #555158;display:flex;align-items:center;justify-content:center}\n#rrr-racing-panel .rrr-race-body{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0 10px 10px} #rrr-racing-panel .rrr-race-body small{display:block;overflow-wrap:anywhere} #rrr-racing-panel .rrr-race-body .rrr-race-actions{margin:2px 0;flex-direction:column;align-items:stretch} #rrr-racing-panel .rrr-race-body .rrr-race-actions button,#rrr-racing-panel .rrr-race-body .rrr-race-actions a{flex:0 1 auto;width:100%} #rrr-racing-panel .rrr-race-body .rrr-race-primary{background:#98283b!important;border-color:#d04456!important;color:#fff!important} #rrr-racing-panel .rrr-race-secondary{align-self:flex-start;background:transparent!important;border:0!important;color:#f2d9dd!important;text-decoration:underline!important;padding:4px 0!important;margin:0!important;min-height:30px;text-align:left} #rrr-racing-panel .rrr-race-footer{display:flex;flex-direction:column;gap:4px;border-top:1px solid #38343a;padding-top:5px;margin-top:2px} #rrr-racing-panel .rrr-race-manage-row,#rrr-racing-panel #rrr-race-import{border-top:1px solid #38343a;padding-top:7px;margin-top:5px} #rrr-racing-panel .rrr-race-body input{display:block;width:100%;background:#29292e;color:#fff;border:1px solid #5b565e;border-radius:7px} #rrr-racing-panel .rrr-race-body>small:last-child{color:#b8b5ba;font-size:11px} #rrr-racing-panel .rrr-race-season{display:flex;align-items:center;gap:8px;justify-content:space-between}\n#rrr-racing-panel select{background:#29292e;color:#f5f5f5;border:1px solid #5b565e;border-radius:6px;padding:6px;min-height:32px;font:inherit;color-scheme:dark}\n#rrr-racing-panel .rrr-race-standings-title{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#fff!important;font-size:15px}\n#rrr-racing-panel .rrr-race-standings-back{margin:0!important;padding:4px 10px!important;min-height:30px;font:600 12px/1.3 system-ui!important;width:auto!important}\n#rrr-racing-panel .rrr-race-season{gap:6px;margin:3px 0 0}\n#rrr-racing-panel .rrr-race-season button{flex:0 0 34px;min-width:34px!important;min-height:32px;margin:0!important;padding:0!important;font:600 21px/1 system-ui!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-season button:disabled{opacity:.38}\n#rrr-racing-panel .rrr-race-season strong{font:700 14px/1.3 system-ui!important;color:#fff!important;text-align:center}\n#rrr-racing-panel .rrr-race-standings-status{color:#c2b9c0!important;font:12px/1.35 system-ui!important;margin:2px 0 4px}\n#rrr-racing-panel .rrr-race-standings{display:block;width:100%;min-width:0;box-sizing:border-box;background:#18181d!important;border:1px solid #3c353b;border-radius:8px;overflow:hidden;color:#f5f3f5!important;font:12px/1.3 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow{display:grid!important;grid-template-columns:24px minmax(0,1fr) 34px 28px 34px;column-gap:6px;align-items:center;box-sizing:border-box;min-height:31px;padding:5px 7px;border-top:1px solid #353138;color:#f5f3f5!important;background:#1d1c21!important}\n#rrr-racing-panel .rrr-race-rankrow:nth-child(odd){background:#222126!important}\n#rrr-racing-panel .rrr-race-rankrow>span{display:block;min-width:0;color:#f5f3f5!important;background:transparent!important;font:inherit!important;text-align:right;font-variant-numeric:tabular-nums}\n#rrr-racing-panel .rrr-race-rankrow>span:nth-child(-n+2){text-align:left}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-rankhead{min-height:28px;background:#29242a!important;border-top:0;border-bottom:1px solid #75404a}\n#rrr-racing-panel .rrr-race-rankhead>span{color:#d2c7ce!important;font:600 10px/1.25 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-driver{font-weight:600!important;overflow-wrap:anywhere}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-points{font-weight:800!important;color:#ffcad2!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"1\"]>span:first-child{color:#ffd06e!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"3\"]>span:first-child{color:#f1ae86!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own{background:#263b31!important;box-shadow:inset 3px 0 #4eac77}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own>span{color:#e6ffed!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"1\"]>span:first-child{color:#ffd06e!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"3\"]>span:first-child{color:#f1ae86!important}\n#rrr-racing-panel>.rrr-race-header:focus-visible,#rrr-racing-panel a:focus-visible,#rrr-racing-panel button:focus-visible{outline:2px solid #ff7887;outline-offset:1px}\n@media(max-width:380px){#rrr-racing-panel>.rrr-race-header{font-size:14px!important;gap:7px;padding:6px 8px}#rrr-racing-panel .rrr-race-mark{font-size:13px;padding:6px 7px}}";document.head.append(css);const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY){report=cachedReport(saved);reportKey=get('key','');}ensureHQPanel();renderBadge();autoRefresh();document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();autoRefresh();}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();autoRefresh();});setInterval(()=>{ensureHQPanel();renderBadge();autoRefresh();},15000);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
