@@ -446,6 +446,12 @@ Backlog after core scoring, member tools, interface and beta readiness. Research
 
 ## Ideas requiring discussion
 
+### Optional in-game spouse finder and Private Island budget (member suggestion, 2026-12-20)
+- Two independently opt-in ideas, off by default. Profile only: faction members can list themselves as looking for an in-game spouse, browse others who explicitly opted in, and withdraw at any time. Do not equate unmarried status with interest or initiate proposals.
+- Property page only: a compact progress bar for funds set aside toward Private Island (PI) upkeep and, if rented, the next rent payment. Show remaining amount, due date and daily amount still needed; owners can select upkeep only or disable the feature. Allow solo budgeting or an agreed split between spouses; do not assume 50/50. Count contributions once and distinguish money earmarked from income earned or bills already paid.
+- Design questions: verify what costs, due dates and contributions can be read using permitted sources; allow manual entries and label unknowns. Keep personal budgets private, require consent for shared figures, exclude from faction scores/leadership monitoring and leave all payments manual. Future backlog only, after Chain Watcher; no change to locked v1.0.79.
+
+
 - Unopened cache/supply-pack research: owner wonders whether contents can be determined before opening. Official Wiki documents possible rewards, not a supported per-package reveal; outcome generation timing remains unverified. Do not attempt hidden-data extraction or exploit bugs; seek Torn staff clarification before any feature. Safe alternative for later discussion: opt-in pack-opening outcome ledger, observed reward distributions/confidence, current market value and estimated expected value versus selling unopened; manual openings only, no claim of individual outcome prediction. Not approved for implementation.
 
 - Potential licensing to other factions: previously proposed 1 Xanax per 14 days or 26 per year; explore permitted in-game payment/verification and access expiry only after Torn rules review. Strict faction isolation, permissions and data retention; no automatic game transactions.
