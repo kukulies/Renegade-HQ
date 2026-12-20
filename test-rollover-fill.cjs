@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const s=fs.readFileSync(__dirname+'/Renegade-HQ.user.js','utf8');
+const start=Date.UTC(2026,11,20)/1000,day=86400;
+let t=start+78000,count=7299592,boundary=false;
+const ctx=vm.createContext({Date:class extends Date{static now(){return t*1000}},number:x=>Number.isFinite(x)?x:null,api:async path=>{
+ if(path.includes('cat=other'))return {personalstats:{other:{activity:{time:count}}}};
+ const stamp=boundary&&path.includes('timestamp=')&&!path.endsWith('='+start)&&!path.endsWith('='+ (start-7*day))?start:start-2*day;
+ return {personalstats:[{name:'timeplayed',value:stamp===start?count-600:7266240,timestamp:stamp}]};
+}});
+vm.runInContext(s.slice(s.indexOf('function playSample('),s.indexOf('let playBusy=')),ctx);
+(async()=>{const run=async(old)=>ctx.keepPlaytime(await ctx.readPlaytime(1,{start:(start-7*day)*1000},{start:start*1000,end:(start+7*day)*1000,day:start*1000},'fixture',old,true),{id:1,playtime:old},1,start*1000);
+let p=await run(null);assert.equal(p.live,null);assert.match(ctx.partialPlayLabel(p,start),/Tracking since/);
+t+=300;count+=120;p=await run(p);assert.equal(ctx.currentPlaytime(p,start),null);assert.match(ctx.partialPlayLabel(p,start),/At least 0h 2m/);
+t+=3600;count+=60;boundary=true;p=await run(p);assert.equal(p.live.seconds,600);assert.equal(ctx.partialPlayLabel(p,start),'');assert.equal(ctx.currentPlaytime(p,start).from,start);
+const mem=new Map(),nodes=[];let form=null,fills=0;
+const e={start:t+86400,name:'league'},proof={at:t*1000,key:'key',fingerprint:'stamp'};
+Object.assign(ctx,{sessionStorage:{setItem:(k,v)=>mem.set(k,v),getItem:k=>mem.get(k),removeItem:k=>mem.delete(k)},document:{body:{append:n=>{nodes.push(n);n.isConnected=true}},hidden:false},setTimeout,clearTimeout,identity:()=>1,isRacePage:()=>true,upcoming:()=>e,nativeRaceForm:()=>form,leagueEvent:x=>x===e,canPrepareRace:(id,x,p)=>id===1&&x===e&&p.fingerprint==='stamp',discovery:null,queryBusy:false,el:(tag,label)=>({style:{},textContent:label,append(...a){this.children=a},remove(){this.isConnected=false}}),fillRaceBasics:()=>{fills++;return 'Basic details filled.'},fillRaceExtras:()=>'All race settings filled.'});
+vm.runInContext(s.slice(s.indexOf('const FILL_INTENT='),s.indexOf('function nativeRaceForm()')),ctx);
+ctx.checkFloat();assert.equal(nodes.length,0);ctx.armFloat(1,e,proof);ctx.checkFloat();assert.equal(nodes.length,0);form={};ctx.checkFloat();ctx.checkFloat();assert.equal(nodes.length,1);assert.equal(fills,0);nodes[0].children[1].onclick();assert.equal(fills,1);assert.equal(mem.size,0);
+ctx.armFloat(1,e,proof);ctx.checkFloat();nodes[1].children[2].onclick();ctx.checkFloat();assert.equal(nodes.length,2);
+console.log('Rollover, lower-bound recovery, delayed form, manual fill and dismiss fixtures passed.');
+})().catch(e=>{console.error(e);process.exitCode=1});
