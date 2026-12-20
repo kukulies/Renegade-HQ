@@ -190,6 +190,11 @@ Main v1.0.1 source includes more than the centered OC reminder:
 
 ## Next implementation priorities
 
+### Next owner update — centered league race prefill shortcut (PDA feedback)
+- Reported flow: after a league search finds no race and the member chooses Prepare race, the native custom-race form opens, but Fill race details is back inside HQ above the form. Treat the extra scroll/reopen as the bug; reuse the existing verified prefill rather than duplicating it.
+- On this explicit league preparation flow only, as soon as the intended native form is visible (including delayed PDA navigation), show one large centered **Fill race details** button over the page, even when HQ is collapsed. One tap runs the existing field-fill action, then dismisses the shortcut and leaves the member at the native form to review and manually create/confirm. No automatic submission. Provide a small dismiss control; do not re-show dismissed prompts on routine refresh.
+- Bind the shortcut to the current member and specific league race; expire it on navigation away or changed/stale race context. Never show it on unrelated custom races, the one-lap flow, or when a matching race already exists. If prefill fails or is partial, show concise feedback at the form and allow retry without scrolling. Test on PDA and desktop with HQ collapsed, delayed form mount, cancellation, repeat visits and native confirmation. Owner test first; do not modify the locked v1.0.79 tester checkpoint.
+
 ### Efficiency audit — v1.0.77 (2026-12-20; findings, not implemented)
 - Scope: reviewed owner userscript, checked-in legacy worker and both repository checks. Runtime priority is TornPDA; no live device profile, production worker trace, or claimed API savings. Preserve alert deadlines, source freshness, permissions, scores, history and existing release gates.
 - First unblock measurement: test-pda-source.cjs passes; test-racing-compact.cjs stops at line 30 because its exact-text test export injection no longer exposes raceFingerprint. Repair the harness and make a missing hook fail explicitly. Baseline cold start, calls by source, UI redraws and cache writes on owner PDA/desktop, with racing off/on and a live event; diagnostics must contain no keys, tokens or raw logs.
