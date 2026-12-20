@@ -161,6 +161,8 @@ Present in beta v1.0.0 source; validate actual member experience, backend deploy
 
 ## Owner-only testing
 
+- **Next racing fix / v1.0.79 owner candidate, 2026-12-20:** resolve missing driver names in visible league standings using verified Torn basic ID/name pairs, reuse local account-scoped cache for display and Copy standings; failures retain #ID, no changes to race records. Owner PDA check: open December standings, verify #3781219 and #3859378 resolve and copied standings match without changing points; await explicit approval before including the exact candidate in the next scheduled tester update. Mocked resolution/copy and existing regression checks passed; live lookup unverified.
+
 - **v1.0.78 owner performance candidate:** Repaired racing harness (43 assertions); PDA storage probe retained, essential keys first, remaining hydration in bounded batches of four before interactive writes; history merge normalizes incoming overlap only. Automated syntax, racing and efficiency tests pass. Owner to check cold start/resume, historical scores, racing and reminders on PDA before tester approval. No beta/backend release.
 
 Main v1.0.1 source includes more than the centered OC reminder:

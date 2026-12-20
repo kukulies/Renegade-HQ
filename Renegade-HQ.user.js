@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.78
+// @version      1.0.79
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.78', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.79', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -800,7 +800,8 @@ function readURL(path){
 const u=new URL(path,'https://api.torn.com');
 if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
 const allowed={'/v2/torn/calendar':[],'/v2/user/races':['limit','from','to'],'/v2/racing/races':['cat','limit','from','to'],'/v2/racing/tracks':[],'/v2/racing/cars':[],'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
-const names=allowed[u.pathname]||(/^\/v2\/racing\/[1-9]\d{0,11}\/race$/.test(u.pathname)?[]:null)||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
+const lookup=/^\/user\/[1-9]\d{0,11}$/.test(u.pathname)&&u.searchParams.getAll('selections').length===1&&u.searchParams.get('selections')==='basic';
+const names=allowed[u.pathname]||(lookup?['selections']:null)||(/^\/v2\/racing\/[1-9]\d{0,11}\/race$/.test(u.pathname)?[]:null)||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
 u.searchParams.delete('key');
 if(u.pathname==='/v2/racing/races'){
 const p=u.searchParams,cat=p.get('cat'),from=Number(p.get('from')),to=Number(p.get('to')),base=Date.UTC(2026,11,16)/1000;
@@ -1603,7 +1604,27 @@ function retryRaceWatch(id,raceId){
  void pollRaceWatch(id,raceId);return true;
 }
 function knownRaceNames(id,records){const known=raceNames(id);return Object.fromEntries([...new Set(records.flatMap(r=>r.rows.map(x=>x.id)))].filter(x=>known.has(x)).map(x=>[x,known.get(x)]));}
-function raceNames(id){const s=get('sharedHQ',null),m=new Map();for(const c of raceSharedCache.values())if(c.data.actorId===id&&c.token===get('hqToken','')&&c.epoch===generation)for(const r of c.data.results)for(const x of r.rows){const name=r.names?.[x.id];if(typeof name==='string'&&name.length<=40&&name.trim())m.set(x.id,name);} if(s?.owner===id&&Array.isArray(s.roster))for(const v of s.roster)if(Number.isSafeInteger(v.id)&&typeof v.name==='string')m.set(v.id,v.name);if(report?.id===id)m.set(id,report.name);return m;}
+let nameBusy=false,nameNext=0;
+const nameRetry=new Map();
+function savedDriverNames(id){const c=get('raceDriverNames',null);return c?.id===id&&c.entries&&typeof c.entries==='object'?c.entries:{};}
+async function resolveDriverName(id,rows,names){
+ const key=get('key',''),epoch=generation,t=Date.now();
+ if(nameBusy||!key||t<nameNext||document.hidden||!racePanel?.open||racingView!=='standings'||!isRacePage()||identity()!==id)return;
+ const driver=rows.find(r=>positiveId(r.id)&&!names.has(r.id)&&(nameRetry.get(id+':'+r.id)||0)<=t)?.id;
+ if(!driver)return;
+ nameBusy=true;nameNext=t+5000;
+ try{
+  const p=await api('/user/'+driver+'?selections=basic',key);
+  if(epoch!==generation||identity()!==id||get('key','')!==key)return;
+  const name=typeof p.name==='string'?p.name.trim():'';
+  if(Number(p.player_id)!==driver||!name||name.length>40)throw Error('Name not verified');
+  set('raceDriverNames',{id,entries:{...savedDriverNames(id),[driver]:{name,at:t}}});
+  nameRetry.delete(id+':'+driver);
+  if(!document.hidden&&racingView==='standings'&&isRacePage()){panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}
+ }catch{ nameRetry.set(id+':'+driver,t+15*60000);nameNext=Date.now()+60000; }finally{nameBusy=false;}
+}
+function raceNames(id){const s=get('sharedHQ',null),m=new Map();
+for(const [driver,v] of Object.entries(savedDriverNames(id)))if(v&&typeof v.name==='string'&&v.name&&Date.now()-v.at<30*86400000)m.set(Number(driver),v.name);for(const c of raceSharedCache.values())if(c.data.actorId===id&&c.token===get('hqToken','')&&c.epoch===generation)for(const r of c.data.results)for(const x of r.rows){const name=r.names?.[x.id];if(typeof name==='string'&&name.length<=40&&name.trim())m.set(x.id,name);} if(s?.owner===id&&Array.isArray(s.roster))for(const v of s.roster)if(Number.isSafeInteger(v.id)&&typeof v.name==='string')m.set(v.id,v.name);if(report?.id===id)m.set(id,report.name);return m;}
 async function scanRace(id,e,manual=false){const key=get('key',''),epoch=generation,k=id+':'+e.start+':'+e.name,active=()=>identity()===id&&get('key','')===key&&epoch===generation&&(prefs(id).enabled||isRacePage());if(!active()||queryBusy||(!manual&&scanContext===k&&Date.now()-queryAt<300000))return;
 clearHighlight();queryBusy=true;scanContext=k;queryAt=Date.now();try{let c=get('racingCatalog',null);if(c?.id!==id||Date.now()-c.at>7*DAY||!c.tracks||!c.cars){const t=await api('/v2/racing/tracks',key);if(!active())return;const a=await api('/v2/racing/cars',key);if(!active())return;c={id,at:Date.now(),...raceCatalog(t,a)};set('racingCatalog',c);}
 const v=await api('/v2/racing/races?cat=available&limit=100',key);if(!active())return;if(!Array.isArray(v.races)||v.races.length>100)throw Error('Unexpected race list');const parsed=v.races.map(raceRecord);const hit=raceDiscovery(e,parsed.filter(Boolean),c,Math.floor(Date.now()/1000),v.races.length===100||parsed.some(x=>!x)||Boolean(v._metadata?.links?.next));discovery={key:k,fingerprint:raceFingerprint(e),at:Date.now(),...hit};if(hit.state==='matched'){try{trackRaceResult(id,e,hit.race.id);}catch{}}}
@@ -2045,6 +2066,10 @@ function renderRacePage(id,e){
  const ruleReady=owner&&(validRules(league(id).rules)||watch.some(w=>validRules(watchEvent(id,w)?.rules))),catalogReady=owner&&get('racingCatalog',null)?.id===id;
  const fresh=Boolean(s&&Number.isFinite(s.at)&&s.at<=now&&now-s.at<300000&&(s.fingerprint===raceFingerprint(e)||(s.state==='unknown'&&!s.fingerprint&&!s.notFound)));
  const stamp=JSON.stringify([racingView,reviewRaceId,owner,month,sharedSnapshots.map(c=>[c.data.month,c.data.revision]),e?raceFingerprint(e):null,e?.kind,e?.prize,s?.at,s?.state,fresh,records.map(x=>[x.id,x.at]),watch.map(x=>[x.raceId,x.state,x.note,x.nextAt,raceWatchAttention(x,now)]),queryBusy,prepare,locate,Boolean(nativeForm),ruleReady,catalogReady]);
+ if(racingView==='standings'&&racePanel.open){
+  const snapshot=sharedCurrent(id,month),shown=snapshot?.data.revision?snapshot.data.results:localRecords;
+  if(!nameBusy&&Date.now()>=nameNext)void resolveDriverName(id,shown.filter(r=>sharedMonthAt(r.start)===month).flatMap(r=>r.rows),raceNames(id));
+ }
  if(stamp===panelStamp)return;
  // Do not disrupt owner-entered text or a reviewed manual import while its view is open.
  if(racingView==='manage'&&racePanel.querySelector('#rrr-race-manage')&&(racePanel.contains(document.activeElement)&&document.activeElement?.tagName==='INPUT'||racePanel.querySelector('#rrr-race-import')?.dataset.busy==='true'||historyDraft?.busy||racePanel.querySelector('#rrr-history-backfill')?.contains(document.activeElement)))return;
@@ -2419,7 +2444,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen'];
+const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){

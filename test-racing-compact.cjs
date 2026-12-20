@@ -52,3 +52,13 @@ bag.racingResults.watches[0]={...bag.racingResults.watches[0],state:'ready',reco
 bag.racingResults.records.push({...bag.racingResults.records[0],id:12,start:Date.parse('2026-11-18T01:00:00Z')/1000});render();ok(btn('Previous')&&!btn('Previous').disabled,'history arrows');click('Previous');ok(has('November 2026')&&btn('Next')&&!btn('Next').disabled,'history navigation');click('Next');click('Back');
 account=MEMBER;bag.racingPrefs={id:MEMBER,enabled:true,lead:30};bag.racingDraft={id:MEMBER,events:[e]};render();ok(!btn('Manage results')&&!btn('Review result'),'member no owner controls');ok(btn('League standings'),'member standings access');ok(!has('Import result'),'member no import');
 console.log(count+' compact racing UI assertions passed.');
+(async()=>{
+ account=OWNER;bag.racingPrefs={id:OWNER,enabled:true,lead:30};const ids=[3781219,3859378],labels=['Fixture A','Fixture B'];
+ const rec={id:11,start,at:clock,rules:R.defaultRules(),rows:ids.map((id,i)=>({id,place:i+1,points:8-i,crash:false}))};
+ bag.racingResults={id:OWNER,records:[rec],watches:[]};const original=JSON.stringify(rec);
+ let calls=0,copy='';ctx.api=async(path)=>{const i=calls++;assert.equal(path,'/user/'+ids[i]+'?selections=basic');return {player_id:ids[i],name:labels[i]};};ctx.navigator.clipboard.writeText=async t=>{copy=t};
+ render();panel().open=true;click('League standings');await new Promise(setImmediate);
+ clock+=16000;render();await new Promise(setImmediate);
+ ok(labels.every(has),'both driver names rendered');click('Copy standings');ok(labels.every(n=>copy.includes(n))&&!ids.some(id=>copy.includes('#'+id)),'export uses resolved labels');
+ clock+=16000;render();ok(calls===2,'cached names not fetched again');ok(JSON.stringify(rec)===original,'unchanged results');console.log('Driver-name resolution and copy checks passed.');
+})().catch(err=>{console.error(err);process.exitCode=1});
