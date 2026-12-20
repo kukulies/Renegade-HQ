@@ -54,6 +54,10 @@ function exercise(){
  fill=fresh();clock+=300000;fill.onclick();retry();ok(!box()&&!f.title.value&&!storage.size,'expiry');
  fill=fresh();f.laps.disabled=true;fill.onclick();ok(!f.title.value&&box().textContent.includes('No fields changed'),'disabled field');
  f.laps.disabled=false;f.time.options=[];fill.onclick();ok(box().textContent.includes('start time')&&box().textContent.includes('Do not start'),'partial fill advice');
+ fill=fresh();const original=ctx.location.search;ctx.location.search='?sid=racing&tab=official';fill.onclick();R.watchFloat();
+ ok(!box()&&!storage.size&&!f.title.value,'other tab cancels');ctx.location.search=original;
+ fill=fresh();f.remove();retry();f=form();R.watchFloat();ok(!box()&&!storage.size,'cancelled form stays closed on return');
+ panel().open=false;fill=fresh();ok(!panel().open&&box(),'works while collapsed');
  ok(!submits&&!apiCalls&&!writes,'manual submit, no network or preference writes');
  console.log(count+' floating race checks passed');
 }
