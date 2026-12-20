@@ -173,6 +173,8 @@ Main v1.0.1 source includes more than the centered OC reminder:
 
 ## Known bugs and verification gaps
 
+- 2026-12-20 — Owner reports v1.0.78 looks good on PDA. December shared racing standings still display #3781219 and #3859378 rather than driver names. Trace absent/stale name metadata versus redraw; resolve missing IDs from authorized sources, reuse verified names across results, and refresh labels/copy without changing IDs, points, ranks or historical results. Test guest/former-member cases and avoid repeated lookups. Not yet fixed or approved for beta.
+
 - **Release risk:** comparison at review showed main/beta diverged (23 main-only, 8 beta-only commits). Review both sides; never blindly overwrite beta or force-push.
 - **Backend mismatch risk:** checked-in `worker-beta.mjs` on main is a legacy closed-beta implementation with fixed identities, limited report history and no events endpoint, while current main client calls an events endpoint. Live worker deployment/version, dynamic leadership, history retention and scheduling are unverified; don't deploy this older file over a working service. Reconcile source/deployment separately with owner approval.
 - **Session availability:** automatic refresh is not guaranteed while hidden, closed, offline or suspended; main autoRefresh skips hidden documents. No promise of 24/7 monitoring without permitted infrastructure.
