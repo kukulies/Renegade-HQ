@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.81
+// @version      1.0.82
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.81', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.82', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -505,7 +505,53 @@ for(const e of targets){e.factionHits.push(a.id);if(Number(a.attacker.id)===id)e
 }
 return events.filter(e=>e.factionHits.length||e.kind==='chain').map(({chain,...e})=>e);
 }
+// Keep only per-member aggregates on the owner's device. Never manufacture a member upload.
+function factionWeek(events,attacks,chains,lo,hi){
+ if(!events?.some(e=>e.kind==='chain')||hi<=lo)return null;
+ const eligible=chains.filter(c=>c.length>=1000&&c.end>=lo&&c.start<hi);
+ for(const c of eligible){
+  const sequence=new Set(),ids=new Set();
+  for(const a of attacks){
+   if(+a.attacker?.faction?.id!==FACTION||a.ended<c.start||a.ended>c.end||!(+a.chain>0))continue;
+   if(!positiveId(a.id)||!positiveId(a.attacker.id)||!positiveId(a.chain)||+a.chain>c.length)return null;
+   sequence.add(+a.chain);ids.add(+a.id);
+  }
+  if(sequence.size!==c.length||ids.size!==c.length)return null;
+ }
+ const hitIds=new Set(events.flatMap(e=>e.factionHits)),counts={};
+ if(!hitIds.size)return null;
+ for(const a of attacks)if(hitIds.delete(a.id)){
+  const player=positiveId(a.attacker?.id);if(!player)return null;
+  counts[player]=(counts[player]||0)+1;
+ }
+ if(hitIds.size)return null;
+ return {through:hi,total:Object.values(counts).reduce((a,b)=>a+b,0),counts,chains:eligible.length};
+}
+function cacheFactionWeeks(id,epoch,key,token,rows){
+ if(id!==HQ_OWNER||epoch!==generation||key!==get('key','')||!token||token!==get('hqToken','')||report?.id!==id||!isHQLeader(id))return;
+ const old=get('leadEventEvidence',null),weeks=old?.owner===id?old.weeks:{};
+ for(const [week,value] of rows)if(value&&(!weeks[week]||weeks[week].through<=value.through))weeks[week]=value;
+ for(const week of Object.keys(weeks))if(+week<windowFor(Date.now()).start/1000-53*604800)delete weeks[week];
+ set('leadEventEvidence',{owner:id,weeks});
+}
+function fillParticipation(x,weeks){
+ const evidence=weeks?.[x.weekStart],hits=evidence?.counts?.[x.id];
+ if(x.eventPoints!=null||!positiveId(hits)||!(evidence.total>=hits)||evidence.through<x.asOf)return x;
+ return {...x,eventPoints:15*hits/(evidence.total*.01),fromFaction:true};
+}
+function syncDetail(c,id,x,now){
+ const expiry=c.expiries?.[id],upload=c.uploads?.[id];
+ const status=expiry>now?'Membership verified until '+leaderDate(expiry):
+  expiry>86400?'Verification expired '+leaderDate(expiry)+' · reopen HQ with automatic verification enabled':
+  c.connected?.includes(id)?'Verified at last sync':c.connected?'No active verification · check HQ connection':'Verification unknown';
+ return [status,upload?'Last upload '+leaderDate(upload):'Upload time unavailable',x?'Report through '+leaderDate(x.asOf):'No report on file'].join(' · ');
+}
+function showHits(row,evidence,id,label){
+ const hits=evidence?.counts?.[id];
+ if(hits)row.append(el('p',label+' · '+hits+' / '+evidence.total+' qualifying war/chain hits · faction records through '+leaderDate(evidence.through)));
+}
 async function readVerifiedEvents(id,prev,w,key,chainList,cached){
+const epoch=generation,token=get('hqToken','');
 if(!positiveId(id))return {error:'Beta access unavailable'};
 if(!chainList||chainList.error||chainList.more)return {error:'Chain history incomplete'};
 const all=new Map(),end=Math.floor(Date.now()/1000),start=prev.start/1000,week=w.start/1000;
@@ -515,12 +561,25 @@ const officialScore=(lo,hi)=>{if(chainList.chains.some(c=>c.length>=1000&&c.end>
 const currentOfficial=officialScore(week,end),previousOfficial=officialScore(start,prev.end/1000);
 const noEligible=(lo,hi)=>!wars.some(v=>v.start<hi&&v.end>=lo)&&!chainList.chains.some(c=>c.length>=1000&&c.end>=lo&&c.start<hi);
 if((currentOfficial||noEligible(week,end))&&(previousOfficial||noEligible(start,prev.end/1000)))return {current:currentOfficial,previous:previousOfficial,pages:0,wars,official,currentNoEvent:false,previousNoEvent:false,error:null};
-let to=end,complete=false,currentComplete=false,pages=0,error=null,oldest=null;
+const intervals=[...wars,...chainList.chains.filter(c=>c.length>=1000)].filter(c=>c.end>=start&&c.start<end);
+// Closed, fully verified weeks need no further attack scans while the event list is unchanged.
+const fingerprint=JSON.stringify(intervals.map(c=>[c.id,c.start,c.end,c.length??c.opponent]));
+if(id===HQ_OWNER&&isHQLeader(id)&&intervals.every(c=>c.end<week)){
+ const cache=get('leadEventEvidence',null),prior=cache?.owner===id?cache.weeks?.[start]:null;
+ if(prior?.through===week&&prior.fingerprint===fingerprint&&prior.total>0&&prior.counts?.[id]>0){
+  const hits=prior.counts[id],total=prior.total,target=total*.01;
+  return {current:null,previous:{hits,total,target,points:15*hits/target},pages:0,wars,official,currentNoEvent:false,previousNoEvent:false,error:null};
+ }
+}
+const first=Math.max(start,Math.min(...intervals.map(c=>c.start)));
+let to=Math.min(end,Math.max(...intervals.map(c=>c.end))+1),complete=false,currentComplete=false,pages=0,error=null,oldest=null;
 try{
-for(let i=0;i<50;i++){
+const limit=id===HQ_OWNER&&intervals.some(c=>c.length>=4500)?60:50;
+for(let i=0;i<limit;i++){
 if(i)await new Promise(r=>setTimeout(r,1600));
-showProgress('Checking faction event hits page '+(i+1)+' of up to 50...');
-const j=await api('/v2/faction/attacks?filters=outgoing&limit=100&sort=DESC&from='+(start-1)+'&to='+to,key);
+if(epoch!==generation||key!==get('key',''))return {error:'Account changed'};
+showProgress('Checking faction event hits page '+(i+1)+' of up to '+limit+'...');
+const j=await api('/v2/faction/attacks?filters=outgoing&limit=100&sort=DESC&from='+(first-1)+'&to='+to,key);
 if(!Array.isArray(j.attacks))throw Error('Unknown log response');
 pages++;
 for(const a of j.attacks){if(!positiveId(a.id)||!Number.isSafeInteger(a.ended)||!Object.prototype.hasOwnProperty.call(a,'attacker')||typeof a.is_ranked_war!=='boolean')throw Error('Unknown log response');}
@@ -535,6 +594,11 @@ if(!Number.isFinite(next)||next>=to)break;to=next;
 const attacks=[...all.values()];
 const current=currentComplete?collectEventHits(attacks,chainList.chains,id,week,end,wars):null;
 const previous=complete?collectEventHits(attacks,chainList.chains,id,start,prev.end/1000,wars):null;
+if(id===HQ_OWNER&&complete&&!error){
+ const prior=factionWeek(previous,attacks,chainList.chains,start,week);
+ if(prior)prior.fingerprint=fingerprint;
+ cacheFactionWeeks(id,epoch,key,token,[[week,factionWeek(current,attacks,chainList.chains,week,end)],[start,prior]]);
+}
 const coverage='Current week '+(currentComplete?'covered':'incomplete')+'; previous week '+(complete?'covered':'incomplete')+'; oldest '+(oldest===null?'unknown':new Date(oldest*1000).toISOString());
 return {current:officialScore(week,end)??eventParticipation(current),previous:officialScore(start,prev.end/1000)??eventParticipation(previous),pages,wars,official,currentNoEvent:false,previousNoEvent:false,error:error||(!current||!previous?coverage:null)};
 }
@@ -642,7 +706,14 @@ if(!r||!positiveId(r.id)||!key||!token||sharedBusy||document.hidden||(!force&&Da
 sharedBusy=true;sharedAttempt=Date.now();
 const active=()=>epoch===generation&&key===get('key','')&&token===get('hqToken','')&&report?.id===r.id;
 try{
-const data=await hqRequest('GET',token);if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');del('hqLivePlayScores');del('hqLiveCapability');render();return;}
+let data;
+try{data=await hqRequest('GET',token);}catch(e){
+ if(active()&&deniedHQ(e)&&!hqBusy){
+  invalidateHQ();render();void syncHQ(r,true);
+ }
+ return;
+}
+if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');del('hqLivePlayScores');del('hqLiveCapability');render();return;}
  if(data.capabilities?.livePlaytimeV1===true)set('hqLiveCapability',r.id);else del('hqLiveCapability');
  if(data.capabilities?.livePlaytimeV1===true&&data.livePlaytime&&Number.isSafeInteger(data.livePlaytime.asOf)){
  const b=data.livePlaytime,raw=b.scores||{},ids=data.role==='leader'?Object.keys(raw):[String(r.id)],scores={};
@@ -654,9 +725,23 @@ const old=get('sharedHQ',null),history=mergeLeaderHistory(old?.owner===r.id?old.
 let roster=old?.owner===r.id&&Date.now()-(old.rosterAt??0)<900000?old.roster:null,rosterAt=old?.rosterAt??0;
 if(!roster){const [basic,members]=await Promise.all([api('/v2/faction/'+FACTION+'/basic',key),api('/v2/faction/'+FACTION+'/members',key)]);if(!active())return;roster=leaderRoster({player_id:r.id,faction:{faction_id:r.faction}},basic,members);if(!roster)return;rosterAt=Date.now();}
 let enrolled=Array.isArray(data.members)?data.members:null;
-if(!enrolled&&r.id===HQ_OWNER){try{const roles=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(!active())return;if(Array.isArray(roles.members))enrolled=roles.members;}catch{if(!active())return;}}
+const uploads=old?.owner===r.id?{...old.uploads}:{},expiries={};
+for(const row of data.reports||[]){
+ const id=positiveId(row.report?.id);
+ if(id&&Number.isSafeInteger(row.submittedAt)&&row.report.faction===FACTION)uploads[id]=Math.max(uploads[id]||0,row.submittedAt);
+}
+let rolesAt=old?.owner===r.id?old.rolesAt||0:0;
+if(r.id===HQ_OWNER&&(!enrolled||history.some(x=>!enrolled.some(m=>m.id===x.id)))){
+ if(Date.now()-rolesAt<600000)Object.assign(expiries,old?.expiries);
+ else try{
+  const roles=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(!active())return;
+  if(Array.isArray(roles.members)){rolesAt=Date.now();for(const m of roles.members)if(positiveId(m.id)&&m.expiresAt>86400)expiries[m.id]=m.expiresAt;if(!enrolled)enrolled=roles.members;}
+ }catch{if(!active())return;}
+}
+for(const m of enrolled||[])if(positiveId(m.id))expiries[m.id]=m.expiresAt;
+if(enrolled)for(const id in expiries)if(expiries[id]>Date.now()/1000&&!enrolled.some(m=>m.id===+id))delete expiries[id];
 const connected=enrolled?enrolled.filter(x=>positiveId(x.id)&&Number(x.expiresAt)>Date.now()/1000).map(x=>x.id):null;
-const priorPlay=old?.owner===r.id?old.play:{};const currentWeek=windowFor(Date.now()).start/1000;const priorScores=retainPlayScores(old?.owner===r.id?old.playScores:null,priorPlay,history,currentWeek);const liveBundle=get('hqLivePlayScores',null);if(liveBundle?.id===r.id&&liveBundle.weekStart===currentWeek){const scores=priorScores[currentWeek]??={};for(const [id,value] of Object.entries(liveBundle.scores||{}))if(number(value)!==null)scores[id]={points:value,to:liveBundle.asOf,count:liveBundle.count,live:true};}const syncedPlay={...priorPlay};for(const k of [windowFor(Date.now()).start/1000,priorWindow(Date.now()).start/1000]){const next=reportPlayCohort(leaderHistory(data,Date.now()),k,roster.map(m=>m.id));if(next&&(!syncedPlay[k]||syncedPlay[k].live||next.to>=syncedPlay[k].to))syncedPlay[k]=next;}set('sharedHQ',{owner:r.id,roster,rosterAt,history,play:syncedPlay,playScores:retainPlayScores(priorScores,syncedPlay,history,windowFor(Date.now()).start/1000),connected,at:Date.now(),playAt:old?.playAt??0,playSamples:old?.owner===r.id?old.playSamples:null});archiveScores(report);render();
+const priorPlay=old?.owner===r.id?old.play:{};const currentWeek=windowFor(Date.now()).start/1000;const priorScores=retainPlayScores(old?.owner===r.id?old.playScores:null,priorPlay,history,currentWeek);const liveBundle=get('hqLivePlayScores',null);if(liveBundle?.id===r.id&&liveBundle.weekStart===currentWeek){const scores=priorScores[currentWeek]??={};for(const [id,value] of Object.entries(liveBundle.scores||{}))if(number(value)!==null)scores[id]={points:value,to:liveBundle.asOf,count:liveBundle.count,live:true};}const syncedPlay={...priorPlay};for(const k of [windowFor(Date.now()).start/1000,priorWindow(Date.now()).start/1000]){const next=reportPlayCohort(leaderHistory(data,Date.now()),k,roster.map(m=>m.id));if(next&&(!syncedPlay[k]||syncedPlay[k].live||next.to>=syncedPlay[k].to))syncedPlay[k]=next;}set('sharedHQ',{owner:r.id,roster,rosterAt,uploads,expiries,rolesAt,history,play:syncedPlay,playScores:retainPlayScores(priorScores,syncedPlay,history,windowFor(Date.now()).start/1000),connected,at:Date.now(),playAt:old?.playAt??0,playSamples:old?.owner===r.id?old.playSamples:null});archiveScores(report);render();
 if(Date.now()-(old?.playAt??0)<900000)return;
 const w=windowFor(Date.now()),prev=priorWindow(Date.now()),play={...syncedPlay};
 const ids=[...new Set(history.filter(x=>x.weekStart>=prev.start/1000&&roster.some(m=>m.id===x.id)).map(x=>x.id))];
@@ -674,8 +759,8 @@ if(kind==='current'&&(!play[k]||play[k].live)){const live=batch.map(id=>[id,samp
 if(live.length>=2){const to=Math.max(...live.map(([,v])=>v.to)),values={};for(const [id,v] of live)if(to-v.to<=120&&number(v.seconds)!==null&&v.seconds<=v.to-k)values[id]=v.seconds;if(Object.keys(values).length>=2&&(!play[k]||Object.keys(values).length>=Object.keys(play[k].values).length))play[k]={values,from:k,to,live:true};}}
 }
 for(const k of Object.keys(play))if(+k<w.start/1000-53*604800)delete play[k];
-set('sharedHQ',{owner:r.id,roster,rosterAt,history,play,playScores:retainPlayScores(priorScores,play,history,w.start/1000),connected,at:Date.now(),playAt:Date.now(),playSamples:{day,values:samples}});archiveScores(report);render();
-}catch(e){if(active()&&/HTTP (401|403)/.test(e?.message||'')){del('hqRole');del('sharedHQ');del('hqCohorts');del('hqLivePlayScores');del('hqLiveCapability');render();}}finally{sharedBusy=false;}
+set('sharedHQ',{owner:r.id,roster,rosterAt,uploads,expiries,rolesAt,history,play,playScores:retainPlayScores(priorScores,play,history,w.start/1000),connected,at:Date.now(),playAt:Date.now(),playSamples:{day,values:samples}});archiveScores(report);render();
+}catch{ /* Preserve the last successful roster on a temporary Torn failure. */ }finally{sharedBusy=false;}
 }
 function memberPoints(saved){
 const own=typeof module==='undefined'&&report?.id===saved.id&&Date.parse(report.start)/1000===saved.weekStart;
@@ -762,30 +847,53 @@ const c=get('sharedHQ',null);
 
 if(!isHQLeader(report?.id)||c?.owner!==report?.id){box.append(el('p','Waiting for HQ sync'));return;}
 if(report.id===HQ_OWNER){const control=el('details');control.append(el('summary','Manage leadership'));const refreshRoles=el('button','Load enrolled members'),rolesList=el('div');control.append(refreshRoles,rolesList);box.append(control);refreshRoles.onclick=async()=>{const token=get('hqToken',''),epoch=generation;try{const data=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(epoch!==generation||token!==get('hqToken','')||report?.id!==HQ_OWNER)return;rolesList.replaceChildren();for(const m of c.roster.filter(x=>x.id!==HQ_OWNER)){const entry=data.members?.find(x=>x.id===m.id);if(!entry)continue;const row=el('div'),button=el('button',entry.role==='leader'?'Remove leadership':'Promote to leadership');row.className='rrr-row';row.append(el('span',m.name),button);button.onclick=async()=>{if(!confirm(button.textContent+' for '+m.name+'?'))return;button.disabled=true;try{const result=await hqRequest('POST',token,{id:m.id,role:entry.role==='leader'?'member':'leader'},HQ_URL.replace('/report','/roles'));if(result.accepted!==true)throw Error('not accepted');refreshRoles.click();}catch{button.disabled=false;button.textContent='Failed — retry';}};rolesList.append(row);}}catch{rolesList.textContent='Could not load roles.';}};}
-const roster=c.roster,saved=latestMemberReports(c.history),current=windowFor(Date.now()).start/1000;
+const roster=c.roster,current=windowFor(Date.now()).start/1000,cache=get('leadEventEvidence',null);
+const evidence=c.owner===HQ_OWNER&&cache?.owner===HQ_OWNER?cache.weeks:{};
+const history=c.history.map(x=>fillParticipation(x,evidence)),latest=latestMemberReports(history);
+const saved=latestMemberReports(history.filter(x=>x.weekStart===current&&x.asOf>=current));
+if(c.owner===HQ_OWNER){
+ const prior=evidence[current-604800];
+ box.append(el('p',prior?'Last week · '+prior.total+' qualifying faction hits verified locally. Missing scores use verified hits only.':'Last week · no verified faction backfill yet. Refresh your report to check eligible chains.'));
+}
 const synced=el('small',[...saved.values()].filter(x=>x.weekStart===current).length+' / '+roster.length+' synced this week · '+leaderDate(Math.floor(c.at/1000)));synced.append(infoButton(PACE_HELP));box.append(synced);
 const search=el('input');search.type='search';search.placeholder='Find member';search.value=leaderQuery;
 const range=el('select');range.setAttribute('aria-label','Member score period');
 for(const [n,label] of [[0,'Current week'],...HISTORY_RANGES]){const o=el('option',label);o.value=String(n);range.append(o);}range.value=String(leaderHistoryRange);
 const sort=el('button',leaderMode==='score'?'Highest score':'Name');const list=el('div'),period=el('small');
 function draw(){
-list.replaceChildren();const weeks=leaderHistoryRange,averages=weeks?leaderHistorical(c.history,c.play,roster,current,weeks,c.playScores):null;
+list.replaceChildren();const weeks=leaderHistoryRange,averages=weeks?leaderHistorical(history,c.play,roster,current,weeks,c.playScores):null;
 synced.hidden=Boolean(weeks);period.hidden=!weeks;
 if(weeks)period.textContent=averages.size+' / '+roster.length+' members with recorded history';
 const ordered=weeks?leaderHistoricalOrder(roster,averages,leaderQuery,leaderMode):leaderOrder(roster,saved,leaderQuery,leaderMode);
+if(!weeks)ordered.sort((a,b)=>Number(saved.has(b.id))-Number(saved.has(a.id)));
+let pending=false;
 for(const m of ordered){
 if(weeks){
 const v=averages.get(m.id);
-if(!v){const row=el('div');row.className='rrr-row';row.append(el('span',m.name),el('small','No data'));list.append(row);continue;}
+if(!v){const row=el('div');row.className='rrr-row';row.append(el('span',m.name),el('small','No member report'));if(weeks===1)showHits(row,evidence[current-604800],m.id,'Last week');list.append(row);continue;}
 const d=el('details'),key='history:'+weeks+':'+m.id;d.open=leaderExpanded.has(key);d.ontoggle=()=>{if(d.open)leaderExpanded.add(key);else leaderExpanded.delete(key);};
 const score=v.average??v.recordedAverage;
 d.append(el('summary',m.name+' | '+previewLabel(score)+' / 100'+(v.average===null?' · partial':'')));
 const coverage=el('small',v.recorded+' / '+weeks+' weeks recorded'+(v.complete<v.recorded?' · '+v.complete+' complete breakdowns':''));
-coverage.append(infoButton('Average of recorded weeks with all six categories, when available. Otherwise this is an average recorded subtotal, not a complete score. Category bars average all available values independently. Missing weeks are excluded; recorded weeks may still contain partial activity.'));d.append(coverage);bars(d,v.points);list.append(d);continue;
+coverage.append(infoButton('Average of recorded weeks with all six categories, when available. Otherwise this is an average recorded subtotal, not a complete score. Category bars average all available values independently. Missing weeks are excluded; recorded weeks may still contain partial activity.'));d.append(coverage);bars(d,v.points);
+for(const x of history)if(x.id===m.id&&x.weekStart>=current-weeks*604800&&x.weekStart<current&&x.fromFaction)showHits(d,evidence[x.weekStart],m.id,'Backfilled · week of '+leaderDate(x.weekStart).slice(0,10));
+list.append(d);continue;
 }
-const x=saved.get(m.id);if(!x){const row=el('div');row.className='rrr-row';const name=el('span');name.append(paceMark({state:'unknown',label:'Not enough data'}),document.createTextNode(' '+m.name));row.append(name,el('small',c.connected?.includes(m.id)?'Connected · collecting':'Pending'));list.append(row);continue;}
+const x=saved.get(m.id);
+if(!x){
+ if(!pending){list.append(el('h3','Awaiting a report this week'));pending=true;}
+ const row=el('details'),last=latest.get(m.id),expiry=c.expiries?.[m.id];
+ row.open=leaderExpanded.has(m.id);row.ontoggle=()=>{if(row.open)leaderExpanded.add(m.id);else leaderExpanded.delete(m.id);};
+ const state=expiry&&expiry<=Date.now()/1000?'Verification expired':c.connected?.includes(m.id)?'Connected · collecting':last?'Previous report only':'No report';
+ row.append(el('summary',m.name+' · '+state),el('p',syncDetail(c,m.id,last,Date.now()/1000)));
+ showHits(row,evidence[current],m.id,'This week');showHits(row,evidence[current-604800],m.id,'Last week');
+ list.append(row);continue;
+}
 const d=el('details');d.open=leaderExpanded.has(m.id);d.ontoggle=()=>{if(d.open)leaderExpanded.add(m.id);else leaderExpanded.delete(m.id);};
-const summary=el('summary'),points=memberPoints(x),pace=memberPace(x,points,Date.now()/1000);summary.append(paceMark(pace),document.createTextNode(' '+m.name+' | '+previewLabel(leaderTotal(x))+' / 100'+(x.weekStart!==current?(c.connected?.includes(m.id)?' · connected, collecting this week':' · previous week'):'')));d.append(summary);renderLeaderSnapshot(d,x);list.append(d);
+const summary=el('summary'),points=memberPoints(x),pace=memberPace(x,points,Date.now()/1000);summary.append(paceMark(pace),document.createTextNode(' '+m.name+' | '+previewLabel(leaderTotal(x))+' / 100'+(Date.now()/1000-x.asOf>7200?' · delayed':'')));d.append(summary);renderLeaderSnapshot(d,x);
+d.append(el('p',syncDetail(c,m.id,x,Date.now()/1000)));
+if(x.fromFaction)showHits(d,evidence[current],m.id,'Backfilled');
+list.append(d);
 }}
 range.onchange=()=>{leaderHistoryRange=Number(range.value);draw();};search.oninput=()=>{leaderQuery=search.value;draw();};sort.onclick=()=>{leaderMode=leaderMode==='score'?'name':'score';sort.textContent=leaderMode==='score'?'Highest score':'Name';draw();};box.append(range,search,sort,period,list);draw();
 }
@@ -899,7 +1007,7 @@ GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-T
 });}
 let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
-function clearHQ(){hqCalendar.reset();del('calLast');try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
+function clearHQ(){hqCalendar.reset();del('calLast');try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
 function playUploadStamp(payload){
  if(!payload||!Number.isSafeInteger(payload.weekStart))return null;
  const from=payload.weekStart,valid=(to,seconds)=>Number.isSafeInteger(to)&&to>from&&to<=from+604800&&number(seconds)!==null&&seconds<=to-from;
@@ -911,12 +1019,65 @@ function hasNewPlayUpload(payload,last){
  const p=playUploadStamp(payload);
  return Boolean(p&&(!last||p.id!==last.id||p.from!==last.from||(p.to!==null&&(last.to==null||p.to>last.to||p.to===last.to&&p.seconds!==last.seconds))||(p.liveTo!==null&&(last.liveTo==null||p.liveTo>=last.liveTo&&p.liveSeconds!==last.liveSeconds))));
 }
-async function syncHQ(r){
-let token=get('hqToken','');let payload=hqPayload(r,false,get('hqLiveCapability',null)===r?.id);const now=Date.now(),epoch=generation;
-if((!token&&!get('hqConsent',false))||hqBusy||nativeFailed||reportKey!==get('key','')||(get('hqUploadVersion','')===VERSION&&now-(get('hqLast',0)||0)<HQ_HOUR&&!hasNewPlayUpload(payload,get('hqPlayUpload',null)))||now-(get('hqAttempt',0)||0)<300000)return;
-hqBusy=true;set('hqAttempt',now);hqStatus('HQ sync: sending private aggregate...');
-try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(payload){try{const capability=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;if(capability.id===r.id){if(capability.capabilities?.livePlaytimeV1===true)set('hqLiveCapability',r.id);else del('hqLiveCapability');payload=hqPayload(r,capability.capabilities?.energyPoints===true,capability.capabilities?.livePlaytimeV1===true);}}catch{if(epoch!==generation||token!==get('hqToken',''))return;}}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);const playStamp=playUploadStamp(payload);if(playStamp)set('hqPlayUpload',playStamp);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
-catch(e){if(epoch===generation&&token===get('hqToken','')&&/HTTP (401|403)/.test(e?.message||'')){del('hqExpiry');del('hqRole');del('sharedHQ');del('hqCohorts');del('hqLivePlayScores');del('hqLiveCapability');}if(epoch===generation&&token===get('hqToken',''))hqStatus('HQ upload failed: '+hqError(e)+'; retry in at least 5 minutes.');}finally{hqBusy=false;if(epoch===generation&&panel?.querySelector('#rrr-setup-hq-status'))render();}
+function deniedHQ(e){return /^HTTP (401|403)$/.test(e?.message||'');}
+function invalidateHQ(){
+ for(const k of ['hqExpiry','hqRole','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','leadEventEvidence'])del(k);
+}
+async function syncHQ(r,recover=false){
+ let token=get('hqToken','');
+ const key=get('key',''),epoch=generation,now=Date.now(),week=windowFor(now).start/1000;
+ const active=()=>!nativeFailed&&epoch===generation&&key===get('key','')&&token===get('hqToken','')&&report?.id===r.id;
+ const consent=()=>get('hqVerifyConsent',false)===true&&get('hqConsent',false)===true;
+ if(!key||!r||r.faction!==FACTION||!active()||reportKey!==key||document.hidden||hqBusy||(!token&&!consent()))return;
+ const renewal=recover||!token||consent()&&now/1000+3600>=Number(get('hqExpiry',0));
+ const currentPayload=(energy,live)=>{const p=hqPayload(r,energy,live);return p?.weekStart===windowFor(Date.now()).start/1000?p:null;};
+ let payload=currentPayload(false,get('hqLiveCapability',null)===r.id);
+ if(!renewal&&get('hqUploadedWeek',null)===week&&get('hqUploadVersion','')===VERSION&&now-get('hqLast',0)<HQ_HOUR&&!hasNewPlayUpload(payload,get('hqPlayUpload',null)))return;
+ if(now-get('hqAttempt',0)<300000&&!recover&&!renewal||renewal&&now-get('hqRenewAttempt',0)<300000)return;
+ hqBusy=true;set('hqAttempt',now);
+ let renewed=false;
+ async function renew(){
+  if(!active()||!consent()||renewed||document.hidden||Date.now()-get('hqRenewAttempt',0)<300000)return false;
+  renewed=true;set('hqRenewAttempt',Date.now());hqStatus('Checking HQ membership…');
+  const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');
+  if(!active()||!consent())return false;
+  if(data.id!==r.id||!data.token||typeof data.token!=='string'||!['leader','member'].includes(data.role)||!(Number(data.expiresAt)>Date.now()/1000))throw Error('Registration failed');
+  token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt));
+  set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt),checkedAt:Date.now()});
+  if(data.role!=='leader'){del('sharedHQ');del('leadEventEvidence');}
+  sharedAttempt=0;return true;
+ }
+ try{
+  if(renewal&&!await renew()){if(active()&&!consent())hqStatus('Open HQ connection and enable automatic membership verification.');return;}
+  for(let attempt=0;attempt<2&&active();attempt++){
+   try{
+    if(!payload){del('hqAttempt');hqStatus('HQ connected · awaiting a current report');if(renewed)void refreshShared(true);return;}
+    hqStatus('Sending HQ report…');
+    const cap=await hqRequest('GET',token);
+    if(!active())return;
+    if(cap.id!==r.id)throw Error('Account mismatch');
+    const live=cap.capabilities?.livePlaytimeV1===true;
+    if(live)set('hqLiveCapability',r.id);else del('hqLiveCapability');
+    payload=currentPayload(cap.capabilities?.energyPoints===true,live);
+    if(!payload){del('hqAttempt');return;}
+    const ack=await hqRequest('POST',token,payload);
+    if(!active())return;
+    if(ack.accepted!==true)throw Error('report not accepted');
+    set('hqLast',Date.now());set('hqUploadedWeek',payload.weekStart);set('hqUploadVersion',VERSION);
+    const stamp=playUploadStamp(payload);if(stamp)set('hqPlayUpload',stamp);
+    sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());return;
+   }catch(e){
+    if(!active())return;
+    if(!deniedHQ(e))throw e;
+    invalidateHQ();
+    if(!await renew())throw e;
+   }
+  }
+ }catch(e){
+  if(!active())return;
+  if(deniedHQ(e))invalidateHQ();
+  hqStatus(deniedHQ(e)?(consent()?'HQ verification failed. Check your key and faction membership. Retry in 5 minutes.':'Open HQ connection and enable automatic membership verification.'):'HQ upload failed: '+hqError(e)+' · retry in 5 minutes.');
+ }finally{hqBusy=false;if(epoch===generation&&panel?.querySelector('#rrr-setup-hq-status'))render();}
 }
 function renderHQ(settings){
 if(!positiveId(report?.id)||report.faction!==FACTION)return;
@@ -925,8 +1086,8 @@ const save=el('button',get('hqToken','')?'Enable automatic membership verificati
 const off=el('button','Disconnect HQ sync');off.onclick=()=>{clearHQ();set('hqConsent',false);hqStatus('HQ sync disabled; server history retained.');render();};
 const status=el('p',get('hqStatus','HQ sync disabled'));status.id='rrr-hq-status';
 const read=el('button','Check stored HQ report');read.onclick=async()=>{const token=get('hqToken',''),epoch=generation;if(!token)return;try{const data=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;const rows=Array.isArray(data.reports)?data.reports:[];const latest=rows.find(x=>x.report?.id===report?.id&&x.report?.faction===FACTION);status.textContent=latest?'HQ stored report: '+new Date(latest.report.asOf*1000).toISOString()+' | Gym '+(latest.report.gym??'Pending')+' | Recorded score subtotal '+(latest.report.subtotal??'Pending'):'HQ connected; no stored report yet. '+get('hqStatus','');}catch{status.textContent='HQ read failed; retry connection.';}};
-const retry=el('button','Retry upload now');retry.onclick=()=>{if(!get('hqToken','')&&!get('hqConsent',false))return;if(hqBusy)return;if(get('hqLast',0)&&Date.now()-get('hqLast',0)<HQ_HOUR){hqStatus('HQ already uploaded within the hour.');return;}del('hqAttempt');hqStatus('HQ retry queued; refreshing report.');refresh(true);};
-if(!get('hqToken','')||!get('hqVerifyConsent',false))box.append(el('p','Connect once: your Torn API key is sent to the private Renegade HQ server over HTTPS to validate your identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity aggregates and timestamps sync hourly while active and are visible to authorized leadership. Disconnect stops uploads; existing history remains.'),save);box.append(status,off,read,retry);settings.append(box);
+const retry=el('button','Retry upload now');retry.onclick=()=>{if(!get('hqToken','')&&!get('hqConsent',false))return;if(hqBusy)return;if(get('hqUploadedWeek',null)===windowFor(Date.now()).start/1000&&get('hqExpiry',0)>Date.now()/1000+3600&&get('hqLast',0)&&Date.now()-get('hqLast',0)<HQ_HOUR){hqStatus('HQ already uploaded within the hour.');return;}del('hqAttempt');hqStatus('HQ retry queued; refreshing report.');refresh(true);};
+if(!get('hqToken','')||!get('hqVerifyConsent',false)||!get('hqConsent',false))box.append(el('p','Connect once: your Torn API key is sent to the private Renegade HQ server over HTTPS to validate your identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity aggregates and timestamps sync hourly while active and are visible to authorized leadership. Disconnect stops uploads; existing history remains.'),save);box.append(status,off,read,retry);settings.append(box);
 }
 
 let hqTab='performance',settingsVisible=false;
@@ -2578,7 +2739,9 @@ renderSettings.calView=(id,m)=>{
 return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan,noteRacingProfile};
 })();
 
-function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
+function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();
+if(report&&!hqBusy&&get('hqConsent',false)&&get('hqVerifyConsent',false)&&(!get('hqToken','')||get('hqExpiry',0)<=Date.now()/1000+3600))void syncHQ(report);
+if(!hqBusy){void refreshShared();}void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
 async function loadPdaKeys(bridge,keys,target){
  // Bound bridge concurrency; commit a batch only after all reads succeed.
  for(let i=0;i<keys.length;i+=4){
@@ -2597,7 +2760,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
+const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
