@@ -100,7 +100,9 @@ Last reviewed: 2026-12-17 (TCT). Canonical planning document on `main`. This is 
 
 ## Active release checkpoint — v1.0.79 (2026-12-20)
 
-Owner confirmed both missing driver names resolve on TornPDA and in copied standings. Approved and locked for testers at the next scheduled release: **v1.0.79**, exact owner commit `34455537f2d920bad5f214c3637db9fa1f726619`. This supersedes older checkpoints and the prior v1.0.79 approval hold. Promote only this candidate to beta with beta-specific URLs/configuration; verify remote contents and report outcome. Scheduled, not yet recorded as deployed. Later main changes are not approved.
+The owner explicitly approved adding the floating **Fill race details** button to tonight’s tester release. This supersedes the original lock on `34455537f2d920bad5f214c3637db9fa1f726619` and the earlier hold on this shortcut only. Promote the exact userscript from commit `b5eb3ccce714c931d14fd7fa451dddf3446ef567` (Git blob `3c2b12981b181f0e5a06fea3b0fb062c0e844cf2`). Beta URLs are already set. Scheduled for Dec 21 at 00:05 TCT. Awaiting deployment and remote verification.
+
+The owner confirmed driver names on PDA and in copied standings. The shortcut passed 25 simulated checks including delayed forms, cancellation, stale data and manual confirmation. Live PDA behavior remains to be verified. Run test-floating-race.cjs alongside the release checks. Keep Chain Watcher and other later owner changes out of beta. No backend deployment.
 
 ## Historical release checkpoint (2026-12-14)
 
