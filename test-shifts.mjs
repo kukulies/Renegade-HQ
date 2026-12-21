@@ -1,0 +1,37 @@
+import {plan,apply,aggregateHints} from './hq-shifts.mjs';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+const start=Date.parse('2027-01-22T18:00Z')/1000,end=start+48*3600,event={eventId:'jan',state:'confirmed',start,end};
+const pref={zone:'America/Detroit',windows:[{day:5,from:23*60,to:120}]},copy=structuredClone(pref);
+const board=plan(event,1,pref);
+assert.equal(board.rows.length,48);
+assert.equal(aggregateHints(board,true).length,3);
+assert.deepEqual(aggregateHints(board,false),[]);
+assert.equal(plan(event,1).rows[0].hint,'unknown');
+assert.ok(plan(event,1,pref,{...event,unavailable:true}).rows.every(x=>x.hint==='unavailable'));
+assert.deepEqual(pref,copy);
+for(const [date,total] of [['2027-03-14',1],['2027-11-07',3]]){
+ const t=Date.parse(date+'T04:00Z')/1000;
+ const b=plan({...event,start:t,end:t+6*3600},2,{zone:pref.zone,windows:[{day:0,from:60,to:180}]});
+ assert.equal(aggregateHints(b,true).length,total);
+ assert.equal(new Set(b.rows.map(r=>r.local)).size,6);
+}
+const empty={eventId:'jan',start,end,seats:{},version:0};
+const act=(b,id,type,role='primary',extra={},e=event)=>apply(b,e,1,id,{eventId:'jan',revision:1,at:start,version:b.version,role,type,...extra},start);
+const db=new DatabaseSync(':memory:');
+db.exec('CREATE TABLE shifts(v INTEGER,body TEXT); INSERT INTO shifts VALUES(0,NULL)');
+const put=b=>db.prepare('UPDATE shifts SET v=?,body=? WHERE v=?').run(b.version,JSON.stringify(b),b.version-1).changes;
+let b=act(empty,1,'accept');
+assert.equal(put(b),1);assert.equal(put(act(empty,2,'accept')),0);
+assert.throws(()=>act(b,1,'accept','backup'));
+b=act(b,2,'accept','backup');
+assert.throws(()=>act(b,1,'decline'));
+assert.throws(()=>act(b,3,'takeOver'));
+b=act(b,1,'offer','primary',{relief:3});
+assert.equal(b.seats[start].primary.member,1);
+b=act(b,3,'takeOver');assert.equal(b.seats[start].primary.member,3);
+assert.equal(b.seats[start].primary.checked,undefined);
+b=act(b,3,'checkIn');assert.equal(b.seats[start].primary.checked,start);
+assert.throws(()=>act(b,3,'checkIn','primary',{},{...event,end:end+3600}));
+assert.ok(!JSON.stringify(b).includes('Detroit'));
+console.log('Shift model passed — local hours, DST, consent, exceptions, competing updates, relief and reschedule');
