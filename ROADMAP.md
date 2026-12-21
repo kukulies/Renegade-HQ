@@ -100,9 +100,11 @@ Last reviewed: 2026-12-17 (TCT). Canonical planning document on `main`. This is 
 
 ## Active release checkpoint — v1.0.79 (2026-12-20)
 
-The owner explicitly approved adding the floating **Fill race details** button to tonight’s tester release. This supersedes the original lock on `34455537f2d920bad5f214c3637db9fa1f726619` and the earlier hold on this shortcut only. Promote the exact userscript from commit `b5eb3ccce714c931d14fd7fa451dddf3446ef567` (Git blob `3c2b12981b181f0e5a06fea3b0fb062c0e844cf2`). Beta URLs are already set. Scheduled for Dec 21 at 00:05 TCT. Awaiting deployment and remote verification.
+The owner explicitly approved adding the floating **Fill race details** button to tonight’s tester release. This supersedes the original lock on `34455537f2d920bad5f214c3637db9fa1f726619` and the earlier hold on this shortcut only. Promote the exact userscript from commit `b5eb3ccce714c931d14fd7fa451dddf3446ef567` (Git blob `3c2b12981b181f0e5a06fea3b0fb062c0e844cf2`). Beta URLs are already set. Scheduled for Dec 21 at 00:05 TCT. Published to beta and remotely verified 2026-12-21 00:11:53 TCT; beta commit `753b01bc1f10e9c7926287020a3b3a865ffbfb88` contains the exact approved blob. Previous beta: v1.0.77. Hold all later releases until a newer owner-approved checkpoint is explicitly documented.
 
 The owner confirmed driver names on PDA and in copied standings. The shortcut passed 25 simulated checks including delayed forms, cancellation, stale data and manual confirmation. Live PDA behavior remains to be verified. Run test-floating-race.cjs alongside the release checks. Keep Chain Watcher and other later owner changes out of beta. No backend deployment.
+
+**Release verification:** Only `Renegade-HQ.user.js` changed on beta; one normal forward commit, identical approved bytes, beta update/download URLs intact. Syntax, PDA source, compact racing, floating race (25 simulated checks), and efficiency tests passed. Read-only production checks confirmed current and prior weekly reports, leadership roles, calendar/events and racing revisions remain present; no backend or database changes. Current-week playtime/event scoring coverage remains incomplete; later owner-only activity repairs and Chain Watcher were not promoted. Live PDA confirmation of the floating shortcut is still pending.
 
 ## Historical release checkpoint (2026-12-14)
 
