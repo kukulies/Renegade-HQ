@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.89
+// @version      1.0.91
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.89', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.91', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1322,13 +1322,17 @@ function deniedHQ(e){return /^HTTP (401|403)$/.test(e?.message||'');}
 function invalidateHQ(){
  for(const k of ['hqExpiry','hqRole','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','leadEventEvidence'])del(k);
 }
+function verificationDue(now){
+ const expiry=Number(get('hqExpiry',0));
+ return !get('hqToken','')||!Number.isFinite(expiry)||expiry<=now/1000+12*3600;
+}
 async function syncHQ(r,recover=false){
  let token=get('hqToken','');
  const key=get('key',''),epoch=generation,now=Date.now(),week=windowFor(now).start/1000;
  const active=()=>!nativeFailed&&epoch===generation&&key===get('key','')&&token===get('hqToken','')&&report?.id===r.id;
  const consent=()=>get('hqVerifyConsent',false)===true&&get('hqConsent',false)===true;
  if(!key||!r||r.faction!==FACTION||!active()||reportKey!==key||document.hidden||hqBusy||(!token&&!consent()))return;
- const renewal=recover||!token||consent()&&now/1000+3600>=Number(get('hqExpiry',0));
+ const renewal=recover||!token||consent()&&verificationDue(now);
  const currentPayload=(energy,live)=>{const p=hqPayload(r,energy,live);return p?.weekStart===windowFor(Date.now()).start/1000?p:null;};
  let payload=currentPayload(false,get('hqLiveCapability',null)===r.id);
  if(!renewal&&get('hqUploadedWeek',null)===week&&get('hqUploadVersion','')===VERSION&&now-get('hqLast',0)<HQ_HOUR&&!hasNewPlayUpload(payload,get('hqPlayUpload',null)))return;
@@ -2272,6 +2276,10 @@ function autoRaceMatch(snap,w,r){
  const x=hits[0];
  return hits.length===1&&x.id===r.id&&x.eventKey===key&&x.title===w.name&&x.start===w.start&&JSON.stringify(x.rules)===w.autoRules&&historyRowsMatch(x.rows,r.rows)?'same':'conflict';
 }
+function writeVerifiedRace(id,month,w,r,revision){
+ return sharedWrite(id,month,{action:'publishResult',eventKey:w.start+'|'+w.name,raceId:r.id,
+    start:r.start,title:r.title,rows:r.rows.map(({id,place,crash})=>({id,place,crash})),names:knownRaceNames(id,[r])},revision);
+}
 async function publishWatchedRace(id,w,r,active,token){
  const month=sharedMonthAt(w.start),review=note=>patchRaceWatch(id,w,{state:'review',note});
  const stillQueued=()=>active()&&id===HQ_OWNER&&localRaceIdentity()===id&&token&&get('hqToken','')===token&&
@@ -2290,8 +2298,7 @@ async function publishWatchedRace(id,w,r,active,token){
   const match=autoRaceMatch(snap,w,r);
   if(match==='conflict')return review('Conflicting shared result. Check standings manually.');
   if(match==='missing'){
-   const saved=await sharedWrite(id,month,{action:'publishResult',eventKey:w.start+'|'+w.name,raceId:r.id,
-    start:r.start,title:r.title,rows:r.rows.map(({id,place,crash})=>({id,place,crash})),names:knownRaceNames(id,[r])},snap.revision);
+   const saved=await writeVerifiedRace(id,month,w,r,snap.revision);
    if(!stillQueued())return;
    if(autoRaceMatch(saved,w,r)!=='same')return review('Could not verify published points. Check standings.');
   }
@@ -2305,6 +2312,49 @@ async function publishWatchedRace(id,w,r,active,token){
 // A shared schedule retains the scoring revision assigned before the start.
 // Look up one missing slot at a time, then verify the ID via the normal watcher.
 let recoveryAt=0;
+// Recheck a saved single race against Torn before sharing it. Never replace local history.
+function localRaceCandidate(data,e,snap){
+ const matches=data.records.filter(r=>r.title===e.name||r.start===e.start);
+ if(!matches.length)return {};
+ const r=matches[0];
+ if(matches.length!==1||r.title!==e.name||!Number.isSafeInteger(r.id)||r.id<=0||r.id>999999999999||
+    !Number.isSafeInteger(r.start)||r.start<e.start-60||r.start>e.start+300||r.historicalBackfill||r.sourceRaceIds||
+    data.records.some(x=>x!==r&&x.id===r.id)||data.watches.some(x=>x.raceId===r.id)||
+    snap.results.some(x=>x.id===r.id||x.sourceRaceIds?.includes(r.id)))
+  return {error:'Local race identity conflict. Check by ID.'};
+ if(!validRules(r.rules)||!Object.keys(defaultRules()).every(k=>e.rules?.[k]===r.rules[k])||
+    !Array.isArray(r.rows)||r.rows.length<e.minDrivers||r.rows.length>e.maxDrivers)
+  return {error:'Check local scoring rules and driver count.'};
+ return {local:r};
+}
+async function publishLocalRace(id,gap,c,key,active,defer){
+ const {e,local:r,snap}=gap,stamp=JSON.stringify(r);
+ const w={raceId:r.id,start:e.start,name:e.name,fingerprint:raceFingerprint(e),autoRules:JSON.stringify(e.rules)};
+ const unchanged=()=>active()&&JSON.stringify(raceGaps(id,snap.month).find(x=>x.e.start===e.start&&x.canCheck)?.local)===stamp;
+ const detail=await api('/v2/racing/'+r.id+'/race',key);
+ if(!unchanged())return;
+ const verified=evaluateWatchedRace(w,e,detail.race,c,e.rules);
+ if(!verified.record)return defer(verified.note,verified.state==='pending'?raceWatchDelay:1800000);
+ const result=verified.record;
+ if(!historyRowsMatch(result.rows,r.rows)||(r.start!==e.start&&r.start!==result.actualStart)||
+    (r.actualStart!=null&&r.actualStart!==result.actualStart))
+  return defer('Local results differ from Torn. Check the race by ID.');
+ const fresh=await sharedRead(id,snap.month,true);
+ if(!unchanged()||!fresh||fresh.scope!=='leader'||!fresh.revision)return;
+ const matched=watchEvent(id,w);
+ if(!matched?.shared||matched.rulesRevision!==e.rulesRevision||JSON.stringify(matched.rules)!==w.autoRules||
+    fresh.events.filter(x=>x.name===e.name).length!==1||autoRaceMatch(fresh,w,result)!=='missing')
+  return defer('Schedule or scoring changed. Check manually.');
+ // Reserve the retry before the write. A lost response must trigger another shared read first.
+ defer('Sharing unconfirmed. Will recheck standings.',raceWatchDelay);
+ const saved=await writeVerifiedRace(id,snap.month,w,result,fresh.revision);
+ if(!active())return;
+ const data=raceData(id),attempt=data.recovery?.[e.start];
+ if(!attempt||attempt.paused)return;
+ if(autoRaceMatch(saved,w,result)==='same')delete data.recovery[e.start];
+ else data.recovery[e.start]={...attempt,note:'Shared points unconfirmed. Check standings.'};
+ set('racingResults',data);
+}
 function raceGaps(id,month){
  if(id!==HQ_OWNER||!isHQLeader(id))return [];
  const now=Date.now(),data=raceData(id),out=[];
@@ -2314,9 +2364,10 @@ function raceGaps(id,month){
      e.start*1000+raceWatchDelay>now||now-e.start*1000>raceWatchLifetime||
      snap.results.some(r=>r.title===e.name||r.start===e.start||r.eventKey===e.start+'|'+e.name))continue;
   const w=data.watches.find(x=>x.name===e.name||x.start===e.start),prior=data.recovery?.[e.start];
-  const blocked=w?raceWatchNote(w,now):data.records.some(r=>r.title===e.name||r.start===e.start)?'Local result only. Check Share in Manage results.':
+  const {local,error}=localRaceCandidate(data,e,snap);
+  const blocked=w?raceWatchNote(w,now):error?error:
     prior?.paused?'Tracking removed. Check by ID.':!positiveId(e.rulesRevision)||e.rulesRevision>snap.revision||!validRules(e.rules)?'Scoring revision unavailable. Check by ID.':'';
-  out.push({e,snap,canCheck:!blocked&&!(prior?.nextAt>now),note:blocked||prior?.note||'Waiting for history check.'});
+  out.push({e,snap,local,canCheck:!blocked&&!(prior?.nextAt>now),note:blocked||prior?.note||(local?'Local result awaiting automatic verification.':'Waiting for history check.')});
  }
  return out.sort((a,b)=>a.e.start-b.e.start);
 }
@@ -2336,7 +2387,7 @@ async function recoverRace(id){
  if(!active()||raceWatchBusy||queryBusy||now<recoveryAt)return;
  const gap=raceGaps(id).find(x=>x.canCheck);if(!gap)return;
  const {e,snap}=gap,from=Math.floor(e.start/86400)*86400-1;
- const current=()=>active()&&sharedFresh(id,snap.month)?.data===snap&&raceGaps(id).some(x=>x.e.start===e.start&&x.canCheck);
+ const current=()=>active()&&(gap.local||sharedFresh(id,snap.month)?.data===snap)&&raceGaps(id).some(x=>x.e.start===e.start&&x.canCheck&&JSON.stringify(x.local)===JSON.stringify(gap.local));
  function defer(note,delay=1800000){
   if(!current())return;
   const data=raceData(id);
@@ -2351,6 +2402,7 @@ async function recoverRace(id){
    const cars=await api('/v2/racing/cars',key);if(!current())return;
    c={id,at:now,...raceCatalog(tracks,cars)};set('racingCatalog',c);
   }
+  if(gap.local)return await publishLocalRace(id,gap,c,key,active,defer);
   const res=await api('/v2/user/races?limit=100&from='+from+'&to='+(from+86400),key);if(!current())return;
   if(!Array.isArray(res.races)||res.races.length>=100||res._metadata?.links?.next||res._metadata?.links?.prev)
    return defer('Incomplete history. Check by ID.');
@@ -3261,7 +3313,7 @@ return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules
 })();
 
 function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void captureSunday().catch(()=>{});void refreshStacking();
-if(report&&!hqBusy&&get('hqConsent',false)&&get('hqVerifyConsent',false)&&(!get('hqToken','')||get('hqExpiry',0)<=Date.now()/1000+3600))void syncHQ(report);
+if(report&&!hqBusy&&get('hqConsent',false)&&get('hqVerifyConsent',false)&&verificationDue(Date.now()))void syncHQ(report);
 if(!hqBusy){void refreshShared();}void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
 async function loadPdaKeys(bridge,keys,target){
  // Bound bridge concurrency; commit a batch only after all reads succeed.
