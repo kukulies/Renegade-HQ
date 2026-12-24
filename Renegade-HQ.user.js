@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.95
+// @version      1.0.96
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.95', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.96', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1278,9 +1278,9 @@ function armory95(){
   }
   return copy;
  }
- let usage=[],lastScan=0,lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
+ let partial={},diagnostic="",usage=[],lastScan=0,lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){epoch++;root?.remove();root=null;loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){epoch++;root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
  async function read(personal){
   if(!allowed()||pending||demo||document.hidden)return;
@@ -1288,7 +1288,15 @@ function armory95(){
   lastScan=stamp();
   const e=epoch,g=generation,k=reportKey;
   const ok=()=>epoch===e&&generation===g&&allowed()&&!document.hidden&&reportKey===k;
-  pending=true;msg='Checking Torn…';draw();
+  pending=true;diagnostic='';msg='Checking Torn…';draw();
+  let stage='Opening armory';
+  function reason(err){
+   const t=String(err?.message||'');
+   if(/^Torn API error [0-9]{1,4}$/.test(t))return t+(/ (2|7|16)$/.test(t)?' · check key and faction access':'');
+   if(/^HTTP [0-9]{1,3}$/.test(t))return t;
+   if(['Connection timed out','Connection failed','Unexpected inventory response','Missing inventory list','Missing snapshot time','Unexpected equipment list','Missing item details','Inventory changed during scan','Paused','Unapproved API endpoint','Invalid gear selection','Repeated inventory page','Page safety limit'].includes(t))return t;
+   return err?.name==='SyntaxError'?'Unreadable API response':'Unexpected response or processing error';
+  }
   usage=usage.filter(t=>stamp()-t<minute);
   let budget=Math.min(14,28-usage.length);
   if(budget<=0){pending=false;msg='Armory scan limit reached. Try again in one minute.';draw();return}
@@ -1297,36 +1305,59 @@ function armory95(){
    usage.push(stamp());const a=await api(path,k);if(!ok())throw Error('Paused');return a;
   }
   try{
+   if(!personal&&!/(?:^|[?&])sub=(?:weapons|armou?r)(?:&|$)/i.test(location.hash)){
+    location.hash='#/tab=armoury&start=0&sub=weapons';
+   }
+   stage='Equipped gear';
    if(personal&&!fresh(equipped,5)){
     const a=await request('/v2/user/equipment');
-    if(!Array.isArray(a.equipment))throw Error();
+    if(!Array.isArray(a.equipment))throw Error('Unexpected equipment list');
     const worn=details({itemdetails:a.equipment});
     equipped={at:stamp(),rows:worn,incomplete:worn.length!==a.equipment.filter(x=>x?.uid).length};
     for(const x of worn)info[x.uid]=x;
    }
-   for(const cat of personal?slots:categories){
-    if(fresh(loaded[cat],personal?15:5))continue;
-    const pages=[],limit=personal?250:100;
-    for(let i=0;i<4;i++){
-     const p=await request('/v2/'+(personal?'user':'faction')+'/inventory?cat='+cat+'&limit='+limit+'&offset='+i*limit);
-     pages.push(p);
-     const lines=personal?p.inventory?.items:p.inventory;
-     if(!Array.isArray(lines))throw Error();
-     if(!p._metadata?.links?.next&&p._metadata?.total===i*limit+lines.length)break;
-     if(!p._metadata?.links?.next&&lines.length<limit)break;
-     if(i===3)throw Error('Page limit');
-    }
-    loaded[cat]=inventory(pages,personal,cat);
+   const cats=personal?slots:categories,limit=personal?250:100,ttl=personal?15:5;
+   // Alternate categories so a long weapons list cannot starve armor.
+   const queue=cats.filter(cat=>!fresh(loaded[cat],ttl));
+   while(queue.length){
+    const cat=queue.shift();
+    if(!budget){msg='Inventory in progress. Tap the same scan again to continue.';return}
+    let pages=partial[cat]||[];
+    const snapshot=p=>personal?p.inventory?.timestamp:p.inventory_timestamp;
+    if(pages.length&&!fresh({at:pages.started},ttl)){delete partial[cat];pages=[]}
+    if(!pages.length)pages.started=stamp();
+    const i=pages.length;
+    stage=(personal?'Personal ':'Faction ')+cat+' · page '+(i+1);
+    msg='Checking '+stage;draw();
+    if(i>=100)throw Error('Page safety limit');
+    const p=await request('/v2/'+(personal?'user':'faction')+'/inventory?cat='+cat+'&limit='+limit+'&offset='+i*limit);
+    const list=q=>personal?q.inventory?.items:q.inventory,lines=list(p);
+    if(!Array.isArray(lines))throw Error('Missing inventory list');
+    if(!id(snapshot(p)))throw Error('Missing snapshot time');
+    if(i&&snapshot(p)!==snapshot(pages[0])){delete partial[cat];throw Error('Inventory changed during scan')}
+    if(i&&lines.length&&JSON.stringify(list(pages[i-1]))===JSON.stringify(lines)){delete partial[cat];throw Error('Repeated inventory page')}
+    const meta=p._metadata,total=meta?.total;
+    const more=Boolean(meta?.links?.next)||(Number.isInteger(total)?total>i*limit+lines.length:lines.length===limit);
+    if(more&&lines.length!==limit){delete partial[cat];throw Error('Unexpected inventory response')}
+    pages.push(p);
+    if(more){partial[cat]=pages;queue.push(cat);continue}
+    loaded[cat]=inventory(pages,personal,cat);delete partial[cat];
    }
+   stage='Tracking selected UIDs';trace();
+   let batchNo=0,missing=0;
    const uids=[...new Set([...(personal?slots:[]),...categories,...(personal?[]:slots)].flatMap(c=>loaded[c]?.rows.map(x=>x.uid)||[]))].filter(uid=>!fresh(info[uid],60));
    while(uids.length&&budget>0){
-    const batch=uids.splice(0,25);
+    stage='Item details · batch '+(++batchNo);const batch=uids.splice(0,25);
     const result=details(await request('/v2/torn/'+batch.join(',')+'/itemdetails'));
     for(const x of result)if(batch.includes(x.uid))info[x.uid]=x;
+    missing+=batch.filter(uid=>!info[uid]||!fresh(info[uid],60)).length;
+    if(!result.length)throw Error('Missing item details');
    }
-   trace();
    msg=uids.length?'More details available. Tap scan again to continue.':'Scan finished. Torn snapshots can lag behind native loans.';
-  }catch(err){if(epoch===e)msg='Scan incomplete. '+(/^Torn API error \d+$/.test(err.message)?err.message+'. Check key permissions.':'Check connection or retry later.')}
+   if(missing)msg+=' Missing details for '+missing+' items.';
+  }catch(err){if(epoch===e){
+   msg='';diagnostic='Scan incomplete · '+stage+' · '+reason(err)+'.';
+  }}
   finally{if(epoch===e){pending=false;if(allowed())draw();else reset()}}
  }
  const time=t=>new Date(t).toISOString().slice(5,16).replace('T',' ')+' TCT';
@@ -1400,6 +1431,7 @@ function armory95(){
   const ready=full&&unique(faction)&&unique(mine)&&fresh(equipped,5)&&!equipped.incomplete&&slots.every(c=>fresh(loaded[c],15)&&!loaded[c].incomplete)&&mine.every(detail)&&equipped.rows.every(x=>!['Weapon','Defensive',...slots].includes(x.slot)||mine.some(y=>y.uid===x.uid&&y.equipped&&y.base===x.base))&&mine.every(y=>!y.equipped||equipped.rows.some(x=>x.uid===y.uid));
   p.append(el('small','Read only · loans and returns stay in Torn. Only tracked UIDs are saved locally. Ownership and sharing permission are unverified.'));
   button(p,'Scan faction gear',()=>read(false));
+  for(const [cat,pages] of Object.entries(partial))p.append(el('small',cat+' · '+pages.length+' pages read · incomplete'));
   if(!view)button(p,'Scan my inventory & equipment',()=>read(true));
   for(const [cat,s] of Object.entries(loaded))p.append(el('small',cat+' · '+s.rows.length+' UIDs · '+time(s.at)+(s.incomplete?' · incomplete':'')+(fresh(s,slots.includes(cat)?15:5)?'':' · stale')));
   if(!view&&equipped){
@@ -1483,6 +1515,7 @@ function armory95(){
   if(demo)p.append(el('div','Practice only · sample gear · nothing sent to members'));
   const bar=el('div');p.append(bar);
   ['Upgrades for me','My contributed gear','Leadership'].forEach((t,i)=>button(bar,t,()=>{view=i;msg=filter='';draw()},i===view));
+  if(!demo&&diagnostic)p.append(el('div',diagnostic));
   if(msg)p.append(el('small',msg));
   if(demo)practice(p);else live(p);
  }
@@ -1508,7 +1541,7 @@ const gearRead=/^\/v2\/(?:user\/equipment|torn\/[1-9]\d{0,15}(?:,[1-9]\d{0,15}){
 const stock=/^\/v2\/(?:user|faction)\/inventory$/.test(u.pathname);
 if(stock){
  const mine=u.pathname.includes('/user/'),size=mine?250:100,p=u.searchParams;
- if(!['cat','limit','offset'].every(k=>p.getAll(k).length===1)||!(mine?['Primary','Secondary','Melee','Defensive']:['weapons','armor']).includes(p.get('cat'))||p.get('limit')!==String(size)||![0,1,2,3].some(n=>p.get('offset')===String(n*size)))throw Error('Invalid gear selection');
+ if(!['cat','limit','offset'].every(k=>p.getAll(k).length===1)||!(mine?['Primary','Secondary','Melee','Defensive']:['weapons','armor']).includes(p.get('cat'))||p.get('limit')!==String(size)||!Array.from({length:100},(_,n)=>String(n*size)).includes(p.get('offset')))throw Error('Invalid gear selection');
 }
 const names=(stock?['cat','limit','offset']:gearRead?[]:null)||allowed[u.pathname]||(lookup?['selections']:null)||(/^\/v2\/racing\/[1-9]\d{0,11}\/race$/.test(u.pathname)?[]:null)||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
 u.searchParams.delete('key');
@@ -1531,7 +1564,7 @@ if(u.pathname==='/v2/user/personalstats'){if(u.searchParams.get('cat')!=='other'
 else if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
 u.searchParams.set('comment','RRR Performance Tracker');return u;
 }
-function api(path,key){return new Promise((resolve,reject)=>{const u=readURL(path);u.searchParams.set('key',key);const timer=setTimeout(()=>reject(Error('Connection timed out')),25000);GM_xmlhttpRequest({method:'GET',url:u.href,timeout:20000,onload:r=>{clearTimeout(timer);try{if(r.status!==200)throw Error('API unavailable');const j=JSON.parse(r.responseText);if(j.error)throw Error('Torn API error '+j.error.code);resolve(j);}catch(e){reject(e);}},onerror:()=>{clearTimeout(timer);reject(Error('Connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('Connection timed out'));}});});}
+function api(path,key){return new Promise((resolve,reject)=>{const u=readURL(path);u.searchParams.set('key',key);const timer=setTimeout(()=>reject(Error('Connection timed out')),25000);GM_xmlhttpRequest({method:'GET',url:u.href,timeout:20000,onload:r=>{clearTimeout(timer);try{if(r.status!==200)throw Error(/inventory|itemdetails|equipment/.test(path)?'HTTP '+Number(r.status):'API unavailable');const j=JSON.parse(r.responseText);if(j.error)throw Error('Torn API error '+j.error.code);resolve(j);}catch(e){reject(e);}},onerror:()=>{clearTimeout(timer);reject(Error('Connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('Connection timed out'));}});});}
 let panel,badge,busy=false,report=null,reportKey=null,generation=0,queued=false,progress='Ready';
 function showProgress(message){progress=message;const line=document.getElementById('rrr-progress');if(line)line.textContent=message;const setup=document.getElementById('rrr-setup-progress');if(setup)setup.textContent=message;}
 function safeError(e){const m=e?.message||'';return /^Torn API error [0-9]+$/.test(m)||['API unavailable','Connection failed','Connection timed out','Unknown log response'].includes(m)?m:'Unexpected error (details withheld)';}
