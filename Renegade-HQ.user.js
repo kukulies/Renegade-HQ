@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.101
+// @version      1.0.102
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.101', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.102', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1209,6 +1209,135 @@ const keys=Object.keys(mine).sort().reverse();for(const k of keys.slice(53))dele
 function armory95(){
  const id=x=>Number.isSafeInteger(x)&&x>0, stamp=()=>Date.now(), minute=60000;
  const policies=['Not for loan','Missions only','Free to use'], categories=['weapons','armor'], slots=['Primary','Secondary','Melee','Defensive'];
+function stock102(input,now){
+ const result={weapons:[],armor:[]},ids=new Set();
+ for(const cat of ['weapons','armor']){
+  const rows=input[cat];
+  if(!Array.isArray(rows)||rows.length>5000)throw Error('Inventory size');
+  for(const r of rows){
+   if(![r.uid,r.base,r.at].every(n=>Number.isSafeInteger(n)&&n>0)||ids.has(r.uid)||r.at>now+30000||r.at<now-3600000||
+      typeof r.name!=='string'||!r.name||r.name.length>120||typeof r.slot!=='string'||r.slot.length>40||
+      typeof r.holder!=='string'||!(/^(In armory|.{1,60} \[[1-9]\d{0,14}\])$/.test(r.holder)))throw Error('Invalid armory row');
+   ids.add(r.uid);
+   const row={uid:r.uid,base:r.base,at:r.at,name:r.name,slot:r.slot,holder:r.holder};
+   const d=r.detail;
+   if(d&&d.uid===r.uid&&d.base===r.base&&Number.isSafeInteger(d.at)&&d.at<=now+30000&&d.at>=now-3600000&&Array.isArray(d.perks)&&d.perks.length<=10){
+    row.detail={uid:r.uid,base:r.base,at:d.at,perks:d.perks.map(b=>({name:String(b.name).slice(0,60),value:Number.isFinite(b.value)?b.value:null}))};
+    for(const key of ['damage','accuracy','armor'])if(Number.isFinite(d[key]))row.detail[key]=d[key];
+   }
+   result[cat].push(row);
+  }
+ }
+ if(!ids.size)throw Error('Empty inventory');
+ return result;
+}
+ let shared=null,loading=false,fromCache=false,clearMarker=()=>{},missionUse=false;
+ const reviewFor=x=>shared?.log?.filter(r=>r.uid===x.uid&&r.base===x.base).at(-1);
+ function snapshot(){
+  if(fromCache||!factionEvidence())throw Error('Scan first');
+  return stock102(Object.fromEntries(categories.map(c=>[c,loaded[c].rows.map(x=>({...x,detail:info[x.uid]}))])),stamp());
+ }
+ async function exchange(op,change={}){
+  if(!allowed()||demo||loading||pending)return;
+  const e=epoch,g=generation,token=get('hqToken','');
+  if(!token){msg='Verify your HQ account before loading owner records.';draw();return}
+  const valid=()=>e===epoch&&g===generation&&allowed()&&token===get('hqToken','');
+  loading=true;msg='Checking owner cache…';draw();
+  try{
+   const url=HQ_URL.replace('/beta/report','/owner/armory');
+   const payload=op==='read'?undefined:{op,rev:shared?.rev,...change};
+   const result=await hqRequest(payload?'POST':'GET',token,payload,url);
+   if(!valid())return;
+   if(!Number.isSafeInteger(result.rev)||!Array.isArray(result.log))throw Error('Invalid cache');
+   shared={rev:result.rev,log:result.log,at:stamp(),stockAt:result.at};
+   msg=op==='stock'?'Faction snapshot saved.':op==='review'?'Review saved.':'Owner records synced.';
+   if(op==='read'&&result.stock&&!categories.some(c=>partial[c]||loaded[c]&&!fromCache&&loaded[c].at>=result.at)){
+    const stock=stock102(result.stock,stamp());
+    for(const c of categories){
+     const rows=stock[c];
+     loaded[c]={rows,at:result.at,incomplete:true,issues:{'Cached observations only':rows.length}};
+     for(const x of rows)if(x.detail&&(!info[x.uid]||x.detail.at>info[x.uid].at))info[x.uid]=x.detail;
+    }
+    fromCache=true;summary='Owner cache · '+(stock.weapons.length+stock.armor.length)+' items · '+time(result.at)+' · preview only';
+   }else if(op==='read'&&!result.stock)msg=factionEvidence()?'Open Owner sync to save this snapshot.':'Scan faction gear, then save it in Owner sync.';
+  }catch(err){
+   if(valid()){
+    shared=null;
+    msg=err.message==='HTTP 409'?'Records changed. Load owner cache again before saving.':'Owner sync unavailable. Local scans still work. Load the cache and try again.';
+   }
+  }finally{if(e===epoch){loading=false;if(valid())draw()}}
+ }
+ function cacheControls(p){
+  const d=el('details');d.append(el('summary','Owner sync'+(shared?' · revision '+shared.rev:'')));
+  d.append(el('small','Only your verified account can read faction gear, borrowers and lending decisions across devices. Personal inventory and watch history stay here.'));
+  d.append(el('small','Load records first, then scan faction gear and save the snapshot within five minutes. Cached gear is for preview only.'));
+  button(d,'Load owner cache',()=>exchange('read'));
+  if(shared&&!fromCache&&factionEvidence())button(d,'Save faction snapshot',()=>{
+   try{return exchange('stock',{stock:snapshot()})}catch{msg='Refresh faction gear before saving.';draw()}
+  });
+  if(shared?.log.length){
+   const log=el('details');log.append(el('summary','Ownership and policy history'));
+   for(const r of [...shared.log].reverse())log.append(el('small',time(r.at)+' · #'+r.uid+' · '+(r.owner?'Owner confirmed · '+policies[r.policy]:'Disputed · blocked')));
+   d.append(log);
+  }
+  p.append(d);
+ }
+ function reviewControls(a,x,history){
+  const r=reviewFor(x);
+  a.append(el('small',r?.owner?'Owner-confirmed #'+r.owner+' · '+policies[r.policy]:r?'Ownership disputed · blocked':'Ownership unverified · no lending permission'));
+  if(!shared||!fresh(x,5)||fromCache||!factionEvidence()||disputed(x))return;
+  const personal=history?.find(y=>y.holder==='Personal inventory'&&!y.issued&&y.base===x.base&&y.at<x.at);
+  if(!r?.owner&&!personal)return;
+  if(shared.stockAt!==Math.min(...loadedRows().map(y=>y.at))){a.append(el('small','Save the current faction snapshot in Owner sync before reviewing.'));return}
+  const save=(owner,policy)=>{
+   if(!fresh(x,5)||!factionEvidence()||!loadedRows().includes(x)){msg='Refresh the faction scan.';draw();return}
+   if(window.confirm((owner?'I checked the deposit record and confirm this is my own gear. ':'Dispute ownership and block recommendations. ')+label(x)+' · '+policies[policy]+'. HQ only. Existing loans stay in Torn.'))
+    return exchange('review',{uid:x.uid,base:x.base,owner,policy,confirm:true});
+  };
+  if(!r?.owner)button(a,'Confirm my contribution',()=>save(HQ_OWNER,0));
+  else{
+   for(const [i,title] of policies.entries())button(a,title,()=>save(HQ_OWNER,i),r.policy===i);
+   button(a,'Dispute ownership',()=>save(0,0));
+  }
+ }
+ const loadedRows=()=>categories.flatMap(c=>loaded[c]?.rows||[]);
+ function findItem(x){
+  clearMarker();
+  const category=loaded.armor?.rows.includes(x)?'armor':'weapons',hash=location.hash;
+  const good=()=>allowed()&&!demo&&!document.hidden&&fresh(x,5)&&!fromCache&&factionEvidence()&&x.holder==='In armory'&&!disputed(x)&&loadedRows().includes(x);
+  const fail=t=>{msg=t;draw()};
+  if(!good())return fail('Refresh faction gear and check availability first.');
+  const target='#/tab=armoury&start=0&sub='+category;
+  if(!hash.toLowerCase().includes('sub='+category))location.hash=target;
+  const route=location.hash;
+  const selector='[data-uid],[data-item-uid],[data-itemuid],[data-armory-uid]';
+  const match=()=>{
+   const found=new Set();
+   for(const n of document.querySelectorAll(selector)){
+    if(panel.contains(n)||!n.getClientRects().length)continue;
+    const ids=node=>['data-uid','data-item-uid','data-itemuid','data-armory-uid'].map(k=>node.getAttribute(k)).filter(Boolean);
+    if(!ids(n).includes(String(x.uid)))continue;
+    const row=n.closest('li,tr,[role="row"],[data-armory-row]')||n;
+    const all=[row,...row.querySelectorAll(selector)].flatMap(ids);
+    if(all.some(v=>v!==String(x.uid))||!row.textContent.toLowerCase().includes(x.name.toLowerCase())||/loaned to|issued to|unavailable|borrowed by/i.test(row.textContent))return null;
+    found.add(row);
+   }
+   return found.size===1?[...found][0]:null;
+  };
+  let attempts=0;
+  const seek=()=>{
+   if(!good()||location.hash!==route)return;
+   const row=match();
+   if(!row&&++attempts<8){const timer=setTimeout(seek,300);clearMarker=()=>clearTimeout(timer);return}
+   if(!row)return fail('No unique visible UID for '+label(x)+'. Check the Weapons or Armor list. No name or stat guesses.');
+   const before=row.style.outline;
+   row.style.outline='3px solid #ffb54c';row.scrollIntoView({block:'center'});
+   const until=stamp()+12000;
+   const timer=setInterval(()=>{if(!good()||location.hash!==route||stamp()>=until||match()!==row)clearMarker()},300);
+   clearMarker=()=>{clearInterval(timer);row.style.outline=before;clearMarker=()=>{}};
+  };
+  seek();
+ }
  function inventory(pages,mine,cat){
   const rows=new Map(),bad=new Set(),times=[],issues={};
   const flag=(name,n=1)=>{issues[name]=(issues[name]||0)+n};
@@ -1227,7 +1356,7 @@ function armory95(){
      if(rows.has(uid)||bad.has(uid)){flag('duplicate UIDs');rows.delete(uid);bad.add(uid);continue}
      const holder=mine?'Personal inventory':r.loaned===null?'In armory':id(r.loaned?.id)?String(r.loaned.name)+' ['+r.loaned.id+']':'Unknown';
      if(holder==='Unknown')flag('unknown borrowers');
-     rows.set(uid,{uid,base:r.id,name:String(r.name),slot:mine?cat:r.type,holder,equipped:r.equipped===true,issued:r.faction_owned===true,at:t*1000});
+     rows.set(uid,{uid,base:r.id,name:String(r.name),slot:mine?cat:r.type,holder,equipped:r.equipped===true,issued:r.faction_owned===true,personalOnly:mine&&r.faction_owned===false,at:t*1000});
     }
    }
   }
@@ -1287,10 +1416,13 @@ function armory95(){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
  async function read(personal){
   if(!allowed()||pending||demo||document.hidden)return;
+  if(loading)return;
+  clearMarker();
+  if(!personal&&fromCache){for(const c of categories)delete loaded[c];fromCache=false}
   activeScan=personal;paused=null;summary='';
   const e=epoch,g=generation,k=reportKey;
   const ok=()=>epoch===e&&generation===g&&allowed()&&reportKey===k;
@@ -1329,7 +1461,7 @@ function armory95(){
     equipped={at:stamp(),rows:worn,incomplete:worn.length!==a.equipment.filter(x=>x?.uid).length};
     for(const x of worn)info[x.uid]=x;
    }
-   const cats=personal?slots:categories,limit=personal?250:100,ttl=personal?15:5;
+   const cats=personal?slots:categories,limit=personal?250:100,ttl=personal&&!Object.keys(get("armoryTrace95",{})).length?15:5;
    // Alternate categories so a long weapons list cannot starve armor.
    const queue=cats.filter(cat=>partial[cat]||!fresh(loaded[cat],ttl));
    const restarted=new Set();
@@ -1393,7 +1525,7 @@ function armory95(){
     }
     delete partial[cat];
    }
-   stage='Tracking selected UIDs';trace();
+   stage='Tracking selected UIDs';trace(personal);
    let batchNo=0,missing=0;
    const uids=[...new Set(cats.flatMap(c=>loaded[c]?.rows.map(x=>x.uid)||[]))].filter(uid=>!fresh(info[uid],60));
    const batches=Math.ceil(uids.length/25);
@@ -1419,7 +1551,7 @@ function armory95(){
  const label=x=>x.name+' #'+x.uid;
  const describe=x=>(x.slot==='Defensive'?'Armor '+(x.armor??'?'):'Damage '+(x.damage??'?')+' · Accuracy '+(x.accuracy??'?'))+x.perks.map(b=>' · '+b.name+' '+b.value).join('');
  function button(p,t,fn,on=false){
-  const b=el('button',t);b.type='button';b.disabled=pending;b.setAttribute('aria-pressed',String(on));b.onclick=()=>{if(allowed()&&!pending)fn();else if(!allowed())reset()};p.append(b);return b;
+  const b=el('button',t);b.type='button';b.disabled=pending||loading;b.setAttribute('aria-pressed',String(on));b.onclick=()=>{if(allowed()&&!pending&&!loading)fn();else if(!allowed())reset()};p.append(b);return b;
  }
  function card(p,t){const a=el('article');a.append(el('strong',t));p.append(a);return a}
  function practice(p){
@@ -1507,7 +1639,7 @@ function armory95(){
   const ready=!reason;
   const usable=slot=>slots.includes(slot)&&!loaded[slot]?.incomplete&&mine.filter(y=>y.slot===slot).every(detail);
   const previewOnly=!full||!unique(faction)||slots.some(c=>!usable(c));
-  p.append(el('small','Read only · loans and returns stay in Torn. Only tracked UIDs are saved locally. Ownership and sharing permission are unverified.'));
+  p.append(el('small','Loans and returns stay in Torn. Local sightings alone cannot verify ownership.'));
   if(pending){
    const stop=el('button','Pause scan');stop.type='button';
    stop.onclick=()=>{if(pending&&allowed()){epoch++;pending=false;paused=activeScan;msg='Scan paused. Progress kept in this tab.';draw()}};
@@ -1516,14 +1648,18 @@ function armory95(){
    for(const [cat,s] of Object.entries(loaded))p.append(el('small',cat+' · '+s.rows.length+' UIDs · '+time(s.at)));
    return;
   }
+  cacheControls(p);
   if(paused!==null)button(p,'Resume scan',()=>read(paused));
   button(p,'Scan faction gear',()=>read(false));
   for(const [cat,pages] of Object.entries(partial))p.append(el('small',cat+' · '+pages.length+(pages.length===1?' page':' pages')+' read · incomplete'));
   if(!view)button(p,'Scan my inventory & equipment',()=>read(true));
+  const diagnostics=el('details');
+  diagnostics.append(el('summary','Scan details · '+Object.keys(loaded).length+' categories'));
+  if(Object.keys(loaded).length)p.append(diagnostics);
   for(const [cat,s] of Object.entries(loaded)){
-   p.append(el('small',cat+' · '+s.rows.length+' UIDs · '+time(s.at)+(s.incomplete?' · incomplete':'')+(fresh(s,slots.includes(cat)?15:5)?'':' · stale')));
-   if(s.uncertainEnd)p.append(el('small','Kept the items found. Last offset '+s.lastOffset+' · ownership checks paused.'));
-   if(s.incomplete)p.append(el('small',Object.entries(s.issues).map(([name,n])=>name+' ('+n+')').join(' · ')));
+   diagnostics.append(el('small',cat+' · '+s.rows.length+' UIDs · '+time(s.at)+(s.incomplete?' · incomplete':'')+(fresh(s,slots.includes(cat)?15:5)?'':' · stale')));
+   if(s.uncertainEnd)diagnostics.append(el('small','Kept the items found. Last offset '+s.lastOffset+' · automatic ownership checks paused.'));
+   if(s.incomplete)diagnostics.append(el('small',Object.entries(s.issues).map(([name,n])=>name+' ('+n+')').join(' · ')));
   }
   if(!view&&equipped){
    const d=el('details');d.append(el('summary','Worn gear · '+time(equipped.at)));
@@ -1542,6 +1678,7 @@ function armory95(){
    if(!ready)p.append(el('div',reason));
    else{
     if(previewOnly)p.append(el('div','Partial stat preview · available items may have changed. Check Torn before borrowing.'));
+    button(p,missionUse?'Mission use on':'Mission use off',()=>{missionUse=!missionUse;draw()},missionUse);
     const picker=el('select');picker.setAttribute('aria-label','Preferred bonus');
     const perks=[...new Set(faction.map(detail).filter(Boolean).flatMap(x=>x.perks.map(b=>b.name)))].sort();
     for(const t of ['',...perks]){const o=el('option',t||'Compare raw stats');o.value=t;picker.append(o)}
@@ -1553,9 +1690,16 @@ function armory95(){
    p.append(el('div','Private UID watchlist · '+count),el('small','Track from Personal gear or Leadership to check a deposit, loan and return. Only selected observations are saved locally. A missing UID cannot prove withdrawal.'));
    for(const [uid,events] of Object.entries(watch)){
     const a=card(p,events[0].name+' #'+uid);
-    for(const event of events.slice(-6))a.append(el('small',time(event.at)+' · '+event.holder+(event.partial?' · observed in partial scan':'')));
-    const hits=faction.filter(x=>String(x.uid)===uid),latest=hits[0]||mine.find(x=>String(x.uid)===uid);
-    a.append(el('small',hits.length>1||(hits.length&&disputed(latest))?'Conflicting readings. Check in Torn.':latest?'Last seen · '+latest.holder+' · '+time(latest.at):'No current match'));
+    for(const event of events)a.append(el('small',time(event.at)+' · '+event.holder+(event.partial?' · observed in partial scan':'')));
+    const hits=faction.filter(x=>String(x.uid)===uid),own=mine.filter(x=>String(x.uid)===uid);
+    const f=hits[0],m=own[0],latest=[...hits,...own,events.at(-1)].sort((a,b)=>b.at-a.at)[0];
+    const conflict=hits.length>1||own.length>1||[...hits,...own].some(x=>x.base!==events[0].base)||(f&&m&&m.at===f.at&&!m.issued);
+    const locationLabel=latest.issued?'Personal inventory · faction-issued':latest.holder;
+    a.append(el('small',conflict?'Conflicting readings. Check in Torn.':'Last seen · '+locationLabel+' · '+time(latest.at)));
+    if(!conflict&&f&&latest===f){
+     if(f.holder==='In armory')button(a,'Find in armory',()=>findItem(f));
+     reviewControls(a,f,events);
+    }
     button(a,'Forget trace',()=>{const w=get('armoryTrace95',{});delete w[uid];set('armoryTrace95',w);draw()});
    }
    return;
@@ -1566,16 +1710,30 @@ function armory95(){
   function list(limit=15){
    results.replaceChildren();let total=0;
    const options=faction.filter(x=>[label(x),x.holder].join(' ').toLowerCase().includes(filter.trim().toLowerCase())).map(x=>{
+    const policy=reviewFor(x);
+    const blocked=policy&&(!policy.owner||!policy.policy||policy.policy===1&&!missionUse);
     const d=detail(x),why=!view&&ready&&d&&x.holder==='In armory'?(usable(x.slot)?compare(d,mine.filter(y=>y.slot===x.slot).map(detail),focus):'Missing comparison data'):'';
-    return {x,d,why};
-   }).filter(({x,why})=>view||x.holder==='In armory'&&why!=='Already matched or better');
+    return {x,d,why,blocked,policy};
+   }) .filter(({x,why,blocked})=>view||!blocked&&x.holder==='In armory'&&why!=='Already matched or better');
    const rank=r=>r.why.startsWith('Stronger')?0:r.why==='Stat upgrade'?1:2;
    options.sort((a,b)=>rank(a)-rank(b));
-   for(const {x,d,why} of options){
+   for(const {x,d,why,policy} of options){
     if(++total>limit)break;
     const a=card(results,label(x));
     a.append(el('small',(fresh(x,5)?'':'Last seen · ')+x.holder+' · '+time(x.at)),el('div',d?describe(d):'Details pending'));
-    if(why)a.append(el('small',(previewOnly?'Preview · ':'')+why));
+    if(x.holder==='In armory')button(a,'Find in armory',()=>findItem(x));
+    if(view===2)reviewControls(a,x,watch[x.uid]);
+    if(why){
+     const permitted=policy?.owner===HQ_OWNER&&fresh(shared,2)&&fresh(x,5)&&!fromCache&&!!evidence&&!disputed(x)&&!slots.some(c=>!usable(c))&&fresh(loaded[x.slot],5);
+     const positive=why==='Stat upgrade'||why.startsWith('Stronger');
+     a.append(el('small',(permitted&&positive?'Recommended · ':previewOnly||!permitted?'Preview · ':'')+why));
+     if(!permitted)a.append(el('small','Stats only · check ownership, availability and policy in Torn.'));
+     if(positive){
+      const peers=mine.filter(y=>y.slot===x.slot).map(detail);
+      const delta=k=>(d[k]-Math.max(...peers.map(y=>y[k]))).toFixed(2);
+      a.append(el('small','Compared with your best in each stat · damage '+delta('damage')+' · accuracy '+delta('accuracy')));
+     }
+    }
     if(view===2&&evidence&&!disputed(x)&&!watch[x.uid])button(a,full?'Track this UID locally':'Watch observed UID',()=>{
      if(factionEvidence()!==evidence||disputed(x)||!categories.some(c=>loaded[c]?.rows.includes(x))){msg='Check the latest scan first.';draw();return}
      if(!fresh(x,5)){msg='Refresh inventory first.';draw();return}
@@ -1587,20 +1745,20 @@ function armory95(){
   }
   input.oninput=()=>{filter=input.value;list()};list();
  }
- function trace(){
+ function trace(personal){
   const evidence=factionEvidence();
-  if(!evidence)return;
-  const w=get('armoryTrace95',{}),rows=categories.flatMap(c=>loaded[c]?.rows||[]);
+  if(personal?!slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c]):!evidence)return;
+  const w=get('armoryTrace95',{}),rows=(personal?slots:categories).flatMap(c=>loaded[c].rows);
+  const faction=categories.flatMap(c=>loaded[c]?.rows||[]);
   let dirty=false;
   for(const [uid,events] of Object.entries(w)){
-   const matches=rows.filter(x=>String(x.uid)===uid),last=events.at(-1);
-   if(evidence==="full"&&!matches.length&&slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c])){
-    const mine=slots.flatMap(c=>loaded[c]?.rows||[]).filter(x=>String(x.uid)===uid&&!x.issued&&fresh(x,5));
-    if(mine.length===1)matches.push(mine[0]);
-   }
-   if(matches.length!==1||matches[0].base!==last.base||!fresh(matches[0],5)||matches[0].at<=last.at||matches[0].holder===last.holder)continue;
-   if(rows.includes(matches[0])&&disputed(matches[0]))continue;
-   events.push(evidence==='full'?matches[0]:{...matches[0],partial:true});dirty=true;
+   const matches=rows.filter(x=>String(x.uid)===uid),last=events.at(-1),x=matches[0];
+   if(matches.length!==1||x.base!==last.base||!fresh(x,5)||x.at<=last.at||x.holder===last.holder)continue;
+   // A newer personal sighting is local evidence only. Never infer a transaction from absence.
+   if(personal){
+    if(!x.personalOnly||faction.some(y=>y.uid===x.uid&&(y.at>=x.at||y.base!==x.base)))continue;
+   }else if(disputed(x))continue;
+   events.push(!personal&&evidence==='observed'?{...x,partial:true}:x);dirty=true;
   }
   if(dirty)set('armoryTrace95',w);
  }
@@ -1611,6 +1769,7 @@ function armory95(){
   button(p,'Practice',()=>{demo=true;view=0;msg='';draw()},demo);
   if(demo)p.append(el('div','Practice only · sample gear · nothing sent to members'));
   const bar=el('div');p.append(bar);
+  if(bar.style){bar.style.display='flex';bar.style.flexWrap='wrap';bar.style.gap='5px';bar.style.margin='6px 0'}
   ['Upgrades for me','My contributed gear','Leadership'].forEach((t,i)=>button(bar,t,()=>{view=i;msg=filter='';draw()},i===view));
   if(!demo&&diagnostic)p.append(el('div',diagnostic));
   if(!demo&&summary)p.append(el('strong',summary));
