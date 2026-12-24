@@ -1,0 +1,32 @@
+const vm=require('node:vm'),assert=require('node:assert/strict'),src=require('node:fs').readFileSync(__dirname+'/Renegade-HQ.user.js','utf8');
+const start=Date.parse('2027-01-22T18:00Z')/1000,event={eventId:'jan',state:'confirmed',kind:'chain',target:5000,start,end:start+48*3600};
+const pref={zone:'America/Detroit',windows:[{day:5,from:1380,to:120}]};
+const data={calLast:{actorId:1,faction:2,until:start,events:[event]},watchHours:{...pref,actor:1,faction:2}};
+const el=(tag,textContent)=>({tag,textContent,style:{},children:[],append(...xs){this.children.push(...xs)},replaceChildren(...xs){this.children=xs}});
+const {plan,panel}=vm.runInNewContext(src.slice(src.indexOf('function watchPlan('),src.indexOf('const chainWatch='))+';({plan:watchHoursPlan,panel:watchHoursPanel})',{el,Date:class extends Date{static now(){return (start-100)*1000}},HQ_OWNER:1,FACTION:2,get:k=>data[k],set:(k,v)=>data[k]=v});
+const fits=b=>b.rows.filter(r=>r.hint==='usual').length;
+assert.equal(fits(plan(event,1,pref)),3);
+assert.equal(fits(plan(event,1,{...pref,windows:[...pref.windows,{day:6,from:180,to:240}]})),4);
+assert.equal(fits(plan(event,1,pref,{...event,unavailable:true})),0);
+assert.equal(fits(plan(event,1,pref,{...event,start:start+1,unavailable:true})),3);
+assert.throws(()=>plan(event,1,{zone:'invalid'}));
+assert.throws(()=>plan(event,1,{windows:[{day:0,from:1,to:1}]}));
+for(const [date,total] of [['2027-03-14',1],['2027-11-07',3]]){
+ const t=Date.parse(date+'T04:00Z')/1000;
+ const b=plan({...event,start:t,end:t+6*3600},2,{zone:pref.zone,windows:[{day:0,from:60,to:180}]});
+ assert.equal(fits(b),total);
+ assert.equal(new Set(b.rows.map(r=>r.local)).size,6);
+}
+let allowed=true;
+const box=panel(()=>allowed),body=box.children[1],find=text=>body.children.find(x=>x.textContent===text);
+box.open=true;box.ontoggle();
+assert.match(body.children.at(-1).children[0].textContent,/3 of 48/);
+find('Unavailable for this chain only ').children[0].checked=true;
+find('Save hours').onclick();
+assert.equal(data.watchHours.windows.length,1);
+assert.match(body.children.at(-1).children[0].textContent,/Unavailable/);
+event.start+=3600;find('Save hours').onclick();
+assert.match(body.children.at(-2).textContent,/Calendar changed/);
+box.ontoggle();assert.equal(find('Unavailable for this chain only ').children[0].checked,false);
+allowed=false;find('Save hours').onclick();assert.equal(body.children.length,0);
+console.log('16 watch hours checks passed');
