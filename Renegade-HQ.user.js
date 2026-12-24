@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.99
+// @version      1.0.100
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.99', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.100', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1358,16 +1358,23 @@ function armory95(){
     // numeric cursor from Torn. Never reuse a supplied URL or its credentials.
     const next=p._metadata?.links?.next,total=p._metadata?.total;
     let more=false,advance=offset+limit;
-    if(lines.length&&next){
+    // Follow sparse pages, but cap an endless sequence of empty links.
+    const blanks=lines.length?0:(pages.blanks||0)+1;
+    let uncertain='';
+    if(next){
      let parsed;
      try{parsed=new URL(next,'https://api.torn.com'+endpoint)}catch{}
      const value=parsed?.searchParams.get('offset');
      if(parsed?.origin!=='https://api.torn.com'||parsed.pathname!==endpoint||parsed.searchParams.getAll('offset').length!==1||
         (parsed.searchParams.has('cat')&&parsed.searchParams.get('cat').toLowerCase()!==cat.toLowerCase())||
         !/^[1-9]\d{0,4}$/.test(value)||Number(value)<=offset||Number(value)>limit*99){
-      throw Error('Invalid next page');
+      if(lines.length)throw Error('Invalid next page');
+      uncertain='invalid link on empty page';
+     }else if(blanks>=3){
+      uncertain='end unconfirmed after consecutive empty pages';
+     }else{
+      advance=Number(value);more=true;
      }
-     advance=Number(value);more=true;
     }else if(next===undefined){
      // Older responses omit links. Totals may count units rather than rows.
      more=lines.length===limit&&(!Number.isInteger(total)||total>offset+lines.length);
@@ -1375,12 +1382,14 @@ function armory95(){
       advance=offset+lines.length;more=true;
      }
     }
+    pages.blanks=blanks;
     pages.nextOffset=advance;
     pages.push(p);
     if(more){partial[cat]=pages;queue.push(cat);continue}
     loaded[cat]={...inventory(pages,personal,cat),pages:pages.length};
-    if(!lines.length&&next){
-     loaded[cat].issues['empty page with a next link']=1;loaded[cat].incomplete=true;
+    if(uncertain){
+     loaded[cat].issues[uncertain]=blanks;loaded[cat].incomplete=true;
+     loaded[cat].uncertainEnd=true;loaded[cat].lastOffset=offset;
     }
     delete partial[cat];
    }
@@ -1499,6 +1508,7 @@ function armory95(){
   if(!view)button(p,'Scan my inventory & equipment',()=>read(true));
   for(const [cat,s] of Object.entries(loaded)){
    p.append(el('small',cat+' · '+s.rows.length+' UIDs · '+time(s.at)+(s.incomplete?' · incomplete':'')+(fresh(s,slots.includes(cat)?15:5)?'':' · stale')));
+   if(s.uncertainEnd)p.append(el('small','Kept the items found. Last offset '+s.lastOffset+' · ownership checks paused.'));
    if(s.incomplete)p.append(el('small',Object.entries(s.issues).map(([name,n])=>name+' ('+n+')').join(' · ')));
   }
   if(!view&&equipped){
