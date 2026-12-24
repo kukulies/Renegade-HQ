@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.92
+// @version      1.0.93
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.92', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.93', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1456,9 +1456,9 @@ if(!get('hqToken','')||!get('hqVerifyConsent',false)||!get('hqConsent',false))bo
 }
 
 let hqTab='performance',settingsVisible=false;
-function hqNavigation(body,owner){const nav=el('nav');nav.className='rrr-nav';nav.setAttribute('aria-label','Renegade HQ sections');const panes={},buttons={};const entries=[['performance','Performance'],['member','History'],...(owner?[['leadership','Members']]:[]),...(report?.faction===FACTION?[['events','Events']]:[])];if(!entries.some(([id])=>id===hqTab))hqTab='performance';function select(id){hqTab=id;for(const [k] of entries){panes[k].hidden=k!==id;buttons[k].setAttribute('aria-pressed',String(k===id));}}for(const [id,label] of entries){const b=el('button',label);b.type='button';b.onclick=()=>{select(id);if(id==='events')hqCalendar.sources()};buttons[id]=b;nav.append(b);const p=el('section');p.className='rrr-pane';p.dataset.hqTab=id;p.setAttribute('aria-label',label);panes[id]=p;}body.append(nav,...Object.values(panes));select(hqTab);if(settingsVisible){nav.hidden=true;for(const p of Object.values(panes))p.hidden=true;}return panes;}
+function hqNavigation(body,owner){const nav=el('nav');nav.className='rrr-nav';nav.setAttribute('aria-label','Renegade HQ sections');const panes={},buttons={};const entries=[['performance','Performance'],['member','History'],...(owner?[['leadership','Members']]:[]),...(report?.faction===FACTION?[['events','Events']]:[])];if(!entries.some(([id])=>id===hqTab))hqTab='performance';function select(id){hqTab=id;for(const [k] of entries){panes[k].hidden=k!==id;buttons[k].setAttribute('aria-pressed',String(k===id));}}for(const [id,label] of entries){const b=el('button',label);b.type='button';b.onclick=()=>{select(id);if(id==='events')hqCalendar.sources();if(report?.id===HQ_OWNER)chainWatch.resumeBoard?.()};buttons[id]=b;nav.append(b);const p=el('section');p.className='rrr-pane';p.dataset.hqTab=id;p.setAttribute('aria-label',label);panes[id]=p;}body.append(nav,...Object.values(panes));select(hqTab);if(settingsVisible){nav.hidden=true;for(const p of Object.values(panes))p.hidden=true;}return panes;}
 function setupStage(key,r,token,last){if(!key||!r)return 'api';if(!positiveId(r.id)||r.faction!==FACTION)return 'ineligible';return token&&last?'done':'hq';}
-function render(){if(!panel||desktopDragging||racing.renderSettings.editing?.())return;const stage=setupStage(get('key',''),report,get('hqToken',''),get('hqLast',0));const opened=new Set([...panel.querySelectorAll('details[open] > summary')].map(x=>x.textContent));const wasClosed=panel.querySelector('.rrr-body')?.hidden??(stage==='done'||stage==='ineligible');panel.replaceChildren();const header=el('div');header.className='rrr-header';const heading=el('h2','\u{1F407} RENEGADE HQ');const gear=el('button','\u2699');gear.type='button';gear.setAttribute('aria-label','Settings');gear.hidden=stage==='api'||stage==='hq';gear.setAttribute('aria-expanded',String(settingsVisible));const toggle=el('button',wasClosed?'\u2304':'\u2303');toggle.setAttribute('aria-label','Expand or collapse tracker');toggle.type='button';toggle.setAttribute('aria-expanded',String(!wasClosed));const actions=el('div');actions.className='rrr-actions';actions.append(gear,toggle);const compactScore=el('span',report?previewLabel(reportPreview(report).subtotal)+' / 100':'— / 100');compactScore.className='rrr-compact-score';compactScore.hidden=!wasClosed;compactScore.setAttribute('aria-label','Weekly performance');enableDesktopDrag(heading);header.append(heading,compactScore,actions);panel.append(header);const body=el('div');body.className='rrr-body';body.hidden=wasClosed;toggle.onclick=()=>{body.hidden=!body.hidden;compactScore.hidden=!body.hidden;toggle.textContent=body.hidden?'\u2304':'\u2303';toggle.setAttribute('aria-expanded',String(!body.hidden));};panel.append(body);const settings=el('section');settings.className='rrr-section rrr-settings';settings.hidden=!settingsVisible;gear.onclick=()=>{body.hidden=false;compactScore.hidden=true;toggle.textContent='\u2303';toggle.setAttribute('aria-expanded','true');settingsVisible=!settingsVisible;gear.setAttribute('aria-expanded',String(settingsVisible));settings.hidden=!settingsVisible;const nav=body.querySelector('.rrr-nav');if(nav)nav.hidden=settingsVisible;for(const p of body.querySelectorAll('.rrr-pane'))p.hidden=settingsVisible||p.dataset.hqTab!==hqTab;};const input=el('input');input.type='password';input.placeholder='Paste Full Access API key';input.autocomplete='off';const save=el('button','Save & verify API key');save.onclick=()=>{if(input.value.trim()&&input.value.trim()!==get('key','')){generation++;closeShareableReport();clearHQ();set('status',null);set('history',[]);set('ocHistory',[]);del('eventContext');del('logCache');del('savedReport');del('playCache');del('stackEvidence');del('scoreHistory');del('memberDrafts');set('lastPoll',null);del('lastFullPoll');report=null;set('key',input.value.trim());input.value='';renderBadge();}refresh(true);};const forget=el('button','Remove key & local data');forget.onclick=()=>{generation++;closeShareableReport();clearHQ();for(const k of ['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen'])del(k);report=null;renderBadge();render();};if(stage==='api'){/* setup controls are shown above settings */}else{const advanced=el('details');advanced.append(el('summary','Change or remove API key'),input,save,forget);settings.append(advanced);}settings.append(el('p','Owner build | '+VERSION+' | Placement: '+(panel.dataset.placement||'waiting')),el('p','Auto-save: every minute while Torn is active. '+(report?.coverage?.asOf?'Data through '+new Date(report.coverage.asOf).toISOString().slice(11,16)+' TCT.':'')),Object.assign(el('p',progress),{id:'rrr-progress'}));const setup=el('div');setup.className='rrr-overview';if(stage==='api'){setup.append(el('h3','Step 1 of 2 — Connect Torn API'),el('p','Enter your Full Access API key.'),input,save,el('small','Step 2: Connect to HQ after verification.'),Object.assign(el('p',progress),{id:'rrr-setup-progress'}));body.append(setup);}else if(stage==='hq'){const consent=get('hqConsent',false)||Boolean(get('hqToken',''));const connect=el('button',consent?'Retry HQ connection':'Connect to HQ');connect.disabled=hqBusy;connect.onclick=()=>{if(hqBusy||!get('key',''))return;set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');hqStatus('Connecting HQ...');if(report)void syncHQ(report);refresh(true);render();};setup.append(el('h3','Step 2 of 2 — Connect to HQ'),el('p','✓ Torn API verified'),el('p','Your key is sent over HTTPS to HQ to verify identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity totals and timestamps are shared with authorized leadership. Disconnect stops future uploads; existing history remains.'),connect,Object.assign(el('p',get('hqStatus','')),{id:'rrr-setup-hq-status'}));body.append(setup);}renderDesktopSettings(settings);body.append(settings);if(stage==='api'||stage==='hq'){settingsVisible=false;settings.hidden=true;}else if(get('hqToken','')&&!get('hqVerifyConsent',false)){const verify=el('button','Enable automatic HQ verification');verify.onclick=()=>{set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');del('hqLast');refresh(true);render();};setup.append(el('p','To keep HQ connected, allow periodic Torn identity and faction checks. Your key is not stored by HQ.'),verify);body.append(setup);}if(get('key','')){const refreshButton=el('button','Refresh report');refreshButton.onclick=()=>refresh(true);try{renderReminderPrefs(settings);}catch(e){console.warn('RRR reminder settings unavailable');}try{racing.renderSettings(settings);}catch{}settings.append(refreshButton);renderHQ(settings);}if(!report)return;const {performance,member,leadership,events}=hqNavigation(body,isHQLeader(report.id));const overview=el('div');overview.className='rrr-overview';overview.append(el('p',report.name+' | '+(Date.parse(report.start)<windowFor(Date.now()).start?'Previous week · updating':report.status.startsWith('Cached')?'Saved report - updating':'Current week')),(()=>{const p=el('p','Weekly performance');p.append(infoButton('These bars represent faction minimums. Aim for 100+ by the end of Saturday (00:00 Sunday TCT). Play your way: falling short in a category can be offset by exceeding another. Going beyond your 1% share of designated wars or chains is one way to earn extra points. Missing data is not scored as zero. Scores include available categories; playtime uses matching synced snapshots.'));return p;})(),Object.assign(el('strong',previewLabel(reportPreview(report).subtotal)+' / 100'),{className:'rrr-score'}),el('small',reportPreview(report).resolvedWeight===100?'All categories available':reportPreview(report).resolvedWeight+'/100 category weight available'));const personalPace=scorePace(reportPreview(report).points,Date.parse(report.start)/1000,Date.parse(report.coverage?.asOf)/1000,Date.now()/1000);const paceText=el('small');paceText.append(paceMark(personalPace),document.createTextNode(' '+personalPace.label),infoButton(PACE_HELP));overview.append(paceText);performance.append(overview,hqMetric('Gym energy today',report.today?.gym,targetFor(windowFor(Date.now()).day,windowFor(Date.now()).day+DAY)),hqMetric('Gym energy this week',report.week?.gym,targetFor(Date.parse(report.start),Date.parse(report.cutoff))),hqMetric('Crime nerve today',report.today?.nerve,report.dailyNerveTarget));const note=el('p','Score uses available categories and full-week targets.');note.className='rrr-muted';const oc=Object.assign(el('span',(report.status.startsWith('Cached')?'Last known OC: ':'Current OC: ')+report.oc),{id:'rrr-current-oc'});oc.className='rrr-status';oc.dataset.state=report.oc;const donor=el('span',(report.status.startsWith('Cached')?'Last known donator: ':'Donator: ')+report.donator);donor.className='rrr-status';donor.dataset.state=report.donator;const statuses=el('div');statuses.className='rrr-statuses';statuses.append(oc,donor);performance.append(statuses);const credit=stackCredit(Date.parse(report.start),Date.parse(report.cutoff),stackRecords(report.id));if(credit>0)performance.append(el('small','Recorded stacking allowance: '+Math.floor(credit)+' E'));renderScoreCard(performance,report);renderMemberMenu(member,report);if(events){try{if(report.id===HQ_OWNER)chainWatch.mount(events)}catch{}try{hqCalendar.mount(events)}catch{renderMemberStackEvents(events)}try{racing.renderSettings.eventSetup(events);racing.renderPlanner(events);}catch(e){console.warn('RRR racing planner unavailable');}}if(isHQLeader(report.id)){{renderLeadership(leadership);const leader=leadership.lastElementChild;leader.dataset.member=String(report.id);leader.dataset.generation=String(generation);}}const detailsBox=el('details');detailsBox.append(el('summary','Reports and details'));settings.append(detailsBox);const pp=weeklyPace(report.week?.gym,Date.parse(report.coverage.asOf),Date.parse(report.start),Date.parse(report.cutoff));if(pp)detailsBox.append(el('p','Public full-week gym target: '+pp.target+' E | '+pp.remainingHours+' hours to Sunday 00:00 TCT'),el('p','Recorded gym pace: '+(pp.recordedAverage??'Pending')+' E/day | elapsed-time reference: '+pp.elapsedTarget+' E'),el('p','Gym E still needed: at most '+(pp.maximumRemaining??'Pending')+' E (lower-bound tracking; full-week illustration, tenure unverified).'));const hist=get('history',[]).filter(x=>x.id===report.id);if(hist.length){const details=el('details');details.append(el('summary','Previous weeks (recorded lower bounds)'));for(const h of hist)details.append(el('p',h.cutoff.slice(0,10)+' | Gym '+(h.gym??'Pending')+' | Nerve '+(h.nerve??'Pending')));detailsBox.append(details);}const ev=ocEvidence(report.ocObservations||[],Date.parse(report.previousWeek.start),Date.parse(report.previousWeek.cutoff));detailsBox.append(el('p','Activity log retrieval: '+report.coverage.pages+' pages | '+report.coverage.pagination+' | Log-derived totals are lower bounds until older coverage is complete.'));detailsBox.append(el('p','Last completed week OC samples: '+ev.enrolled+' enrolled / '+ev.notEnrolled+' not enrolled; historical compliance Pending independent verification.'));detailsBox.append(el('p','Playtime this week: '+(partialPlayLabel(report.playtime,Date.parse(report.start)/1000,report.id)||playLabel(currentPlaytime(report.playtime,Date.parse(report.start)/1000)))),el('p','Playtime last completed week: '+playLabel(report.playtime?.previous)),el('p','Explicit non-gym energy this week: '+(report.week?.outsideExplicit??'Pending')+' E (partial; attacks may be missing)'),el('p','OC enrollment evidence this week: '+ocHours(report.ocBackfill?.current)),el('p','OC enrollment evidence last week: '+ocHours(report.ocBackfill?.previous)),el('p','Total E, historical OC, event score and final score: Pending verification'));for(const [label,a,b] of [['This week',report.week,report.attackEvidence?.current],['Last completed week',report.previousWeek?.aggregates,report.attackEvidence?.previous]]){const d=el('details');d.append(el('summary',label+' - energy breakdown'));for(const line of energyEvidenceText(a,b))d.append(el('p',line));for(const c of b?.chainEvidence??[])d.append(el('p','Chain #'+c.id+' ('+c.length+' hits total): your '+c.hits+' hits / '+c.energy+' E; '+c.warOverlap+' E also ranked war.'));detailsBox.append(d);}const scores=el('details');scores.append(el('summary','Performance points breakdown'));for(const [label,a,donor] of [['This week',report.week,report.donator],['Last completed week',report.previousWeek?.aggregates,null]]){scores.append(el('p',label));for(const line of previewLines(reportPreview(report,label==='Last completed week')))scores.append(el('p',line));}detailsBox.append(scores);const exp=el('button','Export report (includes last completed week)');exp.onclick=()=>{if(!report||reportKey!==get('key','')||report.status.startsWith('Cached')){showProgress('Refresh report before exporting.');return;}const blob=new Blob([JSON.stringify(exportReport({...report,eventContext:(()=>{const c=get('eventContext',null);return c?.member===report.id?{...c.event,stackingReference:c.note}:null;})()}),null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='RRR-'+report.id+'-'+report.previousWeek.cutoff.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};detailsBox.append(exp);const copy=el('button','Show shareable text');copy.type='button';copy.onclick=()=>openShareableReport(report);detailsBox.append(copy);for(const d of panel.querySelectorAll('details'))if(opened.has(d.querySelector('summary')?.textContent))d.open=true;}
+function render(){if(!panel||desktopDragging||racing.renderSettings.editing?.())return;const stage=setupStage(get('key',''),report,get('hqToken',''),get('hqLast',0));const opened=new Set([...panel.querySelectorAll('details[open] > summary')].map(x=>x.textContent));const wasClosed=panel.querySelector('.rrr-body')?.hidden??(stage==='done'||stage==='ineligible');panel.replaceChildren();const header=el('div');header.className='rrr-header';const heading=el('h2','\u{1F407} RENEGADE HQ');const gear=el('button','\u2699');gear.type='button';gear.setAttribute('aria-label','Settings');gear.hidden=stage==='api'||stage==='hq';gear.setAttribute('aria-expanded',String(settingsVisible));const toggle=el('button',wasClosed?'\u2304':'\u2303');toggle.setAttribute('aria-label','Expand or collapse tracker');toggle.type='button';toggle.setAttribute('aria-expanded',String(!wasClosed));const actions=el('div');actions.className='rrr-actions';actions.append(gear,toggle);const compactScore=el('span',report?previewLabel(reportPreview(report).subtotal)+' / 100':'— / 100');compactScore.className='rrr-compact-score';compactScore.hidden=!wasClosed;compactScore.setAttribute('aria-label','Weekly performance');enableDesktopDrag(heading);header.append(heading,compactScore,actions);panel.append(header);const body=el('div');body.className='rrr-body';body.hidden=wasClosed;toggle.onclick=()=>{body.hidden=!body.hidden;compactScore.hidden=!body.hidden;toggle.textContent=body.hidden?'\u2304':'\u2303';toggle.setAttribute('aria-expanded',String(!body.hidden));};panel.append(body);const settings=el('section');settings.className='rrr-section rrr-settings';settings.hidden=!settingsVisible;gear.onclick=()=>{body.hidden=false;compactScore.hidden=true;toggle.textContent='\u2303';toggle.setAttribute('aria-expanded','true');settingsVisible=!settingsVisible;gear.setAttribute('aria-expanded',String(settingsVisible));settings.hidden=!settingsVisible;const nav=body.querySelector('.rrr-nav');if(nav)nav.hidden=settingsVisible;for(const p of body.querySelectorAll('.rrr-pane'))p.hidden=settingsVisible||p.dataset.hqTab!==hqTab;};const input=el('input');input.type='password';input.placeholder='Paste Full Access API key';input.autocomplete='off';const save=el('button','Save & verify API key');save.onclick=()=>{if(input.value.trim()&&input.value.trim()!==get('key','')){generation++;closeShareableReport();clearHQ();set('status',null);set('history',[]);set('ocHistory',[]);del('eventContext');del('logCache');del('savedReport');del('playCache');del('stackEvidence');del('scoreHistory');del('memberDrafts');set('lastPoll',null);del('lastFullPoll');report=null;set('key',input.value.trim());input.value='';renderBadge();}refresh(true);};const forget=el('button','Remove key & local data');forget.onclick=()=>{generation++;closeShareableReport();clearHQ();for(const k of ['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','watchHours','calLast','calPrefs','calTorn','calSeen'])del(k);report=null;renderBadge();render();};if(stage==='api'){/* setup controls are shown above settings */}else{const advanced=el('details');advanced.append(el('summary','Change or remove API key'),input,save,forget);settings.append(advanced);}settings.append(el('p','Owner build | '+VERSION+' | Placement: '+(panel.dataset.placement||'waiting')),el('p','Auto-save: every minute while Torn is active. '+(report?.coverage?.asOf?'Data through '+new Date(report.coverage.asOf).toISOString().slice(11,16)+' TCT.':'')),Object.assign(el('p',progress),{id:'rrr-progress'}));const setup=el('div');setup.className='rrr-overview';if(stage==='api'){setup.append(el('h3','Step 1 of 2 — Connect Torn API'),el('p','Enter your Full Access API key.'),input,save,el('small','Step 2: Connect to HQ after verification.'),Object.assign(el('p',progress),{id:'rrr-setup-progress'}));body.append(setup);}else if(stage==='hq'){const consent=get('hqConsent',false)||Boolean(get('hqToken',''));const connect=el('button',consent?'Retry HQ connection':'Connect to HQ');connect.disabled=hqBusy;connect.onclick=()=>{if(hqBusy||!get('key',''))return;set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');hqStatus('Connecting HQ...');if(report)void syncHQ(report);refresh(true);render();};setup.append(el('h3','Step 2 of 2 — Connect to HQ'),el('p','✓ Torn API verified'),el('p','Your key is sent over HTTPS to HQ to verify identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity totals and timestamps are shared with authorized leadership. Disconnect stops future uploads; existing history remains.'),connect,Object.assign(el('p',get('hqStatus','')),{id:'rrr-setup-hq-status'}));body.append(setup);}renderDesktopSettings(settings);body.append(settings);if(stage==='api'||stage==='hq'){settingsVisible=false;settings.hidden=true;}else if(get('hqToken','')&&!get('hqVerifyConsent',false)){const verify=el('button','Enable automatic HQ verification');verify.onclick=()=>{set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');del('hqLast');refresh(true);render();};setup.append(el('p','To keep HQ connected, allow periodic Torn identity and faction checks. Your key is not stored by HQ.'),verify);body.append(setup);}if(get('key','')){const refreshButton=el('button','Refresh report');refreshButton.onclick=()=>refresh(true);try{renderReminderPrefs(settings);}catch(e){console.warn('RRR reminder settings unavailable');}try{racing.renderSettings(settings);}catch{}settings.append(refreshButton);renderHQ(settings);}if(!report)return;const {performance,member,leadership,events}=hqNavigation(body,isHQLeader(report.id));const overview=el('div');overview.className='rrr-overview';overview.append(el('p',report.name+' | '+(Date.parse(report.start)<windowFor(Date.now()).start?'Previous week · updating':report.status.startsWith('Cached')?'Saved report - updating':'Current week')),(()=>{const p=el('p','Weekly performance');p.append(infoButton('These bars represent faction minimums. Aim for 100+ by the end of Saturday (00:00 Sunday TCT). Play your way: falling short in a category can be offset by exceeding another. Going beyond your 1% share of designated wars or chains is one way to earn extra points. Missing data is not scored as zero. Scores include available categories; playtime uses matching synced snapshots.'));return p;})(),Object.assign(el('strong',previewLabel(reportPreview(report).subtotal)+' / 100'),{className:'rrr-score'}),el('small',reportPreview(report).resolvedWeight===100?'All categories available':reportPreview(report).resolvedWeight+'/100 category weight available'));const personalPace=scorePace(reportPreview(report).points,Date.parse(report.start)/1000,Date.parse(report.coverage?.asOf)/1000,Date.now()/1000);const paceText=el('small');paceText.append(paceMark(personalPace),document.createTextNode(' '+personalPace.label),infoButton(PACE_HELP));overview.append(paceText);performance.append(overview,hqMetric('Gym energy today',report.today?.gym,targetFor(windowFor(Date.now()).day,windowFor(Date.now()).day+DAY)),hqMetric('Gym energy this week',report.week?.gym,targetFor(Date.parse(report.start),Date.parse(report.cutoff))),hqMetric('Crime nerve today',report.today?.nerve,report.dailyNerveTarget));const note=el('p','Score uses available categories and full-week targets.');note.className='rrr-muted';const oc=Object.assign(el('span',(report.status.startsWith('Cached')?'Last known OC: ':'Current OC: ')+report.oc),{id:'rrr-current-oc'});oc.className='rrr-status';oc.dataset.state=report.oc;const donor=el('span',(report.status.startsWith('Cached')?'Last known donator: ':'Donator: ')+report.donator);donor.className='rrr-status';donor.dataset.state=report.donator;const statuses=el('div');statuses.className='rrr-statuses';statuses.append(oc,donor);performance.append(statuses);const credit=stackCredit(Date.parse(report.start),Date.parse(report.cutoff),stackRecords(report.id));if(credit>0)performance.append(el('small','Recorded stacking allowance: '+Math.floor(credit)+' E'));renderScoreCard(performance,report);renderMemberMenu(member,report);if(events){try{if(report.id===HQ_OWNER)chainWatch.mount(events)}catch{}try{hqCalendar.mount(events)}catch{renderMemberStackEvents(events)}try{racing.renderSettings.eventSetup(events);racing.renderPlanner(events);}catch(e){console.warn('RRR racing planner unavailable');}}if(isHQLeader(report.id)){{renderLeadership(leadership);const leader=leadership.lastElementChild;leader.dataset.member=String(report.id);leader.dataset.generation=String(generation);}}const detailsBox=el('details');detailsBox.append(el('summary','Reports and details'));settings.append(detailsBox);const pp=weeklyPace(report.week?.gym,Date.parse(report.coverage.asOf),Date.parse(report.start),Date.parse(report.cutoff));if(pp)detailsBox.append(el('p','Public full-week gym target: '+pp.target+' E | '+pp.remainingHours+' hours to Sunday 00:00 TCT'),el('p','Recorded gym pace: '+(pp.recordedAverage??'Pending')+' E/day | elapsed-time reference: '+pp.elapsedTarget+' E'),el('p','Gym E still needed: at most '+(pp.maximumRemaining??'Pending')+' E (lower-bound tracking; full-week illustration, tenure unverified).'));const hist=get('history',[]).filter(x=>x.id===report.id);if(hist.length){const details=el('details');details.append(el('summary','Previous weeks (recorded lower bounds)'));for(const h of hist)details.append(el('p',h.cutoff.slice(0,10)+' | Gym '+(h.gym??'Pending')+' | Nerve '+(h.nerve??'Pending')));detailsBox.append(details);}const ev=ocEvidence(report.ocObservations||[],Date.parse(report.previousWeek.start),Date.parse(report.previousWeek.cutoff));detailsBox.append(el('p','Activity log retrieval: '+report.coverage.pages+' pages | '+report.coverage.pagination+' | Log-derived totals are lower bounds until older coverage is complete.'));detailsBox.append(el('p','Last completed week OC samples: '+ev.enrolled+' enrolled / '+ev.notEnrolled+' not enrolled; historical compliance Pending independent verification.'));detailsBox.append(el('p','Playtime this week: '+(partialPlayLabel(report.playtime,Date.parse(report.start)/1000,report.id)||playLabel(currentPlaytime(report.playtime,Date.parse(report.start)/1000)))),el('p','Playtime last completed week: '+playLabel(report.playtime?.previous)),el('p','Explicit non-gym energy this week: '+(report.week?.outsideExplicit??'Pending')+' E (partial; attacks may be missing)'),el('p','OC enrollment evidence this week: '+ocHours(report.ocBackfill?.current)),el('p','OC enrollment evidence last week: '+ocHours(report.ocBackfill?.previous)),el('p','Total E, historical OC, event score and final score: Pending verification'));for(const [label,a,b] of [['This week',report.week,report.attackEvidence?.current],['Last completed week',report.previousWeek?.aggregates,report.attackEvidence?.previous]]){const d=el('details');d.append(el('summary',label+' - energy breakdown'));for(const line of energyEvidenceText(a,b))d.append(el('p',line));for(const c of b?.chainEvidence??[])d.append(el('p','Chain #'+c.id+' ('+c.length+' hits total): your '+c.hits+' hits / '+c.energy+' E; '+c.warOverlap+' E also ranked war.'));detailsBox.append(d);}const scores=el('details');scores.append(el('summary','Performance points breakdown'));for(const [label,a,donor] of [['This week',report.week,report.donator],['Last completed week',report.previousWeek?.aggregates,null]]){scores.append(el('p',label));for(const line of previewLines(reportPreview(report,label==='Last completed week')))scores.append(el('p',line));}detailsBox.append(scores);const exp=el('button','Export report (includes last completed week)');exp.onclick=()=>{if(!report||reportKey!==get('key','')||report.status.startsWith('Cached')){showProgress('Refresh report before exporting.');return;}const blob=new Blob([JSON.stringify(exportReport({...report,eventContext:(()=>{const c=get('eventContext',null);return c?.member===report.id?{...c.event,stackingReference:c.note}:null;})()}),null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='RRR-'+report.id+'-'+report.previousWeek.cutoff.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};detailsBox.append(exp);const copy=el('button','Show shareable text');copy.type='button';copy.onclick=()=>openShareableReport(report);detailsBox.append(copy);for(const d of panel.querySelectorAll('details'))if(opened.has(d.querySelector('summary')?.textContent))d.open=true;}
 function cacheRows(rows,start,end){const map=new Map();for(const x of rows||[]){if(!x||(typeof x.id!=='string'&&!Number.isSafeInteger(x.id))||!Number.isFinite(x.timestamp)||x.timestamp<start||x.timestamp>end)continue;const t=x.details?.title??x.title??'';if(typeof t!=='string')continue;const gym=/^gym train/i.test(t),crime=/^crime\b/i.test(t),od=/^(?:drug overdose|overdose on |overdosed on |stack overdose)/i.test(t);const explicit=number(x.data?.energy_used);const other=!gym&&!crime&&explicit!==null&&explicit>0; if(!gym&&!crime&&!other&&!od)continue;const category=/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';map.set(x.id,{id:x.id,timestamp:x.timestamp,details:{title:od?'Stack overdose':gym?'Gym train':other?'Other energy: '+category:'Crime'},data:od?{}:gym?{energy_used:number(x.data?.energy_used)??number(x.data?.energy)}:other?{energy_used:explicit,attack_id:positiveId(x.data?.attack_id)??positiveId(x.data?.log),defender_id:positiveId(x.data?.defender_id)??positiveId(x.data?.defender?.id)??positiveId(x.data?.defender),attack_code:attackCode(x.data?.attack_code)??attackCode(x.data?.log)}:{nerve:number(x.data?.nerve)}});}return [...map.values()];}
 // Schema 5 stores normalized rows. Normalize only newly fetched overlap; never
 // evict older observations merely because this fetch covers a shorter window.
@@ -1727,8 +1727,197 @@ function watchCoach(){
  return {sample,gap,pace,summary:()=>entries.length?'TCT · This session only'+(minimum==null?'':' · Shortest primary warning '+minimum+'s')+'\n'+entries.join('\n'):''};
 }
 
+function watchHoursPlan(event,revision,profile={},exception=null){
+ const {eventId,start,end,state}=event;
+ if(!eventId||state!=='confirmed'||!Number.isSafeInteger(revision)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||end<=start||end-start>31*86400)throw Error('Confirm the event and its dates first');
+ const zone=profile.zone||'UTC';
+ const fmt=new Intl.DateTimeFormat('en-US',{timeZone:zone,weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'});
+ const override=exception?.eventId===eventId&&exception.start===start&&exception.end===end?exception:null;
+ const windows=override?.windows??profile.windows??[];
+ if(!Array.isArray(windows)||windows.some(w=>![w.day,w.from,w.to].every(Number.isInteger)||w.day<0||w.day>6||w.from<0||w.from>1439||w.to<0||w.to>1440||w.from===w.to))throw Error('Invalid hours');
+ function available(t){
+  const p=Object.fromEntries(fmt.formatToParts(t*1000).map(x=>[x.type,x.value]));
+  const d=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(p.weekday),m=Number(p.hour)*60+Number(p.minute);
+  return windows.some(w=>w.from<w.to?w.day===d&&m>=w.from&&m<w.to:
+   w.day===d&&m>=w.from||(w.day+1)%7===d&&m<w.to);
+ }
+ const rows=[];
+ for(let at=start;at<end;at+=3600){
+  const until=Math.min(at+3600,end);
+  let hint=override?.unavailable?'unavailable':!windows.length?'unknown':'usual';
+  // Walk actual instants, including both occurrences of a repeated local hour.
+  if(hint==='usual')for(let s=at;s<until;s+=60-s%60)if(!available(s)){hint='outside';break}
+  rows.push({at,until,local:fmt.format(at*1000),tct:new Date(at*1000).toISOString().slice(0,16),hint});
+ }
+ return {eventId,revision,start,end,rows};
+}
+function watchHoursPanel(permitted){
+ const box=el('details'),body=el('div'),key='watchHours';
+ box.append(el('summary','My usual hours · private preview'),body);
+ const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+ function read(){
+  const p=get(key,null);
+  return p?.actor===HQ_OWNER&&p.faction===FACTION?p:{zone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',windows:[]};
+ }
+ function next(){
+  const p=watchPlan(get('calLast',null),Date.now()/1000,HQ_OWNER,FACTION);
+  return p?.eventId&&p.end?{...p}:null;
+ }
+ const tag=p=>JSON.stringify([p?.eventId,p?.start,p?.end]);
+ function edit(){
+  body.replaceChildren();if(!permitted())return;
+  const pref=read(),event=next(),zone=el('input'),rows=el('div'),msg=el('p'),preview=el('div');
+  const btn=(parent,label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;b.style.cssText='margin:3px;padding:9px';parent.append(b)};
+  const field=(parent,name,input)=>{const l=el('label',name+' ');l.append(input);parent.append(l);input.style.cssText='max-width:100%;min-width:0;box-sizing:border-box;padding:6px;font-size:16px'};
+  zone.value=pref.zone;field(body,'Time zone (e.g. America/Detroit)',zone);
+  btn(body,'TCT',()=>zone.value='UTC');btn(body,'Device time',()=>zone.value=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC');
+  body.append(el('p','Private on this device. An earlier end means overnight. Leave blank for no preference.'),rows);
+  const inputs=new Map(),clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+  function add(w){
+   const line=el('div'),day=el('select'),from=el('input'),to=el('input');
+   for(const d of days)day.append(el('option',d));
+   day.selectedIndex=w.day;from.type=to.type='time';from.value=clock(w.from);to.value=clock(w.to);
+   field(line,'Day',day);field(line,'From',from);field(line,'To',to);
+   btn(line,'Remove',()=>{inputs.delete(line);line.remove()});rows.append(line);inputs.set(line,{day,from,to});
+  }
+  pref.windows.forEach(add);btn(body,'Add window',()=>add({day:1,from:1080,to:1320}));
+  const skip=el('input');skip.type='checkbox';
+  if(event){
+   skip.checked=pref.skip===tag(event);
+   body.append(el('p',event.title+' · '+new Date(event.start*1000).toISOString().slice(0,16).replace('T',' ')+' TCT'));
+   field(body,'Unavailable for this chain only',skip);
+  }
+  function show(p){
+   preview.replaceChildren();
+   if(!event){preview.append(el('p','Open Events to refresh. Preview needs a confirmed chain with an end time.'));return}
+   const board=watchHoursPlan(event,0,p,p.skip===tag(event)?{...event,unavailable:true}:null);
+   const matches=board.rows.filter(r=>r.hint==='usual');
+   preview.append(el('p',p.skip===tag(event)?'Unavailable for this chain':!p.windows.length?'No hours set':matches.length+' of '+board.rows.length+' slots fit your saved hours. No shifts booked.'));
+   const fmt=new Intl.DateTimeFormat('en-US',{timeZone:p.zone,weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'});
+   for(const r of matches){
+    const end=new Date(r.until*1000).toISOString().slice(0,16).replace('T',' ');
+    preview.append(el('p',r.tct.replace('T',' ')+' – '+end+' TCT · '+r.local+' – '+fmt.format(r.until*1000)));
+   }
+  }
+  btn(body,'Save hours',()=>{
+   if(!permitted()){body.replaceChildren();return}
+   if(tag(event)!==tag(next())){msg.textContent='Calendar changed. Reopen My usual hours.';preview.replaceChildren();return}
+   try{
+    const minutes=i=>i.value?Number(i.value.slice(0,2))*60+Number(i.value.slice(3,5)):NaN;
+    const windows=[...inputs.values()].map(i=>({day:i.day.selectedIndex,from:minutes(i.from),to:minutes(i.to)}));
+    const tz=zone.value.trim();
+    const p={actor:HQ_OWNER,faction:FACTION,zone:/^(tct|utc)$/i.test(tz)?'UTC':tz,windows,skip:event?(skip.checked?tag(event):null):pref.skip};
+    if(!tz)throw Error();
+    watchHoursPlan({state:'confirmed',eventId:'validate',start:1,end:2},0,p);
+    show(p);set(key,p);msg.textContent='Saved on this device.';
+   }catch{msg.textContent='Check the time zone and enter different start and end times for each window.'}
+  });
+  body.append(msg,preview);show(pref);
+ }
+ box.ontoggle=()=>{if(box.open)try{edit()}catch{body.replaceChildren(el('p','Shift preview unavailable.'))}else body.replaceChildren()};
+ return box;
+}
+
+function watchShiftBoard(permitted){
+ const box=el('details'),status=el('p'),controls=el('div'),list=el('div');
+ box.append(el('summary','Hourly shift board'),status,controls,list);
+ status.setAttribute('aria-live','polite');
+ let practice=false,rabbit=1,gaps=false,seq=0,timer,busy=false,last='',selected='',expanded=0;
+ const roles=['primary','backup'],stamp=t=>new Date(t*1000).toISOString().slice(0,16).replace('T',' ');
+ const name=id=>practice?'Drill '+['','A','B','C'][id]:id===HQ_OWNER?'You':'#'+id;
+ const active=()=>box.open&&box.isConnected&&box.closest('details[open]')===box&&!box.parentElement?.closest('details:not([open]),[hidden]')&&!document.hidden&&permitted();
+ function button(host,text,fn){
+  const b=el('button',text);b.type='button';b.style.cssText='padding:9px;margin:3px;max-width:100%';b.onclick=()=>{if(active()&&!busy)fn()};host.append(b);
+ }
+ function menus(events){
+  controls.replaceChildren();
+  if(events.length>1){
+   const sel=el('select');sel.style.maxWidth='100%';sel.setAttribute('aria-label','Choose chain');
+   for(const e of events){const o=el('option',stamp(e.start)+' '+e.title);o.value=e.eventId;sel.append(o)}
+   sel.value=selected;sel.onchange=()=>{if(!busy){selected=sel.value;expanded=0;sync()}};controls.append(sel);
+  }
+  button(controls,'Refresh',()=>sync('read',{},true));
+  button(controls,practice?'Return to shared board':'Practice on one phone',()=>{practice=!practice;rabbit=1;gaps=false;expanded=0;sync()});
+  if(practice){
+   for(const i of [1,2,3])button(controls,(rabbit===i?'✓ ':'')+name(i),()=>{rabbit=i;sync()});
+   button(controls,'Reset practice',()=>sync('reset',{version:currentVersion}));
+  }
+  button(controls,gaps?'All hours':'Gaps only',()=>{gaps=!gaps;sync()});
+ }
+ let currentVersion=0;
+ function paint(e,b){
+  const pref=get('watchHours',null),profile=pref?.actor===HQ_OWNER&&pref.faction===FACTION?pref:{zone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'};
+  const skip=profile.skip===JSON.stringify([e.eventId,e.start,e.end]);
+  const rows=watchHoursPlan(e,e.revision||0,profile,skip?{...e,unavailable:true}:null).rows.filter(r=>r.until>b.server);
+  const local=new Intl.DateTimeFormat('en-US',{timeZone:profile.zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'});
+  let missing=0,relief=0;
+  list.replaceChildren();
+  for(const r of rows){
+   const at=r.at,row=b.seats[at]||{},seats=Object.values(row),n=seats.length,open=seats.some(x=>x.open),mine=seats.some(x=>x.id===b.actor);
+   if(n<2)missing++;
+   if(open)relief++;
+   if(gaps&&n===2&&!open)continue;
+   const d=el('details'),head=el('summary',stamp(at)+' – '+stamp(r.until).slice(11)+' TCT · '+n+'/2'+(open?' · Relief needed':'')+(mine?' · Yours':''));
+   head.style.cssText='padding:10px 0;color:'+(open||n<2?'#ffc86a':'#61d699');
+   d.append(head,el('p',r.local+' – '+local.format(r.until*1000)+(r.hint==='usual'?' · Usual hours':r.hint==='unavailable'?' · Marked unavailable':'')));
+   d.open=expanded===at;d.ontoggle=()=>{if(d.isConnected){if(d.open)expanded=at;else if(expanded===at)expanded=0}};
+   for(const role of roles){
+    const seat=row[role],line=el('div'),label=role==='primary'?'Primary':'Backup';
+    line.append(el('strong',label+' · '+(seat?name(seat.id)+(seat.from?' · Took over from '+name(seat.from):'')+(seat.checked?' · Checked in '+stamp(seat.checked)+' TCT':' · Scheduled')+(seat.open?' · Awaiting relief':''):'Open')));
+    const action=(title,key)=>button(line,title,()=>sync(key,{at,role,version:b.version}));
+    if(!seat&&!mine)action('Volunteer as '+role,'join');
+    if(seat?.id===b.actor){
+     if(at-300<=b.server&&!seat.checked)action('Check in','check');
+     if(seat.open)action('Cancel request','cancel');else action('Request relief','offer');
+     button(line,'Withdraw',()=>{if(confirm('Leave this role open without waiting for relief?'))sync('leave',{at,role,version:b.version})});
+    }else if(seat?.open&&!mine)action('Accept handoff','accept');
+    d.append(line);
+   }
+   list.append(d);
+  }
+  status.textContent=(practice?'PRACTICE · '+name(rabbit)+' · Simulated volunteers only':'Shared · Owner access only')+' — '+e.title+' · '+missing+' of '+rows.length+' slots short · '+relief+' awaiting relief. Scheduled coverage only. Check-ins do not guarantee readiness. Updated '+stamp(b.server)+' TCT.';
+ }
+ async function sync(action='read',args={},refresh=false,auto=false){
+  if(!active()){resume();return}if(busy)return;
+  const ticket=++seq,token=get('hqToken',''),gen=generation;
+  const valid=()=>ticket===seq&&active()&&gen===generation&&token===get('hqToken','');
+  busy=true;clearTimeout(timer);
+  if(!auto){list.replaceChildren();controls.replaceChildren();last='';status.textContent='Checking shift board…'}
+  try{
+   if(refresh)await hqCalendar.read();
+   if(!valid()){if(ticket===seq)resume();return}
+   const c=get('calLast',null),t=Date.now()/1000;
+   const events=c?.actorId===HQ_OWNER&&c.faction===FACTION&&c.until>t?c.events.filter(e=>e.kind==='chain'&&e.state==='confirmed'&&e.end>t&&e.end>e.start&&e.eventId).sort((a,b)=>a.start-b.start):[];
+   if(!selected)selected=events[0]?.eventId;
+   const e=events.find(x=>x.eventId===selected);
+   if(!e||!token)throw Error('calendar');
+   const event={eventId:e.eventId,start:e.start,end:e.end,revision:e.revision||0};
+   const tag=JSON.stringify(event);
+   if(action!=='read'&&tag!==shown)throw Error('HTTP 409');
+   const b=await hqRequest('POST',token,{mode:'shifts',practice,rabbit,...event,action,...args},HQ_URL.replace('/v1/beta/report','/v1/owner/chain'));
+   if(!valid()){if(ticket===seq)resume();return}
+   if(b.actor!==(practice?rabbit:HQ_OWNER)||b.practice!==practice||!b.seats||!Number.isSafeInteger(b.version)||!Number.isSafeInteger(b.server))throw Error();
+   const key=JSON.stringify([tag,b.version,Math.floor(b.server/60),events.map(x=>x.eventId)]);
+   if(key!==last){shown=tag;currentVersion=b.version;menus(events);paint(e,b);last=key}
+  }catch(err){
+   if(!valid()){if(ticket===seq)resume();return}
+   list.replaceChildren();controls.replaceChildren();last='';selected='';
+   status.textContent=err.message==='calendar'?'Refresh for a confirmed chain with a start and end time.':err.message==='HTTP 409'?'Shift or calendar changed. Refresh and reconfirm.':'Shift board unavailable. Coverage unknown. Refresh before retrying.';
+   button(controls,'Refresh',()=>sync('read',{},true));return;
+  }finally{if(ticket===seq)busy=false}
+  if(valid())timer=setTimeout(()=>sync('read',{},false,true),30000);
+ }
+ let shown='';
+ function resume(){
+  clearTimeout(timer);seq++;busy=false;last='';list.replaceChildren();controls.replaceChildren();status.textContent='';
+  if(active())sync('read',{},true);
+ }
+ box.ontoggle=resume;document.addEventListener('visibilitychange',resume);window.addEventListener('pageshow',resume);
+ return {box,resume};
+}
+
 const chainWatch=(()=>{
- let coach=watchCoach(),recap,log,coverage,draft,linkOffer='',gapAlert=false;
+ let shifts,coach=watchCoach(),recap,log,coverage,draft,linkOffer='',gapAlert=false;
  const calendar=t=>watchPlan(get('calLast',null),t,HQ_OWNER,FACTION);
  function recapText(){
   const text=coach.summary();recap.hidden=!text;
@@ -1903,13 +2092,14 @@ const chainWatch=(()=>{
     const b=buttons[a]=el('button',label);b.type='button';b.style.cssText='margin:4px;padding:10px';b.onclick=()=>act(a);root.append(b);
    }
    recap=el('details');log=el('div');log.style.cssText='white-space:pre-wrap;font-size:13px;line-height:1.6';
-   recap.append(el('summary','Session recap'),log);root.append(recap,draft);
+   recap.append(el('summary','Session recap'),log);shifts=watchShiftBoard(permitted);root.append(recap,draft,shifts.box,watchHoursPanel(permitted));root.ontoggle=shifts.resume;
    document.addEventListener('visibilitychange',tick);
    window.addEventListener('pagehide',()=>{reset();draw()});
   }
   host.append(root);draw();
+  if(shifts?.box.open&&!shifts.box.children[1].textContent)queueMicrotask(shifts.resume);
  }
- return {mount};
+ return {mount,resumeBoard:()=>shifts?.resume()};
 })();
 
 const hqCalendar=(()=>{
@@ -3395,7 +3585,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['key','status','ocPause','ocWar','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
+const keys=['key','status','ocPause','ocWar','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','watchHours','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
