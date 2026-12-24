@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.79
+// @version      1.0.90
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.79', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.90', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -899,7 +899,7 @@ GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-T
 });}
 let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
-function clearHQ(){hqCalendar.reset();del('calLast');try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
+function clearHQ(){del('hqRenewAttempt');del('hqUploadedWeek');hqCalendar.reset();del('calLast');try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
 function playUploadStamp(payload){
  if(!payload||!Number.isSafeInteger(payload.weekStart))return null;
  const from=payload.weekStart,valid=(to,seconds)=>Number.isSafeInteger(to)&&to>from&&to<=from+604800&&number(seconds)!==null&&seconds<=to-from;
@@ -911,12 +911,69 @@ function hasNewPlayUpload(payload,last){
  const p=playUploadStamp(payload);
  return Boolean(p&&(!last||p.id!==last.id||p.from!==last.from||(p.to!==null&&(last.to==null||p.to>last.to||p.to===last.to&&p.seconds!==last.seconds))||(p.liveTo!==null&&(last.liveTo==null||p.liveTo>=last.liveTo&&p.liveSeconds!==last.liveSeconds))));
 }
-async function syncHQ(r){
-let token=get('hqToken','');let payload=hqPayload(r,false,get('hqLiveCapability',null)===r?.id);const now=Date.now(),epoch=generation;
-if((!token&&!get('hqConsent',false))||hqBusy||nativeFailed||reportKey!==get('key','')||(get('hqUploadVersion','')===VERSION&&now-(get('hqLast',0)||0)<HQ_HOUR&&!hasNewPlayUpload(payload,get('hqPlayUpload',null)))||now-(get('hqAttempt',0)||0)<300000)return;
-hqBusy=true;set('hqAttempt',now);hqStatus('HQ sync: sending private aggregate...');
-try{if(!token||get('hqVerifyConsent',false)&&now/1000+3600>Number(get('hqExpiry',0))){const key=get('key','');const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');if(epoch!==generation||key!==get('key','')||(!get('hqConsent',false)&&!get('hqToken','')))return;if(data.id!==r.id||typeof data.token!=='string')throw Error('Registration failed');token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt)||now/1000+3600);set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt)||now/1000+900,checkedAt:Date.now()});}if(payload){try{const capability=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;if(capability.id===r.id){if(capability.capabilities?.livePlaytimeV1===true)set('hqLiveCapability',r.id);else del('hqLiveCapability');payload=hqPayload(r,capability.capabilities?.energyPoints===true,capability.capabilities?.livePlaytimeV1===true);}}catch{if(epoch!==generation||token!==get('hqToken',''))return;}}if(!payload){del('hqAttempt');hqStatus('HQ connected; collecting first report.');return;}const ack=await hqRequest('POST',token,payload);if(ack.accepted!==true)throw Error('report not accepted');if(epoch===generation&&token===get('hqToken','')){set('hqLast',Date.now());set('hqUploadVersion',VERSION);const playStamp=playUploadStamp(payload);if(playStamp)set('hqPlayUpload',playStamp);sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());}}
-catch(e){if(epoch===generation&&token===get('hqToken','')&&/HTTP (401|403)/.test(e?.message||'')){del('hqExpiry');del('hqRole');del('sharedHQ');del('hqCohorts');del('hqLivePlayScores');del('hqLiveCapability');}if(epoch===generation&&token===get('hqToken',''))hqStatus('HQ upload failed: '+hqError(e)+'; retry in at least 5 minutes.');}finally{hqBusy=false;if(epoch===generation&&panel?.querySelector('#rrr-setup-hq-status'))render();}
+function deniedHQ(e){return /^HTTP (401|403)$/.test(e?.message||'');}
+function invalidateHQ(){
+ for(const k of ['hqExpiry','hqRole','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability'])del(k);
+}
+function verificationDue(now){
+ const expiry=Number(get('hqExpiry',0));
+ return !get('hqToken','')||!Number.isFinite(expiry)||expiry<=now/1000+12*3600;
+}
+async function syncHQ(r,recover=false){
+ let token=get('hqToken','');
+ const key=get('key',''),epoch=generation,now=Date.now(),week=windowFor(now).start/1000;
+ const active=()=>!nativeFailed&&epoch===generation&&key===get('key','')&&token===get('hqToken','')&&report?.id===r.id;
+ const consent=()=>get('hqVerifyConsent',false)===true&&get('hqConsent',false)===true;
+ if(!key||!r||r.faction!==FACTION||!active()||reportKey!==key||document.hidden||hqBusy||(!token&&!consent()))return;
+ const renewal=recover||!token||consent()&&verificationDue(now);
+ const currentPayload=(energy,live)=>{const p=hqPayload(r,energy,live);return p?.weekStart===windowFor(Date.now()).start/1000?p:null;};
+ let payload=currentPayload(false,get('hqLiveCapability',null)===r.id);
+ if(!renewal&&get('hqUploadedWeek',null)===week&&get('hqUploadVersion','')===VERSION&&now-get('hqLast',0)<HQ_HOUR&&!hasNewPlayUpload(payload,get('hqPlayUpload',null)))return;
+ if(now-get('hqAttempt',0)<300000&&!recover&&!renewal||renewal&&now-get('hqRenewAttempt',0)<300000)return;
+ hqBusy=true;set('hqAttempt',now);
+ let renewed=false;
+ async function renew(){
+  if(!active()||!consent()||renewed||document.hidden||Date.now()-get('hqRenewAttempt',0)<300000)return false;
+  renewed=true;set('hqRenewAttempt',Date.now());hqStatus('Checking HQ membership…');
+  const data=await hqRequest('POST',key,{},HQ_URL.replace('/report','/register'),'Torn');
+  if(!active()||!consent())return false;
+  if(data.id!==r.id||!data.token||typeof data.token!=='string'||!['leader','member'].includes(data.role)||!(Number(data.expiresAt)>Date.now()/1000))throw Error('Registration failed');
+  token=data.token;set('hqToken',token);set('hqExpiry',Number(data.expiresAt));
+  set('hqRole',{id:r.id,role:data.role,expiresAt:Number(data.expiresAt),checkedAt:Date.now()});
+  if(data.role!=='leader'){del('sharedHQ');}
+  sharedAttempt=0;return true;
+ }
+ try{
+  if(renewal&&!await renew()){if(active()&&!consent())hqStatus('Open HQ connection and enable automatic membership verification.');return;}
+  for(let attempt=0;attempt<2&&active();attempt++){
+   try{
+    if(!payload){del('hqAttempt');hqStatus('HQ connected · awaiting a current report');if(renewed)void refreshShared(true);return;}
+    hqStatus('Sending HQ report…');
+    const cap=await hqRequest('GET',token);
+    if(!active())return;
+    if(cap.id!==r.id)throw Error('Account mismatch');
+    const live=cap.capabilities?.livePlaytimeV1===true;
+    if(live)set('hqLiveCapability',r.id);else del('hqLiveCapability');
+    payload=currentPayload(cap.capabilities?.energyPoints===true,live);
+    if(!payload){del('hqAttempt');return;}
+    const ack=await hqRequest('POST',token,payload);
+    if(!active())return;
+    if(ack.accepted!==true)throw Error('report not accepted');
+    set('hqLast',Date.now());set('hqUploadedWeek',payload.weekStart);set('hqUploadVersion',VERSION);
+    const stamp=playUploadStamp(payload);if(stamp)set('hqPlayUpload',stamp);
+    sharedAttempt=0;void refreshShared(true);hqStatus('HQ sync: saved '+new Date().toISOString());return;
+   }catch(e){
+    if(!active())return;
+    if(!deniedHQ(e))throw e;
+    invalidateHQ();
+    if(!await renew())throw e;
+   }
+  }
+ }catch(e){
+  if(!active())return;
+  if(deniedHQ(e))invalidateHQ();
+  hqStatus(deniedHQ(e)?(consent()?'HQ verification failed. Check your key and faction membership. Retry in 5 minutes.':'Open HQ connection and enable automatic membership verification.'):'HQ upload failed: '+hqError(e)+' · retry in 5 minutes.');
+ }finally{hqBusy=false;if(epoch===generation&&panel?.querySelector('#rrr-setup-hq-status'))render();}
 }
 function renderHQ(settings){
 if(!positiveId(report?.id)||report.faction!==FACTION)return;
@@ -2452,7 +2509,9 @@ renderSettings.calView=(id,m)=>{
 return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan,noteRacingProfile};
 })();
 
-function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();void refreshShared();void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
+function autoRefresh(){try{racing.tick();}catch{}if(document.hidden||!get('key',''))return;void refreshStacking();
+if(report&&!hqBusy&&get('hqConsent',false)&&get('hqVerifyConsent',false)&&verificationDue(Date.now()))void syncHQ(report);
+if(!hqBusy)void refreshShared();void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);if(canFullPoll(get('lastFullPoll',null),Date.now()))refresh(false,false);else refresh(false,true);}
 async function loadPdaKeys(bridge,keys,target){
  // Bound bridge concurrency; commit a batch only after all reads succeed.
  for(let i=0;i<keys.length;i+=4){
@@ -2471,7 +2530,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
+const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
