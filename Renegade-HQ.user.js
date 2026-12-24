@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.100
+// @version      1.0.101
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.100', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.101', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1407,7 +1407,8 @@ function armory95(){
    diagnostic=msg='';
    const gaps=cats.filter(c=>loaded[c].incomplete);
    summary=(personal?'Personal':'Faction')+' scan finished · '+cats.reduce((sum,c)=>sum+loaded[c].rows.length,0)+' UIDs · '+time(stamp())+'.';
-   if(gaps.length)summary+=' Incomplete data for '+gaps.join(', ')+'.';
+   if(!personal&&gaps.length&&gaps.every(c=>tailOnly(loaded[c])))summary+=' Inventory end unconfirmed. Observed items only.';
+   else if(gaps.length)summary+=' Incomplete data for '+gaps.join(', ')+'.';
    if(missing)summary+=' Missing details for '+missing+' items.';
   }catch(err){if(epoch===e){
    msg='';diagnostic='Scan incomplete · '+stage+' · '+reason(err)+'.';
@@ -1476,8 +1477,21 @@ function armory95(){
    p.append(d);button(p,'Reset practice',()=>{if(window.confirm('Erase sample history and reset the practice board?')){del(key);selected.clear();msg='';draw()}});
   }
  }
+ function tailOnly(s){
+  return s?.uncertainEnd&&Object.keys(s.issues).length===1&&s.issues['end unconfirmed after consecutive empty pages']===3;
+ }
+ function factionEvidence(){
+  if(!categories.every(c=>fresh(loaded[c],5)&&!partial[c]))return '';
+  const scans=categories.map(c=>loaded[c]),rows=scans.flatMap(s=>s.rows);
+  if(new Set(rows.map(x=>x.uid)).size!==rows.length)return '';
+  if(scans.every(s=>!s.incomplete))return 'full';
+  return scans.every(s=>s.at===scans[0].at&&(!s.incomplete||tailOnly(s)))?'observed':'';
+ }
+ function disputed(x){
+  return slots.some(c=>loaded[c]?.rows.some(y=>y.uid===x.uid&&y.at>=x.at&&(!y.issued||y.base!==x.base)));
+ }
  function live(p){
-  const full=categories.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c]);
+  const evidence=factionEvidence(),full=evidence==='full';
   const all=cats=>cats.flatMap(c=>loaded[c]?.rows||[]);
   const faction=all(categories),mine=all(slots);
   const detail=x=>fresh(info[x.uid],60)&&info[x.uid].base===x.base?{...info[x.uid],slot:x.slot}:null;
@@ -1539,8 +1553,9 @@ function armory95(){
    p.append(el('div','Private UID watchlist · '+count),el('small','Track from Personal gear or Leadership to check a deposit, loan and return. Only selected observations are saved locally. A missing UID cannot prove withdrawal.'));
    for(const [uid,events] of Object.entries(watch)){
     const a=card(p,events[0].name+' #'+uid);
-    for(const event of events.slice(-6))a.append(el('small',time(event.at)+' · '+event.holder));
-    const latest=[...faction,...mine].find(x=>String(x.uid)===uid);a.append(el('small',latest?'Latest scan · '+latest.holder+' · '+time(latest.at):'No current match'));
+    for(const event of events.slice(-6))a.append(el('small',time(event.at)+' · '+event.holder+(event.partial?' · observed in partial scan':'')));
+    const hits=faction.filter(x=>String(x.uid)===uid),latest=hits[0]||mine.find(x=>String(x.uid)===uid);
+    a.append(el('small',hits.length>1||(hits.length&&disputed(latest))?'Conflicting readings. Check in Torn.':latest?'Last seen · '+latest.holder+' · '+time(latest.at):'No current match'));
     button(a,'Forget trace',()=>{const w=get('armoryTrace95',{});delete w[uid];set('armoryTrace95',w);draw()});
    }
    return;
@@ -1561,9 +1576,10 @@ function armory95(){
     const a=card(results,label(x));
     a.append(el('small',(fresh(x,5)?'':'Last seen · ')+x.holder+' · '+time(x.at)),el('div',d?describe(d):'Details pending'));
     if(why)a.append(el('small',(previewOnly?'Preview · ':'')+why));
-    if(view===2&&full&&unique(faction)&&!watch[x.uid])button(a,'Track this UID locally',()=>{
+    if(view===2&&evidence&&!disputed(x)&&!watch[x.uid])button(a,full?'Track this UID locally':'Watch observed UID',()=>{
+     if(factionEvidence()!==evidence||disputed(x)||!categories.some(c=>loaded[c]?.rows.includes(x))){msg='Check the latest scan first.';draw();return}
      if(!fresh(x,5)){msg='Refresh inventory first.';draw();return}
-     const w=get('armoryTrace95',{});if(!w[x.uid])w[x.uid]=[x];set('armoryTrace95',w);draw();
+     const w=get('armoryTrace95',{});if(!w[x.uid])w[x.uid]=[full?x:{...x,partial:true}];msg="Saved locally. See My contributed gear.";set('armoryTrace95',w);draw();
     });
    }
    if(!total)results.append(el('small','No matching gear in this scan.'));
@@ -1572,17 +1588,19 @@ function armory95(){
   input.oninput=()=>{filter=input.value;list()};list();
  }
  function trace(){
-  if(!categories.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c]))return;
+  const evidence=factionEvidence();
+  if(!evidence)return;
   const w=get('armoryTrace95',{}),rows=categories.flatMap(c=>loaded[c]?.rows||[]);
   let dirty=false;
   for(const [uid,events] of Object.entries(w)){
    const matches=rows.filter(x=>String(x.uid)===uid),last=events.at(-1);
-   if(!matches.length&&slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c])){
+   if(evidence==="full"&&!matches.length&&slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c])){
     const mine=slots.flatMap(c=>loaded[c]?.rows||[]).filter(x=>String(x.uid)===uid&&!x.issued&&fresh(x,5));
     if(mine.length===1)matches.push(mine[0]);
    }
    if(matches.length!==1||matches[0].base!==last.base||!fresh(matches[0],5)||matches[0].at<=last.at||matches[0].holder===last.holder)continue;
-   events.push(matches[0]);dirty=true;
+   if(rows.includes(matches[0])&&disputed(matches[0]))continue;
+   events.push(evidence==='full'?matches[0]:{...matches[0],partial:true});dirty=true;
   }
   if(dirty)set('armoryTrace95',w);
  }
