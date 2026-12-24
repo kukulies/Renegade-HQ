@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.98
+// @version      1.0.99
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.98', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.99', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1210,23 +1210,30 @@ function armory95(){
  const id=x=>Number.isSafeInteger(x)&&x>0, stamp=()=>Date.now(), minute=60000;
  const policies=['Not for loan','Missions only','Free to use'], categories=['weapons','armor'], slots=['Primary','Secondary','Melee','Defensive'];
  function inventory(pages,mine,cat){
-  const rows=new Map(),bad=new Set(),times=[];let incomplete=false;
+  const rows=new Map(),bad=new Set(),times=[],issues={};
+  const flag=(name,n=1)=>{issues[name]=(issues[name]||0)+n};
   for(const p of pages){
    const list=mine?p.inventory?.items:p.inventory,t=mine?p.inventory?.timestamp:p.inventory_timestamp;
    if(!Array.isArray(list)||!id(t))throw Error('Unexpected inventory response');
    times.push(t*1000);
    for(const r of list){
+    if(!r||!id(r.id)||!id(r.amount)){flag('invalid rows');continue}
     const ids=mine?[r.uid]:r.uids;
-    if(!Array.isArray(ids)||!id(r.id)||!id(r.amount)||ids.length!==r.amount){incomplete=true;continue}
+    if(!Array.isArray(ids)){flag('missing UID list');continue}
+    if(ids.length<r.amount)flag('unlisted UIDs',r.amount-ids.length);
+    if(ids.length>r.amount){flag('excess IDs in row');for(const uid of ids){bad.add(uid);rows.delete(uid)}continue}
     for(const uid of ids){
-     if(!id(uid)||rows.has(uid)||bad.has(uid)){incomplete=true;rows.delete(uid);bad.add(uid);continue}
+     if(!id(uid)){flag('invalid or missing UIDs');continue}
+     if(rows.has(uid)||bad.has(uid)){flag('duplicate UIDs');rows.delete(uid);bad.add(uid);continue}
      const holder=mine?'Personal inventory':r.loaned===null?'In armory':id(r.loaned?.id)?String(r.loaned.name)+' ['+r.loaned.id+']':'Unknown';
-     if(holder==='Unknown')incomplete=true;
+     if(holder==='Unknown')flag('unknown borrowers');
      rows.set(uid,{uid,base:r.id,name:String(r.name),slot:mine?cat:r.type,holder,equipped:r.equipped===true,issued:r.faction_owned===true,at:t*1000});
     }
    }
   }
-  return {rows:[...rows.values()],at:Math.min(...times),incomplete:incomplete||new Set(times).size!==1};
+  if(new Set(times).size!==1)flag('different snapshot times');
+  if(!times.length)flag('no pages');
+  return {rows:[...rows.values()],at:Math.min(...times),issues,incomplete:Object.keys(issues).length>0};
  }
  function details(data){
   const a=data.itemdetails;
@@ -1372,7 +1379,9 @@ function armory95(){
     pages.push(p);
     if(more){partial[cat]=pages;queue.push(cat);continue}
     loaded[cat]={...inventory(pages,personal,cat),pages:pages.length};
-    if(!lines.length&&next)loaded[cat].incomplete=true;
+    if(!lines.length&&next){
+     loaded[cat].issues['empty page with a next link']=1;loaded[cat].incomplete=true;
+    }
     delete partial[cat];
    }
    stage='Tracking selected UIDs';trace();
@@ -1459,12 +1468,22 @@ function armory95(){
   }
  }
  function live(p){
-  const full=categories.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete);
+  const full=categories.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c]);
   const all=cats=>cats.flatMap(c=>loaded[c]?.rows||[]);
   const faction=all(categories),mine=all(slots);
   const detail=x=>fresh(info[x.uid],60)&&info[x.uid].base===x.base?{...info[x.uid],slot:x.slot}:null;
   const unique=(xs)=>new Set(xs.map(x=>x.uid)).size===xs.length;
-  const ready=full&&unique(faction)&&unique(mine)&&fresh(equipped,5)&&!equipped.incomplete&&slots.every(c=>fresh(loaded[c],15)&&!loaded[c].incomplete)&&mine.every(detail)&&equipped.rows.every(x=>!['Weapon','Defensive',...slots].includes(x.slot)||mine.some(y=>y.uid===x.uid&&y.equipped&&y.base===x.base))&&mine.every(y=>!y.equipped||equipped.rows.some(x=>x.uid===y.uid));
+  // Compare historical stats only. Never infer a loan, a withdrawal or ownership from this preview.
+  const recent=categories.every(c=>fresh(loaded[c],15)&&!partial[c]);
+  const consistent=equipped&&!equipped.incomplete&&unique(mine)&&equipped.rows.every(x=>!['Weapon','Defensive',...slots].includes(x.slot)||mine.some(y=>y.uid===x.uid&&y.equipped&&y.base===x.base))&&mine.every(y=>!y.equipped||equipped.rows.some(x=>x.uid===y.uid));
+  const reason=!equipped?'Tap Scan my inventory & equipment to compare stats.':
+   !recent?'Refresh faction gear for a recent snapshot.':
+   !fresh(equipped,5)||!slots.every(c=>fresh(loaded[c],15)&&!partial[c])?'Refresh personal gear and equipment.':
+   !consistent?'Equipped gear and personal inventory disagree. Check again after Torn refreshes.':
+   !unique(faction)?'Conflicting faction UIDs. Compare again after a fresh scan.':'';
+  const ready=!reason;
+  const usable=slot=>slots.includes(slot)&&!loaded[slot]?.incomplete&&mine.filter(y=>y.slot===slot).every(detail);
+  const previewOnly=!full||!unique(faction)||slots.some(c=>!usable(c));
   p.append(el('small','Read only · loans and returns stay in Torn. Only tracked UIDs are saved locally. Ownership and sharing permission are unverified.'));
   if(pending){
    const stop=el('button','Pause scan');stop.type='button';
@@ -1478,7 +1497,10 @@ function armory95(){
   button(p,'Scan faction gear',()=>read(false));
   for(const [cat,pages] of Object.entries(partial))p.append(el('small',cat+' · '+pages.length+(pages.length===1?' page':' pages')+' read · incomplete'));
   if(!view)button(p,'Scan my inventory & equipment',()=>read(true));
-  for(const [cat,s] of Object.entries(loaded))p.append(el('small',cat+' · '+s.rows.length+' UIDs · '+time(s.at)+(s.incomplete?' · incomplete':'')+(fresh(s,slots.includes(cat)?15:5)?'':' · stale')));
+  for(const [cat,s] of Object.entries(loaded)){
+   p.append(el('small',cat+' · '+s.rows.length+' UIDs · '+time(s.at)+(s.incomplete?' · incomplete':'')+(fresh(s,slots.includes(cat)?15:5)?'':' · stale')));
+   if(s.incomplete)p.append(el('small',Object.entries(s.issues).map(([name,n])=>name+' ('+n+')').join(' · ')));
+  }
   if(!view&&equipped){
    const d=el('details');d.append(el('summary','Worn gear · '+time(equipped.at)));
    for(const r of equipped.rows)d.append(el('small',label(r)+' · '+describe(r)));
@@ -1493,8 +1515,9 @@ function armory95(){
   }
   if(!view&&faction.length){
    if(ready&&faction.some(x=>!detail(x)))p.append(el('small','Only items with details are compared. Scan again for missing details.'));
-   if(!ready)p.append(el('div','Comparison paused. Both scans need fresh, complete and consistent readings.'));
+   if(!ready)p.append(el('div',reason));
    else{
+    if(previewOnly)p.append(el('div','Partial stat preview · available items may have changed. Check Torn before borrowing.'));
     const picker=el('select');picker.setAttribute('aria-label','Preferred bonus');
     const perks=[...new Set(faction.map(detail).filter(Boolean).flatMap(x=>x.perks.map(b=>b.name)))].sort();
     for(const t of ['',...perks]){const o=el('option',t||'Compare raw stats');o.value=t;picker.append(o)}
@@ -1518,7 +1541,7 @@ function armory95(){
   function list(limit=15){
    results.replaceChildren();let total=0;
    const options=faction.filter(x=>[label(x),x.holder].join(' ').toLowerCase().includes(filter.trim().toLowerCase())).map(x=>{
-    const d=detail(x),why=!view&&ready&&d&&x.holder==='In armory'?compare(d,mine.map(detail),focus):'';
+    const d=detail(x),why=!view&&ready&&d&&x.holder==='In armory'?(usable(x.slot)?compare(d,mine.filter(y=>y.slot===x.slot).map(detail),focus):'Missing comparison data'):'';
     return {x,d,why};
    }).filter(({x,why})=>view||x.holder==='In armory'&&why!=='Already matched or better');
    const rank=r=>r.why.startsWith('Stronger')?0:r.why==='Stat upgrade'?1:2;
@@ -1526,8 +1549,8 @@ function armory95(){
    for(const {x,d,why} of options){
     if(++total>limit)break;
     const a=card(results,label(x));
-    a.append(el('small',x.holder+' · '+time(x.at)),el('div',d?describe(d):'Details pending'));
-    if(why)a.append(el('small',why));
+    a.append(el('small',(fresh(x,5)?'':'Last seen · ')+x.holder+' · '+time(x.at)),el('div',d?describe(d):'Details pending'));
+    if(why)a.append(el('small',(previewOnly?'Preview · ':'')+why));
     if(view===2&&full&&unique(faction)&&!watch[x.uid])button(a,'Track this UID locally',()=>{
      if(!fresh(x,5)){msg='Refresh inventory first.';draw();return}
      const w=get('armoryTrace95',{});if(!w[x.uid])w[x.uid]=[x];set('armoryTrace95',w);draw();
@@ -1539,11 +1562,12 @@ function armory95(){
   input.oninput=()=>{filter=input.value;list()};list();
  }
  function trace(){
+  if(!categories.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c]))return;
   const w=get('armoryTrace95',{}),rows=categories.flatMap(c=>loaded[c]?.rows||[]);
   let dirty=false;
   for(const [uid,events] of Object.entries(w)){
    const matches=rows.filter(x=>String(x.uid)===uid),last=events.at(-1);
-   if(!matches.length&&categories.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete)){
+   if(!matches.length&&slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c])){
     const mine=slots.flatMap(c=>loaded[c]?.rows||[]).filter(x=>String(x.uid)===uid&&!x.issued&&fresh(x,5));
     if(mine.length===1)matches.push(mine[0]);
    }
