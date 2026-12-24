@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.97
+// @version      1.0.98
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.97', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.98', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1278,16 +1278,15 @@ function armory95(){
   }
   return copy;
  }
- let partial={},diagnostic="",usage=[],lastScan=0,lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
+ let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){epoch++;root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
  async function read(personal){
   if(!allowed()||pending||demo||document.hidden)return;
-  if(stamp()-lastScan<5000){msg='Wait five seconds between scans.';draw();return}
-  lastScan=stamp();
+  activeScan=personal;paused=null;summary='';
   const e=epoch,g=generation,k=reportKey;
-  const ok=()=>epoch===e&&generation===g&&allowed()&&!document.hidden&&reportKey===k;
+  const ok=()=>epoch===e&&generation===g&&allowed()&&reportKey===k;
   pending=true;diagnostic='';msg='Checking Torn…';draw();
   let stage='Opening armory';
   function reason(err){
@@ -1297,12 +1296,19 @@ function armory95(){
    if(['Connection timed out','Connection failed','Unexpected inventory response','Missing inventory list','Missing snapshot time','Unexpected equipment list','Missing item details','Inventory changed during scan','Paused','Unapproved API endpoint','Invalid gear selection','Repeated inventory page','Invalid next page','Page safety limit'].includes(t))return t;
    return err?.name==='SyntaxError'?'Unreadable API response':'Unexpected response or processing error';
   }
-  usage=usage.filter(t=>stamp()-t<minute);
-  let budget=Math.min(14,28-usage.length);
-  if(budget<=0){pending=false;msg='Armory scan limit reached. Try again in one minute.';draw();return}
+  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   async function request(path,cursor){
-   if(!ok()||--budget<0)throw Error('Paused');
-   usage.push(stamp());const a=await (cursor===undefined?api(path,k):apiAt(path,k,cursor));if(!ok())throw Error('Paused');return a;
+   // One outstanding request. Sleeping tabs never build up catch-up credit.
+   if(inFlight)await inFlight.catch(()=>{});
+   while(ok()&&(document.hidden||stamp()<nextRequest)){
+    await sleep(document.hidden?1000:Math.min(2250,nextRequest-stamp()));
+   }
+   if(!ok())throw Error('Paused');
+   nextRequest=stamp()+2250;
+   inFlight=Promise.resolve(cursor===undefined?api(path,k):apiAt(path,k,cursor));
+   let a;try{a=await inFlight}finally{inFlight=null}
+   if(!ok())throw Error('Paused');
+   return a;
   }
   try{
    if(!personal&&!/(?:^|[?&])sub=(?:weapons|armou?r)(?:&|$)/i.test(location.hash)){
@@ -1318,17 +1324,15 @@ function armory95(){
    }
    const cats=personal?slots:categories,limit=personal?250:100,ttl=personal?15:5;
    // Alternate categories so a long weapons list cannot starve armor.
-   const queue=cats.filter(cat=>!fresh(loaded[cat],ttl));
+   const queue=cats.filter(cat=>partial[cat]||!fresh(loaded[cat],ttl));
+   const restarted=new Set();
    while(queue.length){
     const cat=queue.shift();
-    if(!budget){msg='Inventory in progress. Tap the same scan again to continue.';return}
     let pages=partial[cat]||[];
     const snapshot=p=>personal?p.inventory?.timestamp:p.inventory_timestamp;
-    if(pages.length&&!fresh({at:pages.started},ttl)){delete partial[cat];pages=[]}
-    if(!pages.length)pages.started=stamp();
     const i=pages.length;
     stage=(personal?'Personal ':'Faction ')+cat+' · page '+(i+1);
-    msg='Checking '+stage;draw();
+    msg='Checking '+stage+' · continuing automatically';draw();
     if(i>=100)throw Error('Page safety limit');
     const offset=pages.nextOffset??0;
     const endpoint='/v2/'+(personal?'user':'faction')+'/inventory';
@@ -1336,20 +1340,25 @@ function armory95(){
     const list=q=>personal?q.inventory?.items:q.inventory,lines=list(p);
     if(!Array.isArray(lines))throw Error('Missing inventory list');
     if(!id(snapshot(p)))throw Error('Missing snapshot time');
-    if(i&&snapshot(p)!==snapshot(pages[0])){delete partial[cat];throw Error('Inventory changed during scan')}
-    if(i&&lines.length&&JSON.stringify(list(pages[i-1]))===JSON.stringify(lines)){delete partial[cat];throw Error('Repeated inventory page')}
+    if(i&&snapshot(p)!==snapshot(pages[0])){
+     delete partial[cat];
+     if(restarted.has(cat))throw Error('Inventory changed during scan');
+     restarted.add(cat);diagnostic='Torn updated '+cat+'. Rechecking that category once.';
+     queue.unshift(cat);continue;
+    }
+    if(i&&lines.length&&pages.some(prev=>JSON.stringify(list(prev))===JSON.stringify(lines)))throw Error('Repeated inventory page');
     // A grouped inventory may return fewer rows than requested. Only take a
     // numeric cursor from Torn. Never reuse a supplied URL or its credentials.
     const next=p._metadata?.links?.next,total=p._metadata?.total;
     let more=false,advance=offset+limit;
-    if(next){
+    if(lines.length&&next){
      let parsed;
      try{parsed=new URL(next,'https://api.torn.com'+endpoint)}catch{}
      const value=parsed?.searchParams.get('offset');
      if(parsed?.origin!=='https://api.torn.com'||parsed.pathname!==endpoint||parsed.searchParams.getAll('offset').length!==1||
         (parsed.searchParams.has('cat')&&parsed.searchParams.get('cat').toLowerCase()!==cat.toLowerCase())||
         !/^[1-9]\d{0,4}$/.test(value)||Number(value)<=offset||Number(value)>limit*99){
-      delete partial[cat];throw Error('Invalid next page');
+      throw Error('Invalid next page');
      }
      advance=Number(value);more=true;
     }else if(next===undefined){
@@ -1362,20 +1371,26 @@ function armory95(){
     pages.nextOffset=advance;
     pages.push(p);
     if(more){partial[cat]=pages;queue.push(cat);continue}
-    loaded[cat]=inventory(pages,personal,cat);delete partial[cat];
+    loaded[cat]={...inventory(pages,personal,cat),pages:pages.length};
+    if(!lines.length&&next)loaded[cat].incomplete=true;
+    delete partial[cat];
    }
    stage='Tracking selected UIDs';trace();
    let batchNo=0,missing=0;
-   const uids=[...new Set([...(personal?slots:[]),...categories,...(personal?[]:slots)].flatMap(c=>loaded[c]?.rows.map(x=>x.uid)||[]))].filter(uid=>!fresh(info[uid],60));
-   while(uids.length&&budget>0){
-    stage='Item details · batch '+(++batchNo);const batch=uids.splice(0,25);
+   const uids=[...new Set(cats.flatMap(c=>loaded[c]?.rows.map(x=>x.uid)||[]))].filter(uid=>!fresh(info[uid],60));
+   const batches=Math.ceil(uids.length/25);
+   while(uids.length){
+    stage='Item details · batch '+(++batchNo)+' of '+batches;msg=stage+' · continuing automatically';draw();const batch=uids.splice(0,25);
     const result=details(await request('/v2/torn/'+batch.join(',')+'/itemdetails'));
     for(const x of result)if(batch.includes(x.uid))info[x.uid]=x;
     missing+=batch.filter(uid=>!info[uid]||!fresh(info[uid],60)).length;
     if(!result.length)throw Error('Missing item details');
    }
-   msg=uids.length?'More details available. Tap scan again to continue.':'Scan finished. Torn snapshots can lag behind native loans.';
-   if(missing)msg+=' Missing details for '+missing+' items.';
+   diagnostic=msg='';
+   const gaps=cats.filter(c=>loaded[c].incomplete);
+   summary=(personal?'Personal':'Faction')+' scan finished · '+cats.reduce((sum,c)=>sum+loaded[c].rows.length,0)+' UIDs · '+time(stamp())+'.';
+   if(gaps.length)summary+=' Incomplete data for '+gaps.join(', ')+'.';
+   if(missing)summary+=' Missing details for '+missing+' items.';
   }catch(err){if(epoch===e){
    msg='';diagnostic='Scan incomplete · '+stage+' · '+reason(err)+'.';
   }}
@@ -1451,6 +1466,15 @@ function armory95(){
   const unique=(xs)=>new Set(xs.map(x=>x.uid)).size===xs.length;
   const ready=full&&unique(faction)&&unique(mine)&&fresh(equipped,5)&&!equipped.incomplete&&slots.every(c=>fresh(loaded[c],15)&&!loaded[c].incomplete)&&mine.every(detail)&&equipped.rows.every(x=>!['Weapon','Defensive',...slots].includes(x.slot)||mine.some(y=>y.uid===x.uid&&y.equipped&&y.base===x.base))&&mine.every(y=>!y.equipped||equipped.rows.some(x=>x.uid===y.uid));
   p.append(el('small','Read only · loans and returns stay in Torn. Only tracked UIDs are saved locally. Ownership and sharing permission are unverified.'));
+  if(pending){
+   const stop=el('button','Pause scan');stop.type='button';
+   stop.onclick=()=>{if(pending&&allowed()){epoch++;pending=false;paused=activeScan;msg='Scan paused. Progress kept in this tab.';draw()}};
+   p.append(stop);
+   for(const [cat,pages] of Object.entries(partial))p.append(el('small',cat+' · '+pages.length+' pages read'));
+   for(const [cat,s] of Object.entries(loaded))p.append(el('small',cat+' · '+s.rows.length+' UIDs · '+time(s.at)));
+   return;
+  }
+  if(paused!==null)button(p,'Resume scan',()=>read(paused));
   button(p,'Scan faction gear',()=>read(false));
   for(const [cat,pages] of Object.entries(partial))p.append(el('small',cat+' · '+pages.length+(pages.length===1?' page':' pages')+' read · incomplete'));
   if(!view)button(p,'Scan my inventory & equipment',()=>read(true));
@@ -1531,12 +1555,13 @@ function armory95(){
  function draw(){
   if(!root||!allowed())return;
   lastDraw=stamp();const p=root.lastElementChild;p.replaceChildren();
-  button(p,'Live scans',()=>{demo=false;view=0;filter=msg='';draw();return read(false)},!demo);
+  button(p,'Live scans',()=>{demo=false;view=0;filter=msg='';draw();if(!summary&&paused===null)return read(false)},!demo);
   button(p,'Practice',()=>{demo=true;view=0;msg='';draw()},demo);
   if(demo)p.append(el('div','Practice only · sample gear · nothing sent to members'));
   const bar=el('div');p.append(bar);
   ['Upgrades for me','My contributed gear','Leadership'].forEach((t,i)=>button(bar,t,()=>{view=i;msg=filter='';draw()},i===view));
   if(!demo&&diagnostic)p.append(el('div',diagnostic));
+  if(!demo&&summary)p.append(el('strong',summary));
   if(msg){const status=el('small',msg);status.setAttribute('role','status');p.append(status)}
   else if(!demo&&!diagnostic&&!Object.keys(loaded).length)p.append(el('small','Tap Live scans to check faction weapons and armor. Personal gear is optional.'));
   if(demo)practice(p);else live(p);
