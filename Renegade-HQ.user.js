@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.122
+// @version      1.0.123
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.122', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.123', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2097,9 +2097,12 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(msg?.startsWith('Could not locate this exact item'))msg='';
   const hint=pages114.get(x.uid);
   let switching=false,switched=false,hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
-  const indicator=head.lastElementChild;
+  const indicator=head.lastElementChild,holder=head.querySelector('.rhq-holder'),original=holder?.textContent;
+  const category=cat==='armor'?'Armor':'Weapons';
+  const progress=text=>{if(holder)holder.textContent=text};
+  progress('Finding in '+category+'…');
   indicator.textContent=head.parentElement?.classList.contains('rhq-mine')?'…':'Finding…';indicator.style.fontSize='.85em';head.setAttribute('aria-busy','true');
-  const finish=()=>{indicator.textContent='›';indicator.style.fontSize='1.4em';head.removeAttribute('aria-busy')};
+  const finish=()=>{progress(original);indicator.textContent='›';indicator.style.fontSize='1.4em';head.removeAttribute('aria-busy')};
   // Rows grow when HQ adds lending controls. Follow layout shifts briefly, then leave scrolling to the player.
   let settleUntil=0,expires=0,center=0,manual=false;
   const inputs=['pointerdown','touchstart','wheel','keydown'];
@@ -2128,7 +2131,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const fingerprint=d=>d?.cat===cat?[...d.list.children].map(li=>li.querySelector('.img-wrap')?.getAttribute('data-armoryid')).join(','):'';
   const fail=()=>{
    stop();
-   const note='Could not locate this exact item. Check the armory filters or refresh gear.';
+   const blocked=expected!==null&&previous&&fingerprint(nativeRows())===previous;
+   const note='Could not locate this exact item. '+(blocked?category+' stayed on the same page. Open page '+(Math.floor(expected/50)+1)+' and retry.':'Check the armory filters or refresh gear.');
    if(canRead()){readerMsg=note;showReader111()}else{msg=note;draw()}
   };
   let expected=null,rewinding=false,forward=false;
@@ -2139,36 +2143,55 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const root=data.list.closest('#faction-armoury'),wrap=scope(data);
    const links=new Map();
    let current=null,prev=null,next=null;
-   const nodes=root.querySelectorAll('.pagination a,.pagination button[type=button],.pagination [role=button],.pagination .page-number,.pagination [aria-current=page],.pagination .active,.pagination .current,a[rel=next],a[rel=prev],a[href^="#/tab=armoury&"]');
+   const containers='.pagination,.pagination-wrap,.pagination-wrapper,[role=navigation][aria-label*="pagin" i]';
+   const controls='a,button[type=button],[role=button],.page-number,.page-next,.page-prev,[aria-current=page],.active,.current';
+   const nodes=new Set(root.querySelectorAll('a[rel=next],a[rel=prev],a[href*="tab=armoury"][href*="start="]'));
+   for(const box of root.querySelectorAll(containers))for(const n of box.querySelectorAll(controls))nodes.add(n);
    for(const n of nodes){
     if(!n.getClientRects().length||n.closest('.item-list,.item-action,.items-footer,form,[data-rhq104],#inventory-container,[hidden],[aria-hidden=true]'))continue;
     const parent=n.closest('.armoury-armour-wrap,.armoury-armor-wrap,.armoury-weapons-wrap');
     if(parent&&parent!==wrap)continue;
     const href=n.getAttribute('href')||'';
-    const route=route115(href);
-    const routed=href.startsWith('#/')&&route.armory&&route.sub===cat&&route.start!==null;
+    let hash=href;
+    if(href&&!href.startsWith('#')){
+     let url;
+     try{url=new URL(href,'https://www.torn.com/factions.php')}catch{continue}
+     if(!['https://www.torn.com','https://torn.com'].includes(url.origin)||url.pathname!=='/factions.php'||[...url.searchParams].some(([k,v])=>k!=='step'||v!=='your'))continue;
+     hash=url.hash;
+    }
+    const route=route115(hash);
+    const routed=hash.startsWith('#/')&&route.armory&&route.sub===cat&&route.start!==null;
     if(href&&href!=='#'&&!routed)continue;
-    if(!n.closest('.pagination')&&!n.matches('[rel=next],[rel=prev]')&&(!routed||!/[&?]start=/.test(href)||!wrap.contains(n)))continue;
+    if(!n.closest(containers)&&!n.matches('[rel=next],[rel=prev]')&&(!routed||!/[&?]start=/.test(hash)))continue;
     const title=(n.getAttribute('aria-label')||n.title||n.textContent).trim();
     const number=/^(?:page\s+)?([1-9]\d{0,2})$/i.exec(title);
     const offset=routed?route.start:number?(Number(number[1])-1)*50:null;
-    if(n.closest('[aria-current=page],.pagination .active,.pagination .current,.pagination .page-number.active')){
+    if(n.closest('[aria-current=page],.page-number.active,.page-number.current,.pagination .active,.pagination .current')){
      if(offset!==null)current=offset;
      continue;
     }
-    if(n.disabled||n.closest('.disabled,[aria-disabled=true]')||!n.matches('a,button[type=button],[role=button],.page-number')||n.closest('button:not([type=button])'))continue;
+    if(n.disabled||n.closest('.disabled,[aria-disabled=true]')||!n.matches('a,button[type=button],[role=button],span.page-number,div.page-number,li.page-number,span.page-next,span.page-prev')||n.closest('button:not([type=button])'))continue;
     if(offset!==null&&offset<=5000)links.set(offset,n);
     else if(n.matches('.next,.page-next,[rel=next]')||/^(next( page)?|›|»)$/i.test(title))next=n;
     else if(n.matches('.prev,.page-prev,[rel=prev]')||/^(prev(ious)?( page)?|‹|«)$/i.test(title))prev=n;
    }
    return {links,current,prev,next};
   }
+  let retryPage=null;
+  function navigate123(control){
+   // Allow the site's pager handlers without navigating the entire PDA webview.
+   const block=e=>e.preventDefault();
+   if(control.matches('a[href]:not([href^="#/"])'))control.addEventListener('click',block,{once:true});
+   try{control.click()}finally{control.removeEventListener('click',block)}
+  }
   function go(start,data,control){
    expected=start;
    if(++hops>20||!Number.isSafeInteger(start)||start<0||start>5000)return fail();
    previous=fingerprint(data);tries=0;
-   if(control)control.click();
-   if((!control||control.getAttribute('href')?.startsWith('#/'))&&page114(cat)!==start){
+   progress('Finding in '+category+' · page '+(Math.floor(start/50)+1)+'…');
+   retryPage={start,from:pager122(data).current??page114(cat)??0,control};
+   if(control)navigate123(control);
+   if((!control||control.getAttribute('href')?.includes('#/'))&&page114(cat)!==start){
     const nativeSub=cat==='armor'&&/[&?]sub=armor(?:&|$)/i.test(location.hash)?'armor':sub;
     location.hash='#/tab=armoury&start='+start+'&sub='+nativeSub;
    }
@@ -2219,6 +2242,15 @@ function view111(stock,marks,actor,mission,now,leader=false){
     timer=setTimeout(seek,300);return;
    }
    if(!key||key===previous||!data.items.length){
+    // A hash change alone is not proof that Torn loaded the next 50 items.
+    if(key&&key===previous&&retryPage&&tries>=2){
+     const {links,next,prev,current}=pager122(data);
+     const {start:target,from}=retryPage;
+     const control=links.get(target)||(current===target?null:target===from+50?next:target===from-50?prev:null);
+     if(control&&control!==retryPage.control&&(!retryPage.control||!retryPage.control.isConnected)){
+      go(target,data,control);retryPage=null;return;
+     }
+    }
     if(++tries>=24)return fail();
     timer=setTimeout(seek,300);return;
    }
