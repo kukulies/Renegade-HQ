@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.126
+// @version      1.0.127
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.126', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.127', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2130,16 +2130,15 @@ function view111(stock,marks,actor,mission,now,leader=false){
   clearMarker=stop;
   const fingerprint=d=>d?.cat===cat?[...d.list.children].map(li=>li.querySelector('.img-wrap')?.getAttribute('data-armoryid')).join(','):'';
   let lastMethod='category',retried=false;
-  const revealed126=new Set();
+  const galleryLinks=new WeakSet();
   const fail=()=>{
    const blocked=expected!==null&&previous&&fingerprint(nativeRows())===previous;
    const note='Could not locate this exact item. '+(blocked?category+' stayed on the same page. Open page '+(Math.floor(expected/50)+1)+' and retry.':'Check the armory filters or refresh gear.');
    const list=nativeRows();
    if(mode==='mine'&&holder&&head.isConnected&&blocked&&list){
     const p=pager122(list);
-    if(revealed126.size)head.scrollIntoView({block:'center',behavior:'instant'});
     stop();
-    progress('Page did not change · '+list.items.length+' rows · '+lastMethod+(retried?' retried':'')+' · '+p.links.size+' links'+(p.next?' + next':'')+' · v126 '+p.trace+' · Open '+category+' page '+(Math.floor(expected/50)+1)+' within 30s');
+    progress('Page did not change · '+list.items.length+' rows · '+lastMethod+(retried?' retried':'')+' · '+p.links.size+' links'+(p.next?' + next':'')+' · v127 '+p.trace+' · Open '+category+' page '+(Math.floor(expected/50)+1)+' within 30s');
     // A manual page change can still finish this search without a second HQ tap.
     const until=stamp()+30000;
     let polls=0;
@@ -2169,6 +2168,37 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const root=data.list.closest('#faction-armoury'),wrap=scope(data);
    const links=new Map();
    let current=null,prev=null,next=null;
+   // Torn PDA's gallery uses numbered anchors with delegated click handlers.
+   // Use the visible page number. Never follow or reconstruct a gallery href.
+   const gallery='.gallery-wrapper.pagination';
+   const bars=[...root.querySelectorAll(gallery)];
+   const sibling=root.nextElementSibling;
+   if(sibling?.matches(gallery))bars.push(sibling);
+   for(const bar of bars){
+    if(!bar.getClientRects().length||bar.closest('.item-list,.item-action,[data-rhq104],#inventory-container,[hidden],[aria-hidden=true]'))continue;
+    const parent=bar.closest('.armoury-armour-wrap,.armoury-armor-wrap,.armoury-weapons-wrap');
+    if(parent&&parent!==wrap)continue;
+    const pages=[...bar.querySelectorAll('a.page-number.page-show')].filter(n=>n.getClientRects().length&&/^[1-9]\d{0,2}$/.test(n.textContent.trim()));
+    if(!pages.length||pages.length>15)continue;
+    const active=bar.querySelector('.page-number.active,.page-number.current,.page-number.selected,.page-number.page-active,.page-number.page-number-active,.page-number[aria-current=page],.page-number[aria-current=true]');
+    const here=Number(active?.textContent.trim());
+    current=Number.isInteger(here)&&here>0&&here<=101?(here-1)*50:null;
+    for(const n of pages){
+     const offset=(Number(n.textContent.trim())-1)*50;
+     if(offset===current||offset>5000||n.closest('.disabled,[aria-disabled=true],[hidden],[aria-hidden=true],button,label,.item-action,[data-rhq104]')||n.matches('[download],[target]'))continue;
+     const raw=(n.getAttribute('href')||'').trim();
+     if(!/^javascript:\s*(?:void\s*\(\s*0\s*\))?;?$/i.test(raw)){
+      let url;
+      try{url=new URL(raw,'https://www.torn.com/factions.php')}catch{continue}
+      if(!['https://www.torn.com','https://torn.com'].includes(url.origin))continue;
+      const r=route115(url.hash);
+      if(r.armory&&r.sub&&r.sub!==cat)continue;
+     }
+     galleryLinks.add(n);
+     links.set(offset,n);
+    }
+    if(links.size)return {links,current,prev,next,trace:'gallery'};
+   }
    const containers='.pagination,.pagination-wrap,.pagination-wrapper,.pagination-container,.pagination-l,.pagination-r,[class*="pagination_"],[role=navigation][aria-label*="pagin" i]';
    const controls='a,button:not([type]),button[type=button],[role=button],.page-number,.page-next,.page-prev,[aria-current=page],.active,.current';
    const nodes=new Set(root.querySelectorAll('a[rel=next],a[rel=prev],a[href*="tab=armoury"][href*="start="]'));
@@ -2295,7 +2325,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   function navigate123(control){
    // Allow the site's pager handlers without navigating the entire PDA webview.
    const block=e=>e.preventDefault();
-   if(control.matches('a[href]:not([href^="#/"])'))control.addEventListener('click',block,{once:true});
+   if(galleryLinks.has(control)||control.matches('a[href]:not([href^="#/"])'))control.addEventListener('click',block,{once:true});
    try{control.click()}finally{control.removeEventListener('click',block)}
   }
   function go(start,data,control){
@@ -2307,7 +2337,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    progress('Opening '+category+' · page '+(Math.floor(start/50)+1)+'…');
    retryPage={start,from:pager122(data).current??page114(cat)??0,control};
    if(control)navigate123(control);
-   if(control&&control.getAttribute('href')?.includes('#/')&&location.hash===route){
+   if(control&&!galleryLinks.has(control)&&control.getAttribute('href')?.includes('#/')&&location.hash===route){
     const hash=control.getAttribute('href').split('#').pop();
     if(route115('#'+hash).sub===cat&&route115('#'+hash).armory&&/^[\/a-z0-9=&_-]+$/i.test(hash)&&[...new URLSearchParams(hash.replace(/^\//,'')).keys()].every(k=>['tab','start','sub','page'].includes(k)))location.hash='#'+hash;
    }
@@ -2405,11 +2435,6 @@ function view111(stock,marks,actor,mission,now,leader=false){
    }
    if(prev&&start>=50&&!seen.has(start-50))return go(start-50,data,prev);
    if(next&&!seen.has(start+50)){forward=true;return go(start+50,data,next)}
-   // Some mobile footers mount only as the end of a full list comes into view.
-   if(!links.size&&!next&&!prev&&data.items.length>=50&&!revealed126.has(key)){
-    revealed126.add(key);
-    data.items[data.items.length-1].row.scrollIntoView({block:'center',behavior:'instant'});
-   }
    // Let asynchronously inserted controls appear before falling back to URL navigation.
    if(++tries<5){timer=setTimeout(seek,300);return}
    if(!seen.has(0))return go(0,data);
