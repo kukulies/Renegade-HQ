@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.127
+// @version      1.0.128
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.127', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.128', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1319,7 +1319,7 @@ function memberStock103(stock,log,now,mission,ownerId){
     alert.style.color='#ffb3bc';node.append(alert);continue;
    }
    if(!match)continue;
-   const status=el('strong',(!live?'Last seen · ':'')+(r.request?'Return requested':policies[r.policy]));
+   const status=el('strong',(!live?'Last seen · ':'')+(r.request?(live?'Return requested':'Restricted'):policies[r.policy]));
    status.style.color=!live?'#bbb':r.request||!r.policy?'#ffaabb':r.policy===1?'#ffd087':'#76e3aa';
    const own=el('small',r.owner==='Faction'?' · Faction owned':r.owner===readerId?' · Yours':' · Player #'+r.owner);
    own.style.color=r.owner==='Faction'?'#ccc':'#d1c5ee';node.append(status,own);
@@ -1350,11 +1350,11 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(reader.children[0].textContent!==caption)reader.children[0].textContent=caption;
   reader.children[1].hidden=!!readerData&&fresh(readerData,5)&&!readerMsg;
   if(readerMsg)b.append(el('small',readerMsg));
-  if(!readerData)return;
-  if(diagnostic)b.append(el('small',diagnostic));
-  if(readerData.claims?.length)b.append(el('small',readerData.claims.length+' deposits awaiting review'));
+  if(!readerData){if(!readerMsg)b.append(el('small','Loading shared gear…'));return}
+  if(diagnostic)b.append(el('small','Comparison paused. Refresh and try again.'));
+  if(readerData.claims?.length&&!readerData.leader)b.append(el('small',readerData.claims.length===1?'1 deposit awaiting review':readerData.claims.length+' deposits awaiting review'));
   if(!fresh(readerData,5)){
-   if(!readerMsg)b.append(el('small','Last seen · checking shared gear'));
+   if(!readerMsg)b.append(el('small',readerData.mine.length?'Last seen · checking shared gear':'Waiting for the next shared refresh.'));
    for(const x of readerData.mine)compact120(gearCard114(b,x,x.cat,true),x,false,x);
   }
   else board111(b,readerData,readerId,false);
@@ -1375,16 +1375,30 @@ function memberStock103(stock,log,now,mission,ownerId){
   readerBusy=true;refresh111=stamp()+minute;
   try{
    const url=HQ_URL.replace('/beta/report','/beta/armory-111')+(missionUse?'?mission=1':'');
+   const deposit=items?.every(x=>x.action==='deposit');
    const rev=!items?null:readerData?.rev??(await hqRequest('GET',t,undefined,url)).rev;
    if(!valid())return;
-   const data=await hqRequest(items?'POST':'GET',t,items?{op:'marks',items,rev}:undefined,url);
+   let data;
+   try{data=await hqRequest(items?'POST':'GET',t,items?{op:'marks',items,rev}:undefined,url)}
+   catch(err){
+    // A background snapshot may advance the revision while Torn confirms the deposit.
+    // Never replay an edit or overwrite another depositor's claim.
+    if(!deposit||!valid()||err.message!=='HTTP 409')throw err;
+    const latest=await hqRequest('GET',t,undefined,url);
+    if(!valid()||!Number.isSafeInteger(latest.rev)||latest.rev<=rev)throw err;
+    data=await hqRequest('POST',t,{op:'marks',items,rev:latest.rev},url);
+   }
    if(!valid())return;
    if(!['available','mine','borrowed','labels','claims'].every(k=>Array.isArray(data[k]))||data.leader&&!Array.isArray(data.all)||
       !Number.isSafeInteger(data.rev))throw Error('Invalid shared gear');
    readerData=data;readerMsg='';
    if(fresh(data,5)){
     try{set('armoryShared118',{actor,faction:FACTION,at:data.at,mine:data.mine,labels:data.labels||[]})}catch{}
-   }else restore118();
+   }else{
+    // Keep last-known labels and contributions for display only.
+    restore118();
+    if(readerData===data)readerData={...data,at:0,available:[],borrowed:[],all:[],leader:false};
+   }
    for(const cat of categories){
     const rows=data.available.filter(x=>fresh(data,5)&&!x.request&&x.owner&&x.cat===cat&&fresh(x,5)&&(x.policy===2||missionUse&&x.policy===1)).map(x=>({...x,holder:'In armory'}));
     for(const x of rows)if(x.detail)info[x.uid]=x.detail;
@@ -1397,7 +1411,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    for(const cat of categories)delete loaded[cat];
    if(/^HTTP (401|403|404)$/.test(err.message)){readerData=null;queued118=[];del('armoryShared118');release104()}
    else if(readerData)readerData={...readerData,at:0,available:[],leader:false,all:[]};
-   readerMsg=items?'Changes unconfirmed. Refresh and review.':'Shared inventory unavailable. Try refreshing.'}}
+   readerMsg=items?(err.message==='HTTP 409'?'Gear changed. Refresh and review.':'Changes unconfirmed. Refresh and review.'):'Shared gear unavailable. Tap refresh to retry.'}}
   finally{if(seq===readerEpoch){readerBusy=false;showReader111();if(valid()&&queued118.length)load111(queued118.shift())}}
  }
  function syncReader(){
@@ -1444,7 +1458,10 @@ function memberStock103(stock,log,now,mission,ownerId){
   return b?.owner===HQ_OWNER&&Array.isArray(b.items)?b.items.filter(x=>id(x.uid)&&id(x.base)&&[HQ_OWNER,'Faction'].includes(x.owner)&&[0,1,2].includes(x.policy)&&x.at<=stamp()&&stamp()-x.at<30*minute):[];
  }
  function protected108(x){
-  if(canRead())return false;
+  if(canRead()){
+   const r=fresh(readerData,5)&&readerData.labels?.find(y=>y.uid===x.uid);
+   return !!(readerData?.claims?.some(y=>y.uid===x.uid)||r&&(r.base!==x.base||r.owner!==readerId||r.request));
+  }
   const r=policyFor(x);
   return localBook()[x.uid]?.base&&localBook()[x.uid].base!==x.base||locked107(r)||r?.owner&&r.owner!==HQ_OWNER;
  }
@@ -1479,7 +1496,12 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(/^deposit$/i.test(title)&&b){picker.querySelectorAll(amount108).forEach(pick108);return}
   if(!review||!b||review.btn!==b||b.disabled||!review.host.isConnected)return;
   const drafts=review.items.filter(x=>x.owner&&!protected108(x)).map(({uid,base,owner,policy})=>({uid,base,owner,policy,at:stamp()}));
-  if(canRead()){if(drafts.length)load111(drafts.map(x=>({...x,action:'deposit'})));selected108.clear();return}
+  if(canRead()){
+   if(review.sent||readerId!==report.id||readerToken!==get('hqToken',''))return;
+   review.sent=true;
+   if(drafts.length)load111(drafts.map(({uid,base,owner,policy})=>({uid,base,owner,policy,action:'deposit'})));
+   selected108.clear();return
+  }
   const rest=pending108().filter(x=>!review.items.some(y=>y.uid===x.uid));
   set(depositKey,{owner:HQ_OWNER,items:rest.concat(drafts)});
   selected108.clear();
@@ -1820,9 +1842,9 @@ function memberStock103(stock,log,now,mission,ownerId){
   // Require same armor piece to preserve set and coverage. Never silently trade a perk away.
   if([candidate,...same].some(y=>!stats(y).every(Number.isFinite)||y.perks.some(b=>!b.name)))return '';
   if(!same.length||same.some(y=>y.uid===candidate.uid||y.perks.some(b=>!Number.isFinite(b.value)||!candidate.perks.some(k=>k.name===b.name&&Number.isFinite(k.value)&&k.value>=b.value))))return '';
+  if(focus&&!candidate.perks.some(b=>b.name===focus&&b.value>0))return '';
   const gain=candidate.perks.find(b=>(!focus||focus===b.name)&&Number.isFinite(b.value)&&b.value>0&&same.every(y=>stats(y).every((n,i)=>Number.isFinite(n)&&Number.isFinite(stats(candidate)[i])&&stats(candidate)[i]>=n)&&!y.perks.some(k=>k.name===b.name&&k.value>=b.value)));
   if(gain)return 'Stronger '+gain.name;
-  if(focus&&!candidate.perks.some(b=>b.name===focus&&b.value>0))return '';
   const why=compare(candidate,peers,focus);
   return why==='Stat upgrade'||why.startsWith('Stronger')?why:'';
  }
@@ -2129,16 +2151,14 @@ function view111(stock,marks,actor,mission,now,leader=false){
   }
   clearMarker=stop;
   const fingerprint=d=>d?.cat===cat?[...d.list.children].map(li=>li.querySelector('.img-wrap')?.getAttribute('data-armoryid')).join(','):'';
-  let lastMethod='category',retried=false;
+  let retried=false;
   const galleryLinks=new WeakSet();
   const fail=()=>{
    const blocked=expected!==null&&previous&&fingerprint(nativeRows())===previous;
    const note='Could not locate this exact item. '+(blocked?category+' stayed on the same page. Open page '+(Math.floor(expected/50)+1)+' and retry.':'Check the armory filters or refresh gear.');
-   const list=nativeRows();
-   if(mode==='mine'&&holder&&head.isConnected&&blocked&&list){
-    const p=pager122(list);
+   if(mode==='mine'&&holder&&head.isConnected&&blocked){
     stop();
-    progress('Page did not change · '+list.items.length+' rows · '+lastMethod+(retried?' retried':'')+' · '+p.links.size+' links'+(p.next?' + next':'')+' · v127 '+p.trace+' · Open '+category+' page '+(Math.floor(expected/50)+1)+' within 30s');
+    progress('Open '+category+' page '+(Math.floor(expected/50)+1)+' · watching for 30s');
     // A manual page change can still finish this search without a second HQ tap.
     const until=stamp()+30000;
     let polls=0;
@@ -2197,7 +2217,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
      galleryLinks.add(n);
      links.set(offset,n);
     }
-    if(links.size)return {links,current,prev,next,trace:'gallery'};
+    if(links.size)return {links,current,prev,next};
    }
    const containers='.pagination,.pagination-wrap,.pagination-wrapper,.pagination-container,.pagination-l,.pagination-r,[class*="pagination_"],[role=navigation][aria-label*="pagin" i]';
    const controls='a,button:not([type]),button[type=button],[role=button],.page-number,.page-next,.page-prev,[aria-current=page],.active,.current';
@@ -2241,7 +2261,6 @@ function view111(stock,marks,actor,mission,now,leader=false){
    }
    // Read the visible numbers themselves. PDA can split them over nested
    // wrappers, put the bar beside the armory, or mix it with a jump input.
-   let trace='no number bar';
    const after=new Set();
    for(let branch=data.list;branch;branch=branch.parentElement){
     let n=branch.nextElementSibling;
@@ -2268,9 +2287,6 @@ function view111(stock,marks,actor,mission,now,leader=false){
     let bar=digits[0].target.parentElement;
     while(bar&&region.contains(bar)&&!bar.contains(digits[digits.length-1].target))bar=bar.parentElement;
     if(!bar||!region.contains(bar))continue;
-    const shape=n=>n.tagName.toLowerCase()+[...n.classList].filter(c=>/page|pagin|active|current|number|link|wrap|btn|step/i.test(c)).slice(0,2).map(c=>'.'+c.replace(/[^a-z_-]/gi,'').slice(0,22)).join('');
-    const sample=digits[1].target;
-    trace=shape(bar)+' / '+shape(sample)+' ×'+digits.length+(sample.hasAttribute('href')?' href':'');
     if(!digits.every(({value},i)=>!i||digits[i-1].value<value))continue;
     const selected=digits.filter(({target})=>bar.contains(target.closest(active126)));
     const named=bar.closest('[class*="pagin" i],.pager,[aria-label*="pagin" i]')||bar.querySelector('.page-number,[data-page]');
@@ -2319,7 +2335,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     else if(n.matches('.prev,.page-prev,[rel=prev]')||/^(prev(ious)?( page)?|‹|«)$/i.test(title))prev=n;
    }
    if(current!==null)links.delete(current);
-   return {links,current,prev,next,trace};
+   return {links,current,prev,next};
   }
   let retryPage=null;
   function navigate123(control){
@@ -2333,7 +2349,6 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(++hops>20||!Number.isSafeInteger(start)||start<0||start>5000)return fail();
    previous=fingerprint(data);tries=0;
    retried=false;
-   lastMethod=control?'pager':'URL';
    progress('Opening '+category+' · page '+(Math.floor(start/50)+1)+'…');
    retryPage={start,from:pager122(data).current??page114(cat)??0,control};
    if(control)navigate123(control);
@@ -2403,7 +2418,6 @@ function view111(stock,marks,actor,mission,now,leader=false){
      // Only retry unchanged rows. Never advance again if the pager already moved.
      if(control&&current!==target&&(!retryPage.control||tries>=7)){
       retryPage=null;retried=true;tries=0;
-      lastMethod=control===adjacent?'arrow':'number';
       progress('Retrying '+category+' · page '+(Math.floor(target/50)+1)+'…');
       navigate123(control);route=location.hash;timer=setTimeout(seek,350);return;
      }
@@ -2511,7 +2525,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     queue111();draw();paint104(true);
    }
    if(!r.request){
-    if(x?.holder&&x.holder!=='In armory'&&x.holder!=='Unknown')button(a,'Request return',()=>edit(0,true));
+    if(x?.holder&&x.holder!=='In armory'&&x.holder!=='Unknown'&&!x.holder.endsWith(' ['+r.owner+']'))button(a,'Request return',()=>edit(0,true));
    }else button(a,'Clear return flag',()=>edit(0));
   }
  }
@@ -2559,8 +2573,11 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(data.leader&&!preview)for(const claim of data.claims||[]){
    const row=data.all.find(x=>x.uid===claim.uid&&x.base===claim.base);
    const box=card(p,(row?.name||'Deposit')+' #'+claim.uid+' · from '+claim.by+' · '+title(claim)+' · '+policies[claim.policy]);
-   const act=action=>load111([{...claim,version:row?.version||0,action}]);
-   if(row&&row.at>claim.at)add(box,'Approve',()=>act('approve'));
+   const act=action=>{
+    if(window.confirm(action==='approve'?'Verified this depositor and exact item in Torn?':'Dismiss this deposit request?'))
+     load111([{...claim,version:row?.version||0,action}]);
+   };
+   if(row&&fresh(row,5)&&row.at>claim.at)add(box,'Approve',()=>act('approve'));
    add(box,'Reject',()=>act('reject'));
   }
   for(const tab of Object.keys(tabs))add(p,tab,()=>{previewTab111=tab;previewFilter111='';redraw()},tab===previewTab111);
@@ -2600,7 +2617,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
       }
       if(x.owner){
        if(previewTab111==='Manage')policies.forEach((t,i)=>add(a,t,()=>edit(i),x.policy===i));
-       if(x.holder&&x.holder!=='Unknown'&&x.holder!=='In armory')add(a,'Request return',()=>edit(0,true));
+       if(x.holder&&x.holder!=='Unknown'&&x.holder!=='In armory'&&!x.holder.endsWith(' ['+x.owner+']'))add(a,'Request return',()=>edit(0,true));
       }
      }else add(a,'Clear return flag',()=>edit(0));
     }
@@ -2628,7 +2645,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  function upgrades112(p,items,add){
   const matches=[];
   for(const x of items){
-   if(!fresh(x,5)||x.holder&&x.holder!=='In armory')continue;
+   if(!fresh(x,5)||x.request||x.policy!==undefined&&!openPolicy(x,missionUse)||x.holder&&x.holder!=='In armory')continue;
    const cat=x.cat||categories.find(c=>loaded[c]?.rows.includes(x));
    const why=upgrade104({...x,cat,state:'in'});
    if(why)matches.push({x,cat,why});
