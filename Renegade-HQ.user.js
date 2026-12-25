@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.123
+// @version      1.0.124
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.123', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.124', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2097,7 +2097,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(msg?.startsWith('Could not locate this exact item'))msg='';
   const hint=pages114.get(x.uid);
   let switching=false,switched=false,hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
-  const indicator=head.lastElementChild,holder=head.querySelector('.rhq-holder'),original=holder?.textContent;
+  const indicator=head.lastElementChild,holder=head.querySelector('.rhq-holder'),original=holder?.dataset?.location||holder?.textContent;
   const category=cat==='armor'?'Armor':'Weapons';
   const progress=text=>{if(holder)holder.textContent=text};
   progress('Finding in '+category+'…');
@@ -2129,10 +2129,17 @@ function view111(stock,marks,actor,mission,now,leader=false){
   }
   clearMarker=stop;
   const fingerprint=d=>d?.cat===cat?[...d.list.children].map(li=>li.querySelector('.img-wrap')?.getAttribute('data-armoryid')).join(','):'';
+  let lastMethod='category',retried=false;
   const fail=()=>{
    stop();
    const blocked=expected!==null&&previous&&fingerprint(nativeRows())===previous;
    const note='Could not locate this exact item. '+(blocked?category+' stayed on the same page. Open page '+(Math.floor(expected/50)+1)+' and retry.':'Check the armory filters or refresh gear.');
+   const list=nativeRows();
+   if(mode==='mine'&&holder&&head.isConnected&&blocked&&list){
+    const p=pager122(list);
+    progress('Page did not change · '+list.items.length+' rows · '+lastMethod+(retried?' retried':'')+' · '+p.links.size+' links'+(p.next?' + next':''));
+    return;
+   }
    if(canRead()){readerMsg=note;showReader111()}else{msg=note;draw()}
   };
   let expected=null,rewinding=false,forward=false;
@@ -2143,12 +2150,16 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const root=data.list.closest('#faction-armoury'),wrap=scope(data);
    const links=new Map();
    let current=null,prev=null,next=null;
-   const containers='.pagination,.pagination-wrap,.pagination-wrapper,[role=navigation][aria-label*="pagin" i]';
-   const controls='a,button[type=button],[role=button],.page-number,.page-next,.page-prev,[aria-current=page],.active,.current';
+   const containers='.pagination,.pagination-wrap,.pagination-wrapper,.pagination-container,.pagination-l,.pagination-r,[class*="pagination_"],[role=navigation][aria-label*="pagin" i]';
+   const controls='a,button:not([type]),button[type=button],[role=button],.page-number,.page-next,.page-prev,[aria-current=page],.active,.current';
    const nodes=new Set(root.querySelectorAll('a[rel=next],a[rel=prev],a[href*="tab=armoury"][href*="start="]'));
    for(const box of root.querySelectorAll(containers))for(const n of box.querySelectorAll(controls))nodes.add(n);
    for(const n of nodes){
-    if(!n.getClientRects().length||n.closest('.item-list,.item-action,.items-footer,form,[data-rhq104],#inventory-container,[hidden],[aria-hidden=true]'))continue;
+    if(!n.getClientRects().length||n.closest('.item-list,.item-action,.items-footer,[data-rhq104],#inventory-container,[hidden],[aria-hidden=true]'))continue;
+    const button=n.closest('button');
+    if(button&&(button.disabled||button.type!=='button'&&(button.form||button.hasAttribute('type'))))continue;
+    if(n.closest('form')&&!n.matches('a,button[type=button]'))continue;
+    if(n.closest('a')&&n.tagName!=='A')continue;
     const parent=n.closest('.armoury-armour-wrap,.armoury-armor-wrap,.armoury-weapons-wrap');
     if(parent&&parent!==wrap)continue;
     const href=n.getAttribute('href')||'';
@@ -2164,15 +2175,15 @@ function view111(stock,marks,actor,mission,now,leader=false){
     if(href&&href!=='#'&&!routed)continue;
     if(!n.closest(containers)&&!n.matches('[rel=next],[rel=prev]')&&(!routed||!/[&?]start=/.test(hash)))continue;
     const title=(n.getAttribute('aria-label')||n.title||n.textContent).trim();
-    const number=/^(?:page\s+)?([1-9]\d{0,2})$/i.exec(title);
-    const offset=routed?route.start:number?(Number(number[1])-1)*50:null;
+    const number=/^(?:(?:go to )?page\s+)?([1-9]\d{0,2})$/i.exec(title)||/^([1-9]\d{0,2})$/.exec(n.textContent.trim());
+    const offset=number?(Number(number[1])-1)*50:routed&&/[&?]start=/.test(hash)?route.start:null;
     if(n.closest('[aria-current=page],.page-number.active,.page-number.current,.pagination .active,.pagination .current')){
      if(offset!==null)current=offset;
      continue;
     }
-    if(n.disabled||n.closest('.disabled,[aria-disabled=true]')||!n.matches('a,button[type=button],[role=button],span.page-number,div.page-number,li.page-number,span.page-next,span.page-prev')||n.closest('button:not([type=button])'))continue;
+    if(n.disabled||n.closest('.disabled,[aria-disabled=true]')||!n.matches('a,button:not([type]),button[type=button],[role=button],span.page-number,div.page-number,li.page-number,span.page-next,span.page-prev'))continue;
     if(offset!==null&&offset<=5000)links.set(offset,n);
-    else if(n.matches('.next,.page-next,[rel=next]')||/^(next( page)?|›|»)$/i.test(title))next=n;
+    if(n.matches('.next,.page-next,[rel=next]')||/^(next( page)?|›|»)$/i.test(title))next=n;
     else if(n.matches('.prev,.page-prev,[rel=prev]')||/^(prev(ious)?( page)?|‹|«)$/i.test(title))prev=n;
    }
    return {links,current,prev,next};
@@ -2188,10 +2199,16 @@ function view111(stock,marks,actor,mission,now,leader=false){
    expected=start;
    if(++hops>20||!Number.isSafeInteger(start)||start<0||start>5000)return fail();
    previous=fingerprint(data);tries=0;
-   progress('Finding in '+category+' · page '+(Math.floor(start/50)+1)+'…');
+   retried=false;
+   lastMethod=control?'pager':'URL';
+   progress('Opening '+category+' · page '+(Math.floor(start/50)+1)+'…');
    retryPage={start,from:pager122(data).current??page114(cat)??0,control};
    if(control)navigate123(control);
-   if((!control||control.getAttribute('href')?.includes('#/'))&&page114(cat)!==start){
+   if(control&&control.getAttribute('href')?.includes('#/')&&location.hash===route){
+    const hash=control.getAttribute('href').split('#').pop();
+    if(route115('#'+hash).sub===cat&&route115('#'+hash).armory&&/^[\/a-z0-9=&_-]+$/i.test(hash)&&[...new URLSearchParams(hash.replace(/^\//,'')).keys()].every(k=>['tab','start','sub','page'].includes(k)))location.hash='#'+hash;
+   }
+   if(!control&&page114(cat)!==start){
     const nativeSub=cat==='armor'&&/[&?]sub=armor(?:&|$)/i.test(location.hash)?'armor':sub;
     location.hash='#/tab=armoury&start='+start+'&sub='+nativeSub;
    }
@@ -2246,12 +2263,19 @@ function view111(stock,marks,actor,mission,now,leader=false){
     if(key&&key===previous&&retryPage&&tries>=2){
      const {links,next,prev,current}=pager122(data);
      const {start:target,from}=retryPage;
-     const control=links.get(target)||(current===target?null:target===from+50?next:target===from-50?prev:null);
-     if(control&&control!==retryPage.control&&(!retryPage.control||!retryPage.control.isConnected)){
-      go(target,data,control);retryPage=null;return;
+     const adjacent=target===from+50?next:target===from-50?prev:null;
+     const direct=links.get(target);
+     const alternate=[direct,adjacent].find(n=>n&&n!==retryPage.control);
+     const control=alternate||direct||adjacent;
+     // Only retry unchanged rows. Never advance again if the pager already moved.
+     if(control&&current!==target&&(!retryPage.control||tries>=7)){
+      retryPage=null;retried=true;tries=0;
+      lastMethod=control===adjacent?'arrow':'number';
+      progress('Retrying '+category+' · page '+(Math.floor(target/50)+1)+'…');
+      navigate123(control);route=location.hash;timer=setTimeout(seek,350);return;
      }
     }
-    if(++tries>=24)return fail();
+    if(++tries>=(retried?16:24))return fail();
     timer=setTimeout(seek,300);return;
    }
    const {links,current,prev,next}=pager122(data);
@@ -2323,7 +2347,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const holder=item?.holder,known=holder&&holder!=='Unknown',inside=holder==='In armory';
   const text=!known?'Location unknown':inside?(available?'Available':'In armory'):'With '+holder.replace(/\s+\[\d+\]$/,'');
   const line=el('span',(known&&!current?'Last seen · ':'')+text+(requested?' · Return requested':''));
-  line.className='rhq-holder';
+  line.className='rhq-holder';if(line.dataset)line.dataset.location=line.textContent;
   if(available&&inside)line.className+=' rhq-available';
   const head=a.firstElementChild;
   if(head.tagName==='BUTTON')head.lastElementChild.before(line);else head.append(line);
