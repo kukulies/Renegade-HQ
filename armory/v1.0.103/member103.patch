@@ -1,0 +1,44 @@
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -483,4 +483,5 @@
+  const calendar=url.pathname==='/v1/beta/calendar';
++ const memberArm=url.pathname==='/v1/beta/armory';
+  const arm=url.pathname==='/v1/owner/armory';
+- const cw=url.pathname==='/v1/owner/chain';if(!arm&&!cw&&!calendar&&!racingV2&&!racing&&!events&&!alpha&&!register&&!roles&&!invite&&url.pathname!=='/v1/beta/report')return json({error:'Not found'},404);
++ const cw=url.pathname==='/v1/owner/chain';if(!memberArm&&!arm&&!cw&&!calendar&&!racingV2&&!racing&&!events&&!alpha&&!register&&!roles&&!invite&&url.pathname!=='/v1/beta/report')return json({error:'Not found'},404);
+  if(!enabled)return json({error:'Report service not enabled'},503);
+@@ -497,2 +498,3 @@
+  const id=await identity(request,env,alpha);if(!id)return json({error:'Unauthorized'},401);
++ if(memberArm)return await armoryMember103(request,env,now,id);
+  if(arm)return await armoryRoute102(request,env,now,id);
+@@ -789 +791,30 @@
+ }
++
++function memberStock103(stock,log,now,mission,ownerId){
++ const latest=new Map(log.map(r=>[r.uid,r]));
++ const result={weapons:[],armor:[]};
++ for(const cat of ['weapons','armor'])for(const x of stock[cat]){
++  const r=latest.get(x.uid);
++  if(!r||r.base!==x.base||r.owner!==ownerId||r.by!==ownerId||
++     !(r.policy===2||mission===true&&r.policy===1)||x.holder!=='In armory'||
++     !Number.isSafeInteger(x.at)||x.at>now||now-x.at>=300000)continue;
++  const {uid,base,name,slot,at,detail}=x;
++  result[cat].push({uid,base,name,slot,at,detail,policy:r.policy});
++ }
++ return result;
++}
++async function armoryMember103(req,env,now,id){
++ if(env.ARMORY_MEMBER_READ!=='enabled')return json({},404);
++ if(req.method!=='GET')return json({},405);
++ const actor=await access(env.DB,id,now);
++ if(!actor||!['member','leader'].includes(actor.role)||!Number.isSafeInteger(actor.verified_at)||
++    actor.verified_at>now||actor.verified_at<=now-TTL||
++    !await equal(req.headers.get('Authorization')||'','Bearer '+id+'.'+await token(env.ALPHA_TOKEN,id)))return json({},403);
++ const saved=await env.DB.prepare('SELECT rev,body FROM armory102 WHERE f=?').bind(FACTION).first();
++ if(!saved)return json({},503);
++ const state=JSON.parse(saved.body);
++ if(!state.stock||!Number.isSafeInteger(state.at)||state.at>now*1000||state.at<=(now-300)*1000||state.until<=now)return json({},503);
++ const clean=stock102(state.stock,now*1000);
++ const mission=new URL(req.url).searchParams.get('mission')==='1';
++ return json({rev:saved.rev,at:state.at,stock:memberStock103(clean,state.log,now*1000,mission,OWNER)});
++}
