@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.120
+// @version      1.0.121
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.120', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.121', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2644,7 +2644,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){home118?.remove();home118=null;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();nextAuto=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();nextAuto=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
  async function read(personal,automatic=false){
   if(!(allowed()||personal&&canRead())||pending||demo||document.hidden)return;
@@ -3022,35 +3022,11 @@ function view111(stock,marks,actor,mission,now,leader=false){
   }
   p.append(settings);
  }
- let home118=null;
- function homeGear118(){
-  const home=panel&&!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&reportKey&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&!ocCombatPage()&&
-   isHQFactionPage(location.pathname,location.search,document)&&/^(?:#\/?(?:tab=main(?:&.*)?)?)?$/.test(location.hash);
-  const cache=home&&get(displayKey116,null),book=home&&localBook();
-  const rows=cache?.owner===HQ_OWNER&&cache.faction===FACTION?Object.values(cache.items||{}).filter(x=>book[x.uid]?.owner===HQ_OWNER&&book[x.uid].base===x.base&&categories.includes(x.cat)):[];
-  if(!rows.length){home118?.remove();home118=null;return}
-  const sig=JSON.stringify(rows.map(x=>[x,book[x.uid].request,book[x.uid].policy,fresh(x,5)]));
-  if(home118?.dataset.signature===sig&&home118.parentElement===panel)return;
-  home118?.remove();home118=el('details');home118.className='hc hq-armory';home118.dataset.signature=sig;
-  home118.append(el('summary','My Gear'));
-  for(const x of rows){
-   const a=gearCard114(home118,x,x.cat),b=a.firstElementChild;
-   compact120(a,x,fresh(x,5),book[x.uid]);
-   b.onclick=()=>{
-    if(!b.isConnected||report?.id!==HQ_OWNER||localBook()[x.uid]?.owner!==HQ_OWNER||ocCombatPage())return;
-    location.hash='#/tab=armoury&start=0&sub='+(x.cat==='armor'?'armour':'weapons');
-    sync();
-    if(root&&allowed()){view=1;root.open=true;draw();locate114(x,x.cat,b)}
-   };
-  }
-  panel.append(home118);
- }
  function sync(){
-  homeGear118();
   if(memberRelease103)syncReader();
   try{watch104()}catch{news104.clear()}
   if(canRead()&&panel){deposit108();paint118();return}
-  if(!panel||!allowed()||!isHQFactionPage(location.pathname,location.search,document)){detach108();if(root){reset();homeGear118()}return}
+  if(!panel||!allowed()||!isHQFactionPage(location.pathname,location.search,document)){detach108();if(root)reset();return}
   if(!root){
    root=el('details');root.className='hc hq-armory';root.append(el('summary','Armory Manager'),el('div'));
    root.ontoggle=()=>{if(root?.open){draw();maintain()}};
