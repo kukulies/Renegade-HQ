@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.114
+// @version      1.0.115
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.114', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.115', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1910,11 +1910,44 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  // Keep identity separate from presentation. Only Torn's exact native row can be highlighted.
  const pages114=new Map();
+ function route115(hash=location.hash){
+  const q=new URLSearchParams(hash.replace(/^#\/?/,''));
+  const sub=(q.get('sub')||'').toLowerCase().replace(/^armour$/,'armor');
+  const raw=q.get('start')||'0';
+  return {armory:/^armou?ry$/i.test(q.get('tab')),sub,start:/^\d{1,5}$/.test(raw)?Number(raw):null};
+ }
  function page114(cat){
-  const params=new URLSearchParams(location.hash.slice(2));
-  if(params.get('tab')!=='armoury'||params.get('sub')!==(cat==='armor'?'armour':'weapons'))return null;
-  const start=params.get('start')||'0';
-  return /^\d{1,5}$/.test(start)?Number(start):null;
+  const r=route115();
+  return r.armory&&r.sub===cat?r.start:null;
+ }
+ // Only navigation options inside the native armory. Never activate a form or an item action.
+ function switch115(cat){
+  const root=document.querySelector('#faction-armoury');
+  if(!root)return false;
+  const name=cat==='weapons'?/^weapons$/i:/^armou?r$/i;
+  const safe=n=>!n.closest('.item-list,.items-footer,.item-action,#inventory-container,[data-rhq104],[aria-disabled=true]')&&!n.disabled;
+  for(const select of root.querySelectorAll('select')){
+   if(!safe(select))continue;
+   const options=[...select.options];
+   if(!options.some(o=>/^(deposit|weapons|armou?r)$/i.test(o.text.trim())&&!name.test(o.text.trim())))continue;
+   const choice=options.find(o=>name.test(o.text.trim())&&!o.disabled);
+   if(!choice)continue;
+   select.selectedIndex=choice.index;
+   select.dispatchEvent(new Event('change',{bubbles:true}));
+   return true;
+  }
+  const targets=[...root.querySelectorAll('a,[role=tab],[role=option],[data-sub],button[type=button],li')].filter(n=>{
+   if(!safe(n)||n.closest('button:not([type=button]),a[href]:not([href^="#"])'))return false;
+   const href=n.getAttribute('href')||'';
+   const r=route115(href);
+   if(href&&href!=='#'&&!(href.startsWith('#/')&&r.armory&&r.sub===cat))return false;
+   const title=(n.getAttribute('aria-label')||n.getAttribute('title')||n.textContent).trim();
+   return (r.armory&&r.sub===cat&&r.start===0)||name.test(n.dataset.sub||'')||
+    (name.test(title)&&(!n.matches('li')||n.parentElement.querySelector('[role=option]')||[...n.parentElement.children].some(o=>/^deposit$/i.test(o.textContent.trim()))));
+  });
+  const target=targets.find(n=>n.getClientRects().length)||targets[0];
+  if(!target)return false;
+  target.click();return true;
  }
  function remember114(data){
   const start=page114(data.cat);
@@ -1934,11 +1967,11 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(head.children.length>1)head.lastElementChild.style.cssText='color:#ffd087;font-size:.9em';
    const arrow=el('span','›');arrow.style.cssText='margin-left:auto;color:#ffadbc;font-size:1.4em';
    head.append(arrow);
-   head.onclick=()=>{if(head.isConnected)locate114(x,cat)};
+   head.onclick=()=>{if(head.isConnected)locate114(x,cat,head)};
   }
   a.append(head);p.append(a);return a;
  }
- function locate114(x,cat){
+ function locate114(x,cat,head){
   clearMarker();
   const actor=report.id,seen=new Set(),sub=cat==='armor'?'armour':'weapons';
   const valid=()=>!ocCombatPage()&&report?.id===actor&&!demo&&!memberPreview&&!document.hidden&&categories.includes(cat)&&
@@ -1947,8 +1980,11 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(!valid())return;
   if(hide104){hide104=false;paint104(true)}
   const hint=pages114.get(x.uid);
-  let hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
-  const stop=()=>{clearTimeout(timer);if(marked)marked.style.outline=outline;clearMarker=()=>{}};
+  let switching=false,switched=false,hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
+  const indicator=head.lastElementChild;
+  indicator.textContent='Finding…';indicator.style.fontSize='.85em';head.setAttribute('aria-busy','true');
+  const finish=()=>{indicator.textContent='›';indicator.style.fontSize='1.4em';head.removeAttribute('aria-busy')};
+  const stop=()=>{finish();clearTimeout(timer);if(marked)marked.style.outline=outline;clearMarker=()=>{}};
   clearMarker=stop;
   const fingerprint=d=>d?.cat===cat?[...d.list.children].map(li=>li.querySelector('.img-wrap')?.getAttribute('data-armoryid')).join(','):'';
   const fail=()=>{
@@ -1959,16 +1995,46 @@ function view111(stock,marks,actor,mission,now,leader=false){
   function go(start,data){
    if(++hops>20||!Number.isSafeInteger(start)||start<0||start>5000)return fail();
    previous=fingerprint(data);tries=0;
-   location.hash='#/tab=armoury&start='+start+'&sub='+sub;
+   const link=[...(data?.list.closest('.armoury-tabs')?.querySelectorAll('a[href^="#/tab=armoury&"]')||[])].find(a=>{
+    const r=route115(a.getAttribute('href'));
+    return !a.closest('.item-list')&&r.sub===cat&&r.start===start;
+   });
+   if(link)link.click();
+   if(page114(cat)!==start)location.hash='#/tab=armoury&start='+start+'&sub='+sub;
    route=location.hash;timer=setTimeout(seek,350);
   }
   function seek(){
-   if(!valid()||location.hash!==route)return stop();
-   const data=nativeRows(),start=page114(cat),key=fingerprint(data);
+   if(!valid())return stop();
+   const data=nativeRows(),key=fingerprint(data);
+   let start=page114(cat);
+   if(location.hash!==route){
+    if(start===null||(!switching&&start!==route115(route).start))return stop();
+    route=location.hash;
+   }
+   // PDA can change the hash without activating the category, or activate it before updating the hash.
+   if(!marked&&data?.cat!==cat&&!hops){
+    if(!switching){
+     switching=true;
+     switched=switch115(cat);
+     if(!switched)location.hash='#/tab=armoury&start=0&sub='+sub;
+     route=location.hash;
+    }else if(!switched&&tries<=5){
+     switched=switch115(cat);route=location.hash;
+    }
+    if(tries===5&&page114(cat)===null){
+     location.hash='#/tab=armoury&start=0&sub='+sub;route=location.hash;
+    }
+    if(++tries>=24)return fail();
+    timer=setTimeout(seek,300);return;
+   }
+   if(switching){
+    switching=false;tries=0;
+    if(start===null)start=0;
+   }
    const hit=data?.cat===cat&&data.items.find(y=>y.uid===x.uid&&y.base===x.base&&y.row.getClientRects().length);
    if(marked){if(!hit||hit.row!==marked||++tries>=40)return stop();timer=setTimeout(seek,300);return}
    if(hit){
-    marked=hit.row;outline=marked.style.outline;tries=0;
+    finish();marked=hit.row;outline=marked.style.outline;tries=0;
     marked.style.outline='3px solid #ffb54c';marked.scrollIntoView({block:'center'});
     timer=setTimeout(seek,300);return;
    }
@@ -2353,7 +2419,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  async function read(personal,automatic=false){
   if(!(allowed()||personal&&canRead())||pending||demo||document.hidden)return;
   if(loading)return;
-  clearMarker();
+  if(!automatic)clearMarker();
   if(!personal&&fromCache){for(const c of categories)delete loaded[c];fromCache=false}
   activeScan=personal;paused=null;summary='';
   const e=epoch,g=generation,k=reportKey;
