@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.121
+// @version      1.0.122
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.121', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.122', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2094,6 +2094,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     canRead()&&readerId===actor&&readerData?.mine.some(y=>y.uid===x.uid&&y.base===x.base));
   if(!valid())return;
   if(hide104){hide104=false;canRead()?paint118():paint104(true)}
+  if(msg?.startsWith('Could not locate this exact item'))msg='';
   const hint=pages114.get(x.uid);
   let switching=false,switched=false,hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
   const indicator=head.lastElementChild;
@@ -2130,18 +2131,44 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const note='Could not locate this exact item. Check the armory filters or refresh gear.';
    if(canRead()){readerMsg=note;showReader111()}else{msg=note;draw()}
   };
-  let expected=null;
+  let expected=null,rewinding=false,forward=false;
+  const reversed=new Set();
   const scope=d=>d?.list.closest('.armoury-armour-wrap,.armoury-armor-wrap,.armoury-weapons-wrap')||d?.list.closest('.armoury-tabs');
-  function go(start,data,next){
+  // PDA can paginate without updating the URL. Prefer the visible native pager.
+  function pager122(data){
+   const root=data.list.closest('#faction-armoury'),wrap=scope(data);
+   const links=new Map();
+   let current=null,prev=null,next=null;
+   const nodes=root.querySelectorAll('.pagination a,.pagination button[type=button],.pagination [role=button],.pagination .page-number,.pagination [aria-current=page],.pagination .active,.pagination .current,a[rel=next],a[rel=prev],a[href^="#/tab=armoury&"]');
+   for(const n of nodes){
+    if(!n.getClientRects().length||n.closest('.item-list,.item-action,.items-footer,form,[data-rhq104],#inventory-container,[hidden],[aria-hidden=true]'))continue;
+    const parent=n.closest('.armoury-armour-wrap,.armoury-armor-wrap,.armoury-weapons-wrap');
+    if(parent&&parent!==wrap)continue;
+    const href=n.getAttribute('href')||'';
+    const route=route115(href);
+    const routed=href.startsWith('#/')&&route.armory&&route.sub===cat&&route.start!==null;
+    if(href&&href!=='#'&&!routed)continue;
+    if(!n.closest('.pagination')&&!n.matches('[rel=next],[rel=prev]')&&(!routed||!/[&?]start=/.test(href)||!wrap.contains(n)))continue;
+    const title=(n.getAttribute('aria-label')||n.title||n.textContent).trim();
+    const number=/^(?:page\s+)?([1-9]\d{0,2})$/i.exec(title);
+    const offset=routed?route.start:number?(Number(number[1])-1)*50:null;
+    if(n.closest('[aria-current=page],.pagination .active,.pagination .current,.pagination .page-number.active')){
+     if(offset!==null)current=offset;
+     continue;
+    }
+    if(n.disabled||n.closest('.disabled,[aria-disabled=true]')||!n.matches('a,button[type=button],[role=button],.page-number')||n.closest('button:not([type=button])'))continue;
+    if(offset!==null&&offset<=5000)links.set(offset,n);
+    else if(n.matches('.next,.page-next,[rel=next]')||/^(next( page)?|›|»)$/i.test(title))next=n;
+    else if(n.matches('.prev,.page-prev,[rel=prev]')||/^(prev(ious)?( page)?|‹|«)$/i.test(title))prev=n;
+   }
+   return {links,current,prev,next};
+  }
+  function go(start,data,control){
    expected=start;
    if(++hops>20||!Number.isSafeInteger(start)||start<0||start>5000)return fail();
    previous=fingerprint(data);tries=0;
-   const link=next||[...(scope(data)?.querySelectorAll('a[href^="#/tab=armoury&"]')||[])].find(a=>{
-    const r=route115(a.getAttribute('href'));
-    return !a.closest('.item-list')&&r.sub===cat&&r.start===start;
-   });
-   if(link)link.click();
-   if(!next&&page114(cat)!==start){
+   if(control)control.click();
+   if((!control||control.getAttribute('href')?.startsWith('#/'))&&page114(cat)!==start){
     const nativeSub=cat==='armor'&&/[&?]sub=armor(?:&|$)/i.test(location.hash)?'armor':sub;
     location.hash='#/tab=armoury&start='+start+'&sub='+nativeSub;
    }
@@ -2152,7 +2179,10 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const data=nativeRows(),key=fingerprint(data);
    let start=page114(cat);
    if(location.hash!==route){
-    if(!switching&&(start===null||start!==(expected??route115(route).start)))return stop();
+    if(!switching&&(start===null||start!==(expected??route115(route).start))){
+     if(!expires&&start!==null&&expected!==null&&data?.cat===cat&&pager122(data).current===start)expected=start;
+     else return stop();
+    }
     route=location.hash;
    }
    // PDA can change the hash without activating the category, or activate it before updating the hash.
@@ -2180,7 +2210,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(hit||expires){
     const now=stamp();
     if(expires&&now>=expires)return stop();
-    if(hit){pages114.set(x.uid,{cat,base:x.base,start:expected??start??0});focusRow(hit.row)}
+    if(hit){if(!expires)pages114.set(x.uid,{cat,base:x.base,start:pager122(data).current??expected??start??0});focusRow(hit.row)}
     else{
      unmark();
      if(now>=settleUntil||manual)return stop();
@@ -2188,37 +2218,39 @@ function view111(stock,marks,actor,mission,now,leader=false){
     if(!manual&&now>=settleUntil)release();
     timer=setTimeout(seek,300);return;
    }
-   if(expected!==null)start=expected;
-   if(!hops&&key&&hint?.cat===cat&&hint.base===x.base&&hint.start!==start&&scope(data)?.querySelector('a[href*="start='+hint.start+'&"]'))return go(hint.start,data);
-   if(start===null&&key)start=0;
    if(!key||key===previous||!data.items.length){
-    if(++tries>=16)return fail();
+    if(++tries>=24)return fail();
     timer=setTimeout(seek,300);return;
    }
+   const {links,current,prev,next}=pager122(data);
+   // Arrow-only lists may start mid-stack with no meaningful page offset.
+   if(current===null&&!links.size&&!forward){
+    if(prev){
+     if(reversed.has(key))return fail();
+     reversed.add(key);rewinding=true;
+     return go(Math.max(0,(expected??start??0)-50),data,prev);
+    }
+    if(rewinding||next){
+     forward=true;expected=0;seen.clear();
+    }
+   }
+   start=current??expected??start??0;
    for(const y of data.items)pages114.set(y.uid,{base:y.base,cat,start});
    seen.add(start);
-   if(!seen.has(0))return go(0,data);
-   const wrap=scope(data);
-   // PDA pagers can replace rows without changing the hash. Only use visible navigation controls.
-   const nextButton=[...data.list.closest('#faction-armoury').querySelectorAll('.pagination a,.pagination button[type=button],.pagination [role=button],a[rel=next]')].find(a=>{
-    if(!a.getClientRects().length||a.disabled||a.closest('.disabled,[aria-disabled=true],.item-list,form,[data-rhq104],#inventory-container'))return false;
-    if(!a.matches('.next,.page-next,[rel=next]')&&!/^next( page)?$/i.test((a.getAttribute('aria-label')||a.title||a.textContent).trim()))return false;
-    const href=a.getAttribute('href')||'';
-    const r=route115(href);
-    return !href||href==='#'||href.startsWith('#/')&&r.armory&&r.sub===cat&&r.start>start;
-   });
-   if(nextButton)return go(route115(nextButton.getAttribute('href')||'#').start||start+50,data,nextButton);
-   const offsets=[...wrap.querySelectorAll('a[href*="start="]')].map(a=>{
-    const q=new URLSearchParams(a.getAttribute('href').split(/[?#]/).pop().replace(/^\//,''));
-    return q.has('sub')&&route115(a.getAttribute('href')).sub!==cat?0:Number(q.get('start'));
-   }).filter(n=>Number.isSafeInteger(n)&&n>start).sort((a,b)=>a-b);
-   // Torn's native list has 50 rows per full page. API inventory offsets group copies differently.
-   const next=offsets[0]||(data.list.children.length>=50?start+50:0);
-   if(!next){
-    if(++tries<5){timer=setTimeout(seek,300);return}
-    return fail();
+   // Try a remembered page once. Sorting, deposits and loans can move an item.
+   if(!hops&&hint?.cat===cat&&hint.base===x.base&&hint.start!==start&&links.has(hint.start))return go(hint.start,data,links.get(hint.start));
+   const offsets=[...links.keys()].filter(k=>!seen.has(k)).sort((a,b)=>a-b);
+   if(offsets.length){
+    const target=offsets[0];
+    return go(target,data,links.get(target));
    }
-   go(next,data);
+   if(prev&&start>=50&&!seen.has(start-50))return go(start-50,data,prev);
+   if(next&&!seen.has(start+50)){forward=true;return go(start+50,data,next)}
+   // Let asynchronously inserted controls appear before falling back to URL navigation.
+   if(++tries<5){timer=setTimeout(seek,300);return}
+   if(!seen.has(0))return go(0,data);
+   if(data.list.children.length>=50&&!seen.has(start+50))return go(start+50,data);
+   return fail();
   }
   seek();
  }
