@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.125
+// @version      1.0.126
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.125', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.126', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2130,16 +2130,35 @@ function view111(stock,marks,actor,mission,now,leader=false){
   clearMarker=stop;
   const fingerprint=d=>d?.cat===cat?[...d.list.children].map(li=>li.querySelector('.img-wrap')?.getAttribute('data-armoryid')).join(','):'';
   let lastMethod='category',retried=false;
+  const revealed126=new Set();
   const fail=()=>{
-   stop();
    const blocked=expected!==null&&previous&&fingerprint(nativeRows())===previous;
    const note='Could not locate this exact item. '+(blocked?category+' stayed on the same page. Open page '+(Math.floor(expected/50)+1)+' and retry.':'Check the armory filters or refresh gear.');
    const list=nativeRows();
    if(mode==='mine'&&holder&&head.isConnected&&blocked&&list){
     const p=pager122(list);
-    progress('Page did not change · '+list.items.length+' rows · '+lastMethod+(retried?' retried':'')+' · '+p.links.size+' links'+(p.next?' + next':''));
+    if(revealed126.size)head.scrollIntoView({block:'center',behavior:'instant'});
+    stop();
+    progress('Page did not change · '+list.items.length+' rows · '+lastMethod+(retried?' retried':'')+' · '+p.links.size+' links'+(p.next?' + next':'')+' · v126 '+p.trace+' · Open '+category+' page '+(Math.floor(expected/50)+1)+' within 30s');
+    // A manual page change can still finish this search without a second HQ tap.
+    const until=stamp()+30000;
+    let polls=0;
+    clearMarker=stop;
+    function follow(){
+     if(!valid()||stamp()>until||++polls>100)return stop();
+     const live=nativeRows();
+     if(live&&live.cat!==cat)return stop();
+     const item=live?.items.find(y=>y.uid===x.uid&&y.base===x.base&&y.row.getClientRects().length);
+     if(item){
+      route=location.hash;manual=false;
+      focusRow(item.row);timer=setTimeout(seek,300);return;
+     }
+     timer=setTimeout(follow,300);
+    }
+    timer=setTimeout(follow,300);
     return;
    }
+   stop();
    if(canRead()){readerMsg=note;showReader111()}else{msg=note;draw()}
   };
   let expected=null,rewinding=false,forward=false;
@@ -2190,6 +2209,50 @@ function view111(stock,marks,actor,mission,now,leader=false){
      }
     }
    }
+   // Read the visible numbers themselves. PDA can split them over nested
+   // wrappers, put the bar beside the armory, or mix it with a jump input.
+   let trace='no number bar';
+   const after=new Set();
+   for(let branch=data.list;branch;branch=branch.parentElement){
+    let n=branch.nextElementSibling;
+    for(let i=0;n&&i<3;i++,n=n.nextElementSibling){
+     if(n.matches('.armoury-tabs,#inventory-container,.rrr-panel')||n.querySelector('.item-list'))break;
+     after.add(n);
+    }
+    if(branch===root)break;
+   }
+   const active126='[aria-current=page],[aria-current=true],.active,.selected,.current,.page-active,.page-number-active,[class*="active_"],[class*="current_"]';
+   for(const region of after){
+    if(region.closest(excluded)||!region.getClientRects().length)continue;
+    const digits=[];
+    const walker=document.createTreeWalker(region,4);
+    let t,budget=400;
+    while(budget--&&(t=walker.nextNode())){
+     const text=t.nodeValue.trim(),leaf=t.parentElement;
+     if(!/^[1-9]\d{0,2}$/.test(text)||Number(text)>101||!leaf.getClientRects().length||leaf.closest(excluded+',label,select,textarea,script,style,.item-list'))continue;
+     const target=leaf.closest('a,button')||leaf;
+     if(!region.contains(target)||!target.matches('a,button,span,div,li,b,strong,i,em,[role=button]')||target.textContent.trim()!==text)continue;
+     digits.push({target,value:Number(text)});
+    }
+    if(digits.length<2||digits.length>15)continue;
+    let bar=digits[0].target.parentElement;
+    while(bar&&region.contains(bar)&&!bar.contains(digits[digits.length-1].target))bar=bar.parentElement;
+    if(!bar||!region.contains(bar))continue;
+    const shape=n=>n.tagName.toLowerCase()+[...n.classList].filter(c=>/page|pagin|active|current|number|link|wrap|btn|step/i.test(c)).slice(0,2).map(c=>'.'+c.replace(/[^a-z_-]/gi,'').slice(0,22)).join('');
+    const sample=digits[1].target;
+    trace=shape(bar)+' / '+shape(sample)+' ×'+digits.length+(sample.hasAttribute('href')?' href':'');
+    if(!digits.every(({value},i)=>!i||digits[i-1].value<value))continue;
+    const selected=digits.filter(({target})=>bar.contains(target.closest(active126)));
+    const named=bar.closest('[class*="pagin" i],.pager,[aria-label*="pagin" i]')||bar.querySelector('.page-number,[data-page]');
+    if(!named&&!(digits.length>=3&&digits[0].value===1&&(selected.length===1||/…|\.\.\./.test(bar.textContent))))continue;
+    if(!root.contains(bar)&&(root.nextElementSibling!==region||!named||digits.length<3||digits[0].value!==1||region.querySelector('form,.item-list,article')))continue;
+    if(selected.length>1)continue;
+    for(const d of digits){
+     numbered.set(d.target,{offset:(d.value-1)*50,active:d===selected[0]});
+     nodes.add(d.target);
+    }
+    break;
+   }
    for(const n of nodes){
     const page=numbered.get(n);
     if(!n.getClientRects().length||n.closest(excluded)||(!page&&n.closest('.item-list,.items-footer')))continue;
@@ -2210,7 +2273,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
     }
     const route=route115(hash);
     const routed=hash.startsWith('#/')&&route.armory&&route.sub===cat&&route.start!==null;
-    if(href&&href!=='#'&&!routed)continue;
+    const localPage=page&&(/^#(?:page[-=]?)?\d+$/i.test(href)||/^#\/?(?:start|page)=\d+$/i.test(href)||/^javascript:\s*void\s*\(\s*0\s*\)\s*;?$/i.test(href));
+    if(href&&href!=='#'&&!routed&&!localPage)continue;
     if(!page&&!n.closest(containers)&&!n.matches('[rel=next],[rel=prev]')&&(!routed||!/[&?]start=/.test(hash)))continue;
     const title=(n.getAttribute('aria-label')||n.title||n.textContent).trim();
     const number=/^(?:(?:go to )?page\s+)?([1-9]\d{0,2})$/i.exec(title)||/^([1-9]\d{0,2})$/.exec(n.textContent.trim());
@@ -2225,7 +2289,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     else if(n.matches('.prev,.page-prev,[rel=prev]')||/^(prev(ious)?( page)?|‹|«)$/i.test(title))prev=n;
    }
    if(current!==null)links.delete(current);
-   return {links,current,prev,next};
+   return {links,current,prev,next,trace};
   }
   let retryPage=null;
   function navigate123(control){
@@ -2341,6 +2405,11 @@ function view111(stock,marks,actor,mission,now,leader=false){
    }
    if(prev&&start>=50&&!seen.has(start-50))return go(start-50,data,prev);
    if(next&&!seen.has(start+50)){forward=true;return go(start+50,data,next)}
+   // Some mobile footers mount only as the end of a full list comes into view.
+   if(!links.size&&!next&&!prev&&data.items.length>=50&&!revealed126.has(key)){
+    revealed126.add(key);
+    data.items[data.items.length-1].row.scrollIntoView({block:'center',behavior:'instant'});
+   }
    // Let asynchronously inserted controls appear before falling back to URL navigation.
    if(++tries<5){timer=setTimeout(seek,300);return}
    if(!seen.has(0))return go(0,data);
