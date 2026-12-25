@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.130
+// @version      1.0.131
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.130', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.131', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1453,6 +1453,7 @@ function memberStock103(stock,log,now,mission,ownerId){
  const depositKey='armoryDeposit108',picker108='#faction-armoury .armoury-donate-wrap #inventory-container';
  let picker=null,review=null;
  const selected108=new Map();
+ let completeSelection=false;
  function pending108(maxAge=30*minute){
   const b=get(depositKey,null);
   return b?.owner===HQ_OWNER&&Array.isArray(b.items)?b.items.filter(x=>id(x.uid)&&id(x.base)&&[HQ_OWNER,'Faction'].includes(x.owner)&&[0,1,2].includes(x.policy)&&x.at<=stamp()&&stamp()-x.at<maxAge):[];
@@ -1485,8 +1486,9 @@ function memberStock103(stock,log,now,mission,ownerId){
   const row=box.closest('li[data-group="child"]'),img=row?.querySelector('.title-wrap img[alt],.thumbnail img[alt]');
   const uid=Number(box.id.match(/-(\d+)$/)?.[1]),base=Number(img?.getAttribute('src')?.match(/\/items\/(\d+)\//)?.[1]);
   if(!id(uid)||!id(base)||!img.alt||!row.getAttribute('data-reactid')?.endsWith('$'+uid))return;
-  selected108.delete(uid);
   if(box.checked)selected108.set(uid,{uid,base,name:img.alt});
+  else selected108.delete(uid);
+  return uid;
  }
  const amount108='input[type=checkbox][name=amount]';
  function event108(e){
@@ -1494,7 +1496,13 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(e.target.matches(amount108)){pick108(e.target);return}
   const b=e.target.closest('input[type=submit],button,a,[role=button],.clear-all'),title=(b?.value||b?.textContent||e.target.textContent||'').trim();
   if(/^(cancel|clear all)$/i.test(title)){clear108();return}
-  if(/^deposit$/i.test(title)&&b){picker.querySelectorAll(amount108).forEach(pick108);return}
+  if(/^deposit$/i.test(title)&&b){
+   const checked=[...picker.querySelectorAll(amount108+':checked')];
+   const ids=new Set(checked.map(pick108));
+   completeSelection=checked.length>0&&!ids.has(undefined)&&ids.size===checked.length&&
+    ids.size===selected108.size&&[...selected108.keys()].every(uid=>ids.has(uid));
+   return;
+  }
   if(!review||!b||review.btn!==b||b.disabled||!review.host.isConnected)return;
   const drafts=review.items.filter(x=>x.owner&&!protected108(x)).map(({uid,base,name,owner,policy})=>({uid,base,name,owner,policy,at:stamp()}));
   if(canRead()){
@@ -1514,11 +1522,23 @@ function memberStock103(stock,log,now,mission,ownerId){
   selected108.clear();
  }
  function clear108(){
-  review?.host.remove();review=null;selected108.clear();
+  review?.host.remove();review=null;selected108.clear();completeSelection=false;
  }
  function detach108(){
   for(const type of ['change','click'])picker?.removeEventListener(type,event108,true);
   clear108();picker=null;
+ }
+ function matchDepositCopies(selected,rows,complete){
+  return selected.filter(item=>{
+   const copies=rows.filter(r=>r.base===item.base&&r.name===item.name);
+   const peers=selected.filter(r=>r.base===item.base);
+   const named=copies.filter(r=>id(r.uid)&&r.uid!==item.base);
+   if(named.filter(r=>r.uid===item.uid).length===1)return true;
+   if(copies.length!==peers.length||!peers.every(r=>r.name===item.name))return false;
+   if(!complete&&peers.length!==1)return false;
+   const ids=new Set(named.map(r=>r.uid));
+   return ids.size===named.length&&named.every(r=>peers.some(p=>p.uid===r.uid));
+  });
  }
  function deposit108(){
   if(!document.querySelectorAll||typeof MutationObserver==='undefined')return;
@@ -1542,12 +1562,8 @@ function memberStock103(stock,log,now,mission,ownerId){
    const uid=Number(row.getAttribute('data-reactid')?.match(/\$(\d+)$/)?.[1]);
    groups.set(row,{uid,base,name:img.alt});
   }
-  for(const x of selected108.values()){
-   const copies=[...groups.values()].filter(y=>y.base===x.base&&y.name===x.name);
-   const exact=copies.some(y=>y.uid===x.uid);
-   // Some previews expose only a model. Retain a single checked copy only.
-   if(!exact&&(copies.length!==1||[...selected108.values()].filter(y=>y.base===x.base).length!==1||
-    copies.some(y=>id(y.uid)&&y.uid!==x.base)))continue;
+  const selected=[...selected108.values()];
+  for(const x of matchDepositCopies(selected,[...groups.values()],completeSelection)){
    items.push({...x,owner:null,policy:null});
   }
   if(!items.length&&!selected108.size)return;
@@ -1575,7 +1591,9 @@ function memberStock103(stock,log,now,mission,ownerId){
   note.className='rhq-note';note.hidden=true;
   for(const x of items){
    const section=el('section');host.append(section);
-   const title=el('div',x.name);title.className='rhq-item';title.append(el('span','#'+x.uid));section.append(title);
+   const detail=info[x.uid];
+   const bonus=detail?.base===x.base&&detail.perks?.map(b=>b.name+' '+b.value).join(', ');
+   const title=el('div',bonus?x.name+' · '+bonus:x.name);title.className='rhq-item';title.append(el('span','#'+x.uid));section.append(title);
    if(protected108(x)){section.append(el('div','Protected · Review in Armory.'));continue}
    function group(label){
     const bar=el('div');bar.setAttribute('role','group');bar.setAttribute('aria-label',label+' for '+x.name+' #'+x.uid);section.append(bar);return bar;
