@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.116
+// @version      1.0.117
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.116', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.117', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1984,7 +1984,30 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const indicator=head.lastElementChild;
   indicator.textContent='Finding…';indicator.style.fontSize='.85em';head.setAttribute('aria-busy','true');
   const finish=()=>{indicator.textContent='›';indicator.style.fontSize='1.4em';head.removeAttribute('aria-busy')};
-  const stop=()=>{finish();clearTimeout(timer);if(marked)marked.style.outline=outline;clearMarker=()=>{}};
+  // Rows grow when HQ adds lending controls. Follow layout shifts briefly, then leave scrolling to the player.
+  let settleUntil=0,expires=0,center=0,manual=false;
+  const inputs=['pointerdown','touchstart','wheel','keydown'];
+  const release=()=>{manual=true;for(const type of inputs)document.removeEventListener(type,release,true)};
+  const unmark=()=>{if(marked)marked.style.outline=outline;marked=null};
+  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{}};
+  const middle=row=>{const rect=row.getBoundingClientRect();return rect.top+rect.height/2};
+  function focusRow(row){
+   if(!expires){
+    finish();settleUntil=stamp()+1800;expires=stamp()+12000;
+    for(const type of inputs)document.addEventListener(type,release,{capture:true,passive:true});
+   }
+   const changed=row!==marked;
+   if(changed){
+    unmark();marked=row;outline=row.style.outline;
+    if(allowed())paint104();
+   }
+   if(!row.isConnected||!row.getClientRects().length)return;
+   row.style.outline='3px solid #ffb54c';
+   if(!manual&&stamp()<settleUntil&&(changed||Math.abs(middle(row)-center)>12)){
+    row.scrollIntoView({block:'center',behavior:'instant'});
+    center=middle(row);
+   }
+  }
   clearMarker=stop;
   const fingerprint=d=>d?.cat===cat?[...d.list.children].map(li=>li.querySelector('.img-wrap')?.getAttribute('data-armoryid')).join(','):'';
   const fail=()=>{
@@ -2012,7 +2035,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     route=location.hash;
    }
    // PDA can change the hash without activating the category, or activate it before updating the hash.
-   if(!marked&&data?.cat!==cat&&!hops){
+   if(!expires&&data?.cat!==cat&&!hops){
     if(!switching){
      switching=true;
      switched=switch115(cat);
@@ -2032,10 +2055,15 @@ function view111(stock,marks,actor,mission,now,leader=false){
     if(start===null)start=0;
    }
    const hit=data?.cat===cat&&data.items.find(y=>y.uid===x.uid&&y.base===x.base&&y.row.getClientRects().length);
-   if(marked){if(!hit||hit.row!==marked||++tries>=40)return stop();timer=setTimeout(seek,300);return}
-   if(hit){
-    finish();marked=hit.row;outline=marked.style.outline;tries=0;
-    marked.style.outline='3px solid #ffb54c';marked.scrollIntoView({block:'center'});
+   if(hit||expires){
+    const now=stamp();
+    if(expires&&now>=expires)return stop();
+    if(hit)focusRow(hit.row);
+    else{
+     unmark();
+     if(now>=settleUntil||manual)return stop();
+    }
+    if(!manual&&now>=settleUntil)release();
     timer=setTimeout(seek,300);return;
    }
    if(!hops&&hint?.cat===cat&&hint.base===x.base&&hint.start!==start)return go(hint.start,data);
