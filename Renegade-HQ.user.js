@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.111
+// @version      1.0.112
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.111', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.112', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1928,7 +1928,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    }else button(a,'Clear return flag',()=>edit(0));
   }
  }
- let as111=0,previewTab111='Available',previewFilter111='',sandbox111={};
+ let as111=0,previewTab111='Upgrades',previewFilter111='',sandbox111={};
  function preview111(p){
   const names=roster104(),who=as111||HQ_OWNER;
   const selector=el('select');selector.setAttribute('aria-label','Preview as faction member');
@@ -1952,39 +1952,34 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  function board111(p,data,who,preview){
   const names=preview?roster104():new Map([[who,report.name||'Me']]),title=x=>x.owner==='Faction'?'Faction owned':names.get(x.owner)||'Player #'+x.owner;
-  const tabs={'Available':data.available,'My contributed gear':data.mine,'Borrowed':data.borrowed};
+  const tabs={Upgrades:data.available,'My contributed gear':data.mine};
   if(data.leader)tabs['Manage']=data.all;
-  if(!tabs[previewTab111])previewTab111='Available';
+  if(!tabs[previewTab111])previewTab111='Upgrades';
   const redraw=()=>preview?draw():showReader111();
   const add=(host,t,fn,on=false)=>{const b=el('button',t);b.type='button';b.setAttribute('aria-pressed',String(on));b.onclick=()=>{if(b.isConnected&&(preview?allowed()&&memberPreview:canRead()&&readerId===who))fn()};host.append(b)};
   const due=data.borrowed.filter(r=>r.request);
   for(const x of due)p.append(el('strong','Return requested · '+label(x)+' · return in Torn when finished.'));
-  p.append(el('small',data.available.length+' available · '+data.mine.length+' contributed · '+data.borrowed.length+' borrowed'));
   for(const tab of Object.keys(tabs))add(p,tab,()=>{previewTab111=tab;previewFilter111='';redraw()},tab===previewTab111);
-  if(previewTab111==='Available'){
-   add(p,missionUse?'Mission use on':'Mission use off',()=>{missionUse=!missionUse;preview?draw():load111()},missionUse);
+  if(previewTab111==='Upgrades'){
+   if(!preview)add(p,pending?'Comparing…':'Compare my gear',async()=>{if(!pending){await read(true);showReader111()}});
+   if(!fresh(equipped,5)||equipped.incomplete)return;
+   const prefs=el('details');prefs.append(el('summary','Comparison settings'));p.append(prefs);
+   add(prefs,missionUse?'Mission use on':'Mission use off',()=>{missionUse=!missionUse;preview?draw():load111()},missionUse);
    const bonuses=el('select');bonuses.setAttribute('aria-label','Preferred bonus');
    for(const t of ['',...new Set(data.available.flatMap(x=>(x.detail?.perks||[]).map(y=>y.name)))]){const o=el('option',t||'Compare raw stats');o.value=t;bonuses.append(o)}
-   bonuses.value=focus;bonuses.onchange=()=>{focus=bonuses.value;redraw()};p.append(bonuses);
-   if(!preview)add(p,pending?'Comparing…':'Compare my gear',async()=>{if(!pending){await read(true);showReader111()}});
-   else p.append(el('small','Comparisons use your own local equipment.'));
+   bonuses.value=focus;bonuses.onchange=()=>{focus=bonuses.value;redraw()};prefs.append(bonuses);
+   upgrades112(p,data.available,add);return;
   }
   const search=el('input');search.type='search';search.placeholder='Name or UID';search.value=previewFilter111;
   const list=el('div');p.append(search,list);
   function show(limit=15){
    list.replaceChildren();let n=0;
+   if(previewTab111==='Manage'&&!previewFilter111.trim())return;
    for(const x of tabs[previewTab111]){
     if(!fresh(x,5)||!label(x).toLowerCase().includes(previewFilter111.trim().toLowerCase()))continue;
     if(++n>limit)break;
     const a=card(list,label(x));
     a.append(el('div',(x.request?'Return requested':x.owner?policies[x.policy]:'Unassigned')+' · '+(x.owner?title(x):'Review')+(x.holder?' · '+x.holder:'')));
-    if(previewTab111==='Available'){
-     const detail=x.detail||info[x.uid];
-     if(detail&&fresh(detail,60))a.append(el('small',describe({...detail,slot:x.slot})));
-     const up=upgrade104({...x,state:'in'});
-     if(up)a.append(el('strong',up));
-     add(a,up?'Upgrade available':'Find in armory',()=>{const row=loaded[x.cat]?.rows.find(r=>r.uid===x.uid&&r.base===x.base&&r.holder==='In armory');if(row)findItem(row,true)});
-    }
     if(previewTab111==='My contributed gear'||previewTab111==='Manage'){
      const edit=(policy,request=false,owner=x.owner)=>{
       const change={uid:x.uid,base:x.base,version:x.version,action:'edit',owner,policy,request};
@@ -2021,13 +2016,26 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(Object.keys(overrides).length)p.append(el('small','Includes local test marks. Members cannot see them.'));
   const visible=categories.flatMap(c=>data[c]).filter(x=>!disputed(x)&&!categories.some(c=>loaded[c]?.at>x.at));
   p.append(el('small',visible.length+' available · saved '+time(shared.stockAt)+' · confirm in Torn before borrowing.'));
-  for(const x of visible){
-   const a=card(p,label(x));
-   a.append(el('small',policies[x.policy]));
-   if(x.detail&&fresh(x.detail,60))a.append(el('div',describe({...x.detail,slot:x.slot})));
-   const local=loadedRows().find(y=>y.uid===x.uid&&y.base===x.base&&y.at===x.at&&y.holder==='In armory');
-   if(local)button(a,'Find in armory',()=>findItem(local));
+ }
+ // Keep browsing and loan filtering in Torn. Only render actionable comparisons.
+ function upgrades112(p,items,add){
+  const matches=[];
+  for(const x of items){
+   if(!fresh(x,5)||x.holder&&x.holder!=='In armory')continue;
+   const cat=x.cat||categories.find(c=>loaded[c]?.rows.includes(x));
+   const why=upgrade104({...x,cat,state:'in'});
+   if(why)matches.push({x,cat,why});
   }
+  if(!matches.length){p.append(el('small','No confirmed upgrades.'));return}
+  const more=el('details');more.append(el('summary','More upgrades ('+(matches.length-3)+')'));
+  matches.forEach(({x,cat,why},i)=>{
+   const host=i<3?p:more;
+   if(i===3)p.append(more);
+   add(host,'↑ '+label(x)+' · '+why,()=>{
+    const row=loaded[cat]?.rows.find(y=>y.uid===x.uid&&y.base===x.base&&y.holder==='In armory');
+    if(row&&upgrade104({...row,cat,state:'in'}))findItem(row,true);
+   });
+  });
  }
  let shared=null,loading=false,fromCache=false,clearMarker=()=>{},missionUse=false;
  const reviewFor=x=>shared?.log?.filter(r=>r.uid===x.uid&&r.base===x.base).at(-1);
@@ -2252,7 +2260,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Available';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();nextAuto=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();nextAuto=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
  async function read(personal,automatic=false){
   if(!(allowed()||personal&&canRead())||pending||demo||document.hidden)return;
@@ -2474,8 +2482,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    !consistent?'Equipped gear and personal inventory disagree. Check again after Torn refreshes.':
    !unique(faction)?'Conflicting faction UIDs. Compare again after a fresh scan.':'';
   const ready=!reason;
-  const usable=slot=>slots.includes(slot)&&!loaded[slot]?.incomplete&&mine.filter(y=>y.slot===slot).every(detail);
-  const previewOnly=!full||!unique(faction)||slots.some(c=>!usable(c));
+
   p.append(el('small','Loans and returns stay in Torn. Local sightings alone cannot verify ownership.'));
   if(pending){
    const stop=el('button','Pause scan');stop.type='button';
@@ -2511,15 +2518,14 @@ function view111(stock,marks,actor,mission,now,leader=false){
    p.append(own);
   }
   if(!view&&faction.length){
-   if(ready&&faction.some(x=>!detail(x)))p.append(el('small','Only items with details are compared. Scan again for missing details.'));
    if(!ready)p.append(el('div',reason));
    else{
-    if(previewOnly)p.append(el('div','Partial stat preview · available items may have changed. Check Torn before borrowing.'));
-    button(p,missionUse?'Mission use on':'Mission use off',()=>{missionUse=!missionUse;draw()},missionUse);
+    const prefs=el('details');prefs.append(el('summary','Comparison settings'));p.append(prefs);
+    button(prefs,missionUse?'Mission use on':'Mission use off',()=>{missionUse=!missionUse;draw()},missionUse);
     const picker=el('select');picker.setAttribute('aria-label','Preferred bonus');
     const perks=[...new Set(faction.map(detail).filter(Boolean).flatMap(x=>x.perks.map(b=>b.name)))].sort();
     for(const t of ['',...perks]){const o=el('option',t||'Compare raw stats');o.value=t;picker.append(o)}
-    picker.value=focus;picker.onchange=()=>{focus=picker.value;draw()};p.append(picker,el('small','Only confirmed and permitted items can be recommended. Preferred bonus allows up to one point less damage and accuracy. Confirm availability and permission in Torn.'));
+    picker.value=focus;picker.onchange=()=>{focus=picker.value;draw()};prefs.append(picker);
    }
   }
   const watch=get('armoryTrace95',{}),count=Object.keys(watch).length;
@@ -2542,37 +2548,20 @@ function view111(stock,marks,actor,mission,now,leader=false){
    return;
   }
   if(!faction.length)return;
-  const input=el('input');input.type='search';input.placeholder='Name, UID or borrower';input.value=filter;
+  if(!view){if(ready)upgrades112(p,faction,button);return}
+  const input=el('input');input.type='search';input.placeholder='Find gear by name, UID or borrower';input.value=filter;
   const results=el('div');p.append(input,results);
   function list(limit=15){
    results.replaceChildren();let total=0;
-   const options=faction.filter(x=>[label(x),x.holder].join(' ').toLowerCase().includes(filter.trim().toLowerCase())).map(x=>{
-    const policy=policyFor(x);
-    const blocked=policy&&(!openPolicy(policy,missionUse)||policy.by!==HQ_OWNER&&!policy.synced);
-    const d=detail(x),why=!view&&ready&&d&&x.holder==='In armory'?(usable(x.slot)?compare(d,mine.filter(y=>y.slot===x.slot).map(detail),focus):'Missing comparison data'):'';
-    return {x,d,why,blocked,policy};
-   }) .filter(({x,why,blocked})=>view||!blocked&&x.holder==='In armory'&&why!=='Already matched or better');
-   const rank=r=>(r.policy?.owner===HQ_OWNER&&savedMatch(r.x)?0:5)+(r.why.startsWith('Stronger')?0:r.why==='Stat upgrade'?1:2);
-   options.sort((a,b)=>rank(a)-rank(b));
-   for(const {x,d,why,policy} of options){
+   const query=filter.trim().toLowerCase();
+   if(!query)return;
+   const options=faction.filter(x=>[label(x),x.holder].join(' ').toLowerCase().includes(query));
+   for(const x of options){
     if(++total>limit)break;
     const a=card(results,label(x));
-    a.append(el('small',(fresh(x,5)?'':'Last seen · ')+x.holder+' · '+time(x.at)),el('div',d?describe(d):'Details pending'));
-    if(x.holder==='In armory')button(a,'Find in armory',()=>findItem(x,!!policy&&!view));
-    if(!view&&policy?.owner)a.append(el('small',(policy.owner==='Faction'?'Faction owned':'Owner #'+policy.owner)+' · '+policies[policy.policy]));
-    if(view===2)reviewControls(a,x,watch[x.uid]);
-    if(why){
-     const permitted=openPolicy(policy,missionUse)&&(policy.synced||policy.by===HQ_OWNER)&&fresh(shared,2)&&fresh(x,5)&&savedMatch(x)&&(fromCache||!!evidence)&&!disputed(x)&&!slots.some(c=>!usable(c))&&fresh(loaded[x.slot],5);
-     const positive=why==='Stat upgrade'||why.startsWith('Stronger');
-     a.append(el('small',(permitted&&positive?'Recommended · ':previewOnly||!permitted?'Preview · ':'')+why));
-     if(!permitted)a.append(el('small','Stats only · check ownership, availability and policy in Torn.'));
-     if(positive){
-      const peers=mine.filter(y=>y.slot===x.slot&&(x.slot!=='Defensive'||x.name===y.name)).map(detail);
-      const delta=k=>(d[k]-Math.max(...peers.map(y=>y[k]))).toFixed(2);
-      if(x.slot==='Defensive')a.append(el('small','Same model · armor +'+delta('armor')+' · check set bonuses'));
-      else a.append(el('small','Compared with your best in each stat · damage '+delta('damage')+' · accuracy '+delta('accuracy')));
-     }
-    }
+    a.append(el('small',(fresh(x,5)?'':'Last seen · ')+x.holder+' · '+time(x.at)));
+    if(x.holder==='In armory')button(a,'Find in armory',()=>findItem(x));
+    reviewControls(a,x,watch[x.uid]);
     if(view===2&&evidence&&!disputed(x)&&!watch[x.uid])button(a,full?'Track this UID locally':'Watch observed UID',()=>{
      if(factionEvidence()!==evidence||disputed(x)||!categories.some(c=>loaded[c]?.rows.includes(x))){msg='Check the latest scan first.';draw();return}
      if(!fresh(x,5)){msg='Refresh inventory first.';draw();return}
@@ -2610,7 +2599,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const bar=el('div');p.append(bar);
   if(bar.style){bar.style.display='flex';bar.style.flexWrap='wrap';bar.style.gap='5px';bar.style.margin='6px 0'}
   ['Upgrades for me','My contributed gear','Leadership'].forEach((t,i)=>button(bar,t,()=>{memberPreview=false;view=i;msg=filter='';draw()},i===view&&!memberPreview));
-  if(!demo)button(bar,'Member preview',()=>{memberPreview=!memberPreview;sandbox111={};previewFilter111='';previewTab111='Available';msg='';draw()},memberPreview);
+  if(!demo)button(bar,'Member preview',()=>{memberPreview=!memberPreview;sandbox111={};previewFilter111='';previewTab111='Upgrades';msg='';draw()},memberPreview);
   if(!demo&&diagnostic)p.append(el('div',diagnostic));
   if(!demo&&summary)p.append(el('strong',summary));
   if(msg){const status=el('small',msg);status.setAttribute('role','status');p.append(status)}
