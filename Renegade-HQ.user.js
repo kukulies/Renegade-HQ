@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.103
+// @version      1.0.104
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.103', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.104', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1287,9 +1287,240 @@ function memberStock103(stock,log,now,mission,ownerId){
   reader.ontoggle=()=>{if(reader?.open)load();else{readerEpoch++;body.replaceChildren()}};
   panel.append(reader);
  }
+ // Visible faction news identifies a model and a member, never a particular copy.
+ const news104=new Map();
+ let listener104=null,delay104=0,session104=-1;
+ function collect104(){
+  if(!document.querySelectorAll||report?.id!==HQ_OWNER||report.faction!==FACTION||!isHQLeader(HQ_OWNER)||!get('key','')||reportKey!==get('key','')||nativeFailed||ocCombatPage()||!isHQFactionPage(location.pathname,location.search,document)){
+   news104.clear();return;
+  }
+  if(session104!==generation){news104.clear();session104=generation}
+  for(const p of document.querySelectorAll('#faction-main [role=button] > p')){
+   const a=p.firstElementChild,t=p.nextElementSibling;
+   if(!p.getClientRects().length||a?.tagName!=='A'||!/^\/?profiles\.php\?XID=\d+$/i.test(a.getAttribute('href'))||t?.tagName!=='TIME'||!p.textContent.startsWith(a.textContent))continue;
+   const m=p.textContent.slice(a.textContent.length).trim().match(/^deposited 1x (.{1,120})$/i);
+   const when=t.textContent.trim().match(/^(\d\d:\d\d:\d\d)\s*(\d\d\/\d\d\/\d\d)$/);
+   if(!m||!when)continue;
+   const hint=a.textContent.trim()+' · '+when[2]+' '+when[1]+' TCT';
+   news104.set(m[1]+' '+hint,{name:m[1].trim().toLowerCase(),hint});
+   if(news104.size>150)news104.delete(news104.keys().next().value);
+  }
+ }
+ function watch104(){
+  if(typeof MutationObserver==='undefined'||!document.querySelectorAll)return;
+  const owner=report?.id===HQ_OWNER&&report.faction===FACTION&&location.pathname==='/factions.php'&&!nativeFailed&&isHQLeader(HQ_OWNER)&&isHQFactionPage(location.pathname,location.search,document)&&!ocCombatPage();
+  if(!owner){listener104?.disconnect();listener104=null;news104.clear();return}
+  if(!listener104){
+   listener104=new MutationObserver(changes=>{
+    if(delay104||!changes.some(c=>!c.target.closest?.('[data-rhq104],.rrr-panel')&&[...c.addedNodes,...c.removedNodes].some(n=>!n.matches?.('[data-rhq104]')&&(c.target.closest?.('#faction-main,#faction-armoury')||n.matches?.('#faction-main,#faction-armoury')||n.querySelector?.('#faction-main,#faction-armoury')))))return;
+    delay104=setTimeout(()=>{delay104=0;sync()},180);
+   });
+   listener104.observe(document.body,{childList:true,subtree:true});
+  }
+  collect104();
+ }
+ // Native Torn rows. The image wrapper carries the unique armory ID and the
+ // model ID. Do not substitute a model, row index, borrower or name for a UID.
+ const localKey='armoryMarks104',nativeList='#faction-armoury .armoury-tabs:not([aria-hidden="true"]) ul.item-list';
+ let paintBook104=null;
+ const localBook=()=>{if(paintBook104)return paintBook104;const b=get(localKey,null);return b?.owner===HQ_OWNER?b.items||{}:{}};
+ const marked=x=>{const r=localBook()[x.uid];return r&&r.base===x.base?r:null};
+ const policyFor=x=>marked(x)||reviewFor(x);
+ const openPolicy=(r,mission)=>!!r?.owner&&!r.request&&(r.policy===2||mission&&r.policy===1);
+ function nativeRows(){
+  if(!document.querySelectorAll||!allowed()||demo)return null;
+  const lists=[...document.querySelectorAll(nativeList)].filter(l=>l.getClientRects().length&&l.closest('.armoury-weapons-wrap,.armoury-armour-wrap,.armoury-armor-wrap'));
+  if(lists.length!==1)return null;
+  const list=lists[0],items=[],seen=new Set(),bad=new Set();
+  const cat=list.closest('.armoury-weapons-wrap')?'weapons':'armor';
+  for(const row of list.children){
+   if(row.tagName!=='LI')continue;
+   const box=row.querySelector(':scope > .img-wrap'),uid=Number(box?.getAttribute('data-armoryid')),base=Number(box?.getAttribute('data-itemid'));
+   const name=row.querySelector(':scope > .name')?.textContent.trim();
+   if(!id(uid))continue;
+   if(seen.has(uid))bad.add(uid);
+   seen.add(uid);
+   const checks=[...row.querySelectorAll('input[type=checkbox]')].filter(n=>!n.closest('[data-rhq104]'));
+   if(!name||!id(base)||checks.some(c=>c.id&&!c.id.endsWith('-'+uid)))continue;
+   const who=row.querySelector(':scope > .loaned a')?.textContent.trim();
+   const action=row.querySelector(':scope > .item-action a')?.getAttribute('aria-label')||'';
+   const state=who?'out':/Action:\s*Loan\s*$/i.test(action)?'in':'unknown';
+   items.push({row,uid,base,name,who,state,cat});
+  }
+  return {list,cat,items:items.filter(x=>!bad.has(x.uid))};
+ }
+ let barKey104='',inlineList=null,bar104=null,observer104=null,queued104=0,manage104=false,hide104=false,feedback104='',busy104=false;
+ const picks104=new Set(),extras104=new Map();
+ function release104(){
+  observer104?.disconnect();observer104=null;
+  if(queued104)clearTimeout(queued104);
+  queued104=0;
+  for(const [row,extra] of extras104){
+   extra.remove();row.classList.remove('rhq104-item','rhq104-hide','rhq104-up');
+  }
+  barKey104='';extras104.clear();bar104?.remove();bar104=inlineList=null;
+  manage104=hide104=busy104=false;feedback104='';picks104.clear();
+ }
+ function schedule104(){
+  if(!queued104&&root&&typeof MutationObserver!=='undefined')queued104=setTimeout(()=>{queued104=0;paint104()},100);
+ }
+ function control104(host,title,fn,on=false){
+  const b=el('button',title);b.type='button';b.setAttribute('aria-pressed',String(on));
+  b.onclick=e=>{e.preventDefault();e.stopPropagation();if(allowed()&&!demo&&b.isConnected)fn()};
+  host.append(b);return b;
+ }
+ function roster104(){
+  const saved=get('sharedHQ',null),map=new Map([[HQ_OWNER,report.name||'Me']]);
+  if(saved?.owner===HQ_OWNER&&Array.isArray(saved.roster))for(const m of saved.roster)if(id(m.id)&&m.name)map.set(m.id,m.name);
+  return map;
+ }
+ function change104(items,action,value){
+  if(!allowed()||!items.length||busy104)return;
+  const names=roster104(),snapshot=localBook(),updated={...snapshot};
+  const fail=t=>{feedback104=t;paint104(true)};
+  let title='';
+  for(const x of items){
+   const old=policyFor(x);
+   if(snapshot[x.uid]&&snapshot[x.uid].base!==x.base)return fail('Model conflict. Check this UID in Torn.');
+   const r={uid:x.uid,base:x.base,by:HQ_OWNER,owner:old?.owner||0,policy:old?.policy||0,request:!!old?.request,at:stamp(),local:true};
+   if(action==='assign'){
+    if(!names.has(value)||r.owner==='Faction'||r.request)return fail('Check owner and pending returns first.');
+    r.owner=value;r.policy=0;title='I checked the deposit records. Assign to '+names.get(value)+' and block lending';
+   }else if(action==='policy'){
+    if(!r.owner||r.request||!policies[value])return fail('Assign ownership and clear return requests first.');
+    r.policy=value;title=policies[value];
+   }else if(action==='donate'){
+    if(r.owner!==HQ_OWNER||r.request||x.state!=='in')return fail('Donate only your own available gear.');
+    r.owner='Faction';r.policy=2;title='Permanently mark as faction property and free to use in this HQ ledger';
+   }else if(action==='request'||action==='cancel'){
+    if(!r.owner||(action==='request'?x.state!=='out'||r.request:!r.request))return fail('Select assigned, loaned gear for a return request.');
+    r.request=action==='request';if(r.request)r.policy=0;
+    title=r.request?'Flag return when finished and block new loans':'Clear return flag and keep lending blocked';
+   }else return;
+   updated[x.uid]=r;
+  }
+  const detail=items.map(x=>label(x)).join('\n');
+  if(!window.confirm(title+' · '+items.length+'\n'+detail+'\nThis device only. No Torn transfer or borrower message.'))return;
+  const now=nativeRows();
+  if(!allowed()||!now||now.list!==inlineList||items.some(x=>!now.items.some(y=>y.row===x.row&&y.uid===x.uid&&y.base===x.base&&y.state===x.state&&y.who===x.who)))return fail('List changed. Select again.');
+  if(JSON.stringify(snapshot)!==JSON.stringify(localBook()))return fail('Records changed. Recheck selection.');
+  set(localKey,{owner:HQ_OWNER,items:updated});
+  feedback104='Marked '+items.length+' on this device.';picks104.clear();manage104=false;
+  paint104(true);if(root?.open)draw();
+ }
+ function actions104(host,items){
+  const records=items.map(policyFor);
+  if(records.every(r=>r?.owner!=='Faction'&&!r?.request)){
+  const names=roster104(),picker=el('select');picker.setAttribute('aria-label','Assign owner');
+  for(const [key,name] of names){const o=el('option',name);o.value=String(key);picker.append(o)}
+  host.append(picker);
+  control104(host,'Assign owner',()=>change104(items,'assign',Number(picker.value)));
+  }
+  if(records.every(r=>r?.owner&&!r.request))for(const [i,title] of policies.entries())control104(host,title,()=>change104(items,'policy',i));
+  if(records.every(r=>r?.owner)&&items.every(x=>x.state==='out'&&!policyFor(x)?.request))control104(host,'Request return',()=>change104(items,'request'));
+  if(items.every(x=>policyFor(x)?.request))control104(host,'Clear return flag',()=>change104(items,'cancel'));
+  if(items.every(x=>x.state==='in'&&policyFor(x)?.owner===HQ_OWNER))control104(host,'Donate permanently',()=>change104(items,'donate'));
+ }
+ function upgrade104(x){
+  if(x.state!=='in'||!openPolicy(policyFor(x),missionUse)||!fresh(equipped,5)||equipped.incomplete)return '';
+  const f=loaded[x.cat]?.rows.find(y=>y.uid===x.uid&&y.base===x.base);
+  if(!f||partial[x.cat]||!fresh(f,5)||disputed(f)||f.holder!=='In armory'||!slots.includes(f.slot))return '';
+  const gear=slots.flatMap(c=>loaded[c]?.rows||[]);
+  if(!slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c])||
+     new Set(gear.map(y=>y.uid)).size!==gear.length||
+     equipped.rows.some(y=>['Weapon',...slots].includes(y.slot)&&!gear.some(z=>z.equipped&&z.base===y.base&&z.uid===y.uid))||
+     gear.some(y=>y.equipped&&!equipped.rows.some(z=>y.uid===z.uid)))return '';
+  const detail=y=>info[y.uid]?.base===y.base&&fresh(info[y.uid],60)?{...info[y.uid],slot:y.slot}:null;
+  const candidate=detail(f),peers=gear.filter(y=>y.slot===f.slot).map(detail);
+  if(!candidate||!peers.every(Boolean))return '';
+  const why=compare(candidate,peers,focus);
+  return why==='Stat upgrade'||why.startsWith('Stronger')?why:'';
+ }
+ async function compare104(){
+  if(busy104||pending||loading||autoBusy)return;
+  const e=epoch;busy104=true;feedback104='Comparing gear…';paint104(true);
+  try{
+   diagnostic='';if(!categories.every(c=>fresh(loaded[c],5)&&!partial[c]))await read(false,true);
+   if(e!==epoch||!allowed()||diagnostic||!nativeRows())return;
+   await read(true);
+  }finally{if(e===epoch){busy104=false;feedback104=diagnostic||(!fresh(equipped,5)?'Comparison paused. See scan details.':'Compared recent gear · green marks show upgrades.');paint104(true)}}
+ }
+ function paint104(force=false){
+  try{paintBook104=localBook();render104(force)}catch{release104()}finally{paintBook104=null}
+ }
+ function render104(force){
+  if(!root||!allowed()||demo||!isHQFactionPage(location.pathname,location.search,document)){release104();return}
+  const data=nativeRows();
+  if(!data){release104();return}
+  const {list,items}=data;
+  if(list!==inlineList){
+   release104();inlineList=list;
+   bar104=el('div');bar104.dataset.rhq104='bar';bar104.addEventListener('click',e=>e.stopPropagation());list.before(bar104);
+   observer104=new MutationObserver(schedule104);
+  }
+  observer104.disconnect();
+  try{
+   if(bar104.nextElementSibling!==list)list.before(bar104);
+   for(const [row,extra] of extras104)if(!items.some(x=>x.row===row)||extra.parentElement!==row){
+    extra.remove();row.classList.remove('rhq104-item','rhq104-hide','rhq104-up');extras104.delete(row);
+   }
+   for(const uid of picks104)if(!items.some(x=>x.uid===uid))picks104.delete(uid);
+   const names=roster104(),chosen=items.filter(x=>picks104.has(x.uid));
+   const key=JSON.stringify([items.map(x=>[x.uid,x.base,x.state,x.who]),[...picks104],manage104,hide104,missionUse,feedback104,shared?.rev,pending,loading,busy104,autoOn(),[...names]]);
+   if(force||barKey104!==key){
+    barKey104=key;bar104.replaceChildren();bar104.style.position=manage104?'sticky':'static';bar104.style.top='0';bar104.style.zIndex='5';
+    const style=el('style');style.textContent=`
+    [data-rhq104]{box-sizing:border-box;display:flex;gap:5px;align-items:center;flex-wrap:wrap;line-height:1.3;text-shadow:none;color:#eee;font:13px system-ui,sans-serif}
+    [data-rhq104="bar"]{padding:8px;background:#201b21;border-left:3px solid #ed4057}
+    [data-rhq104="row"]{clear:both;float:none;width:100%;padding:3px 6px 5px}
+    [data-rhq104] button,[data-rhq104] select{font:600 13px system-ui;color:#eee;background:#313034;border:1px solid #555;border-radius:7px;padding:6px 9px;max-width:100%;min-height:32px;white-space:normal;cursor:pointer}
+    [data-rhq104] button[aria-pressed=true]{background:#842539;border-color:#ff6e81}
+    [data-rhq104] input[type=checkbox]{position:static;opacity:1;display:inline-block;width:20px;height:20px;accent-color:#ee475a}
+    #faction-armoury li.rhq104-hide{display:none!important}
+    #faction-armoury li.rhq104-up{box-shadow:inset 4px 0 #54d588}
+    #faction-armoury .item-list>li.rhq104-item{height:auto!important}
+    `;bar104.append(style);
+    control104(bar104,manage104?'Done ('+chosen.length+')':'Manage gear',()=>{manage104=!manage104;hide104=false;picks104.clear();feedback104='';paint104(true)},manage104);
+    if(!manage104){
+     control104(bar104,hide104?'Show all':'Available only',()=>{hide104=!hide104;paint104(true)},hide104);
+     control104(bar104,missionUse?'Missions on':'Missions off',()=>{missionUse=!missionUse;paint104(true)},missionUse);
+     control104(bar104,pending||loading||busy104?'Updating…':'Compare gear',compare104);
+    }
+    if(chosen.length&&manage104)actions104(bar104,chosen);
+    bar104.append(el('small',feedback104||'HQ · '+items.length+' matched · owner test · marks saved on this device'));
+   }
+   for(const x of items){
+    const {row,uid}=x,r=policyFor(x),up=upgrade104(x),can=x.state==='in'&&openPolicy(r,missionUse);
+    row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',hide104&&!can);
+    row.classList.toggle('rhq104-up',!!up);
+    let extra=extras104.get(row);
+    if(!extra){extra=el('div');extra.dataset.rhq104='row';extra.addEventListener('click',e=>e.stopPropagation());row.append(extra);extras104.set(row,extra)}
+    const own=r?.owner==='Faction'?'Faction':names.get(r?.owner)||('#'+r?.owner);
+    const title=(up?'↑ Upgrade · ':'')+(r?.owner?(r.request?'Return requested':policies[r.policy])+' · '+own:r?'Disputed':'HQ');
+    const selected=picks104.has(uid),signature=JSON.stringify([uid,x.base,x.name,title,manage104,selected,x.state,x.who,can,news104.size]);
+    if(!force&&extra.dataset.key===signature)continue;
+    extra.replaceChildren();extra.dataset.key=signature;
+    const pick=()=>{if(!allowed()||!row.isConnected||!nativeRows()?.items.some(y=>y.row===row&&y.uid===uid&&y.base===x.base))return;if(selected)picks104.delete(uid);else{if(!manage104)picks104.clear();picks104.add(uid)}feedback104='';paint104(true)};
+    if(manage104){
+     const c=control104(extra,selected?'☑':'☐',pick,selected);c.setAttribute('role','checkbox');c.setAttribute('aria-checked',String(selected));c.setAttribute('aria-label','HQ select '+label(x));
+    }
+    const b=control104(extra,title,pick,selected);
+    b.setAttribute('aria-label',title+' · '+label(x));
+    b.style.color=up?'#66ffa6':!r?'#ffbbc3':r.request||!r.policy?'#ff939e':r.policy===1?'#ffd181':'#7be4ac';
+    if(selected&&!manage104){
+     extra.append(el('small',label(x)+' · '+(x.who?'Borrowed by '+x.who:x.state==='in'?'In armory':'Check availability')+' · this device only'));
+     const hints=[...news104.values()].filter(n=>n.name===x.name.toLowerCase()).slice(0,3);
+     extra.append(el('small',hints.length?'Possible deposits · model only, UID unknown · '+hints.map(n=>n.hint).join(' / '):'For deposit clues, search Armory news for this name in this tab.'));
+     actions104(extra,[x]);
+    }
+   }
+  }finally{
+   observer104.observe(list.parentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['data-armoryid','data-itemid','aria-hidden','aria-label','id']});
+  }
+ }
  let autoBusy=false,nextAuto=0,memberPreview=false;
- const autoOn=()=>get('armoryAuto103',false)===true;
- const active=()=>allowed()&&root?.open&&!demo&&!document.hidden&&autoOn()&&paused===null&&!!get('hqToken','');
+ const autoOn=()=>get('armoryAuto103',!!inlineList)===true;
+ const active=()=>allowed()&&(root?.open||inlineList)&&!demo&&!document.hidden&&autoOn()&&paused===null&&!!get('hqToken','');
  async function maintain(){
   if(!active()||pending||loading||autoBusy||stamp()<nextAuto)return;
   const e=epoch,g=generation,k=reportKey;
@@ -1319,7 +1550,9 @@ function memberStock103(stock,log,now,mission,ownerId){
    p.append(el('small','Load a fresh saved snapshot to preview member access.'));
    button(p,'Load owner cache',()=>exchange('read'));return;
   }
-  const data=memberStock103(shared.snapshot,shared.log,stamp(),missionUse,HQ_OWNER);
+  const overrides=localBook();
+  const data=memberStock103(shared.snapshot,[...shared.log,...Object.values(overrides).map(r=>({...r,owner:openPolicy(r,missionUse)?HQ_OWNER:0}))],stamp(),missionUse,HQ_OWNER);
+  if(Object.keys(overrides).length)p.append(el('small','Includes local test marks. Members cannot see them.'));
   const visible=categories.flatMap(c=>data[c]).filter(x=>!disputed(x)&&!categories.some(c=>loaded[c]?.at>x.at));
   p.append(el('small',visible.length+' available · saved '+time(shared.stockAt)+' · confirm in Torn before borrowing.'));
   for(const x of visible){
@@ -1377,7 +1610,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   button(d,autoOn()?'Auto refresh on':'Auto refresh off',()=>{
    set('armoryAuto103',!autoOn());nextAuto=0;draw();maintain();
   },autoOn());
-  d.append(el('small','While this panel is open and visible, refresh stale faction gear every five minutes and save eligible observations. No personal inventory upload.'));
+  d.append(el('small','While the panel or gear list is visible, refresh stale faction gear every five minutes and save eligible observations. No personal inventory upload.'));
   if(shared?.log.length){
    const log=el('details');log.append(el('summary','Ownership and policy history'));
    for(const r of [...shared.log].reverse())log.append(el('small',time(r.at)+' · #'+r.uid+' · '+(r.owner?'Owner confirmed · '+policies[r.policy]:'Disputed · blocked')));
@@ -1389,6 +1622,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   return fresh({at:shared?.stockAt},5)&&categories.some(c=>shared?.snapshot?.[c]?.some(y=>y.uid===x.uid&&y.base===x.base&&y.at===x.at&&y.holder===x.holder));
  }
  function reviewControls(a,x,history){
+  if(marked(x)){a.append(el('small','Local override · '+policies[marked(x).policy]+' · manage on the Torn row'));return}
   const r=reviewFor(x);
   a.append(el('small',r?.owner?'Owner-confirmed #'+r.owner+' · '+policies[r.policy]:r?'Ownership disputed · blocked':'Ownership unverified · no lending permission'));
   if(!shared||!fresh(x,5)||!savedMatch(x)||disputed(x)){
@@ -1422,7 +1656,7 @@ function memberStock103(stock,log,now,mission,ownerId){
  const loadedRows=()=>categories.flatMap(c=>loaded[c]?.rows||[]);
  function findItem(x){
   clearMarker();
-  const category=loaded.armor?.rows.includes(x)?'armor':'weapons',hash=location.hash;
+  const category=loaded.armor?.rows.includes(x)?'armour':'weapons',hash=location.hash;
   const good=()=>allowed()&&!demo&&!document.hidden&&fresh(x,5)&&(fromCache?savedMatch(x):factionEvidence())&&x.holder==='In armory'&&!disputed(x)&&loadedRows().includes(x);
   const fail=t=>{msg=t;draw()};
   if(!good())return fail('Refresh faction gear and check availability first.');
@@ -1432,6 +1666,8 @@ function memberStock103(stock,log,now,mission,ownerId){
   const attrs=['data-uid','data-item-uid','data-itemuid','data-armory-uid','data-item-unique-id','data-itemuniqueid','data-unique-id'];
   const selector=attrs.map(k=>'['+k+']').join(',');
   const match=()=>{
+   const native=nativeRows();
+   if(native)return native.items.find(y=>y.uid===x.uid&&y.base===x.base&&y.state==='in'&&y.row.getClientRects().length)?.row||null;
    const found=new Set();
    for(const n of document.querySelectorAll(selector)){
     if(panel.contains(n)||!n.getClientRects().length)continue;
@@ -1545,7 +1781,7 @@ function memberStock103(stock,log,now,mission,ownerId){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){clearReader();nextAuto=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();nextAuto=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
  async function read(personal,automatic=false){
   if(!allowed()||pending||demo||document.hidden)return;
@@ -1554,7 +1790,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(!personal&&fromCache){for(const c of categories)delete loaded[c];fromCache=false}
   activeScan=personal;paused=null;summary='';
   const e=epoch,g=generation,k=reportKey;
-  const ok=()=>epoch===e&&generation===g&&allowed()&&reportKey===k&&(!automatic||active());
+  const ok=()=>epoch===e&&generation===g&&allowed()&&reportKey===k&&(!automatic||active()||busy104&&inlineList&&!demo);
   pending=true;diagnostic='';msg='Checking Torn…';draw();
   let stage='Opening armory';
   function reason(err){
@@ -1590,7 +1826,7 @@ function memberStock103(stock,log,now,mission,ownerId){
     equipped={at:stamp(),rows:worn,incomplete:worn.length!==a.equipment.filter(x=>x?.uid).length};
     for(const x of worn)info[x.uid]=x;
    }
-   const cats=personal?slots:categories,limit=personal?250:100,ttl=personal&&!Object.keys(get("armoryTrace95",{})).length?15:5;
+   const cats=personal?slots:categories,limit=personal?250:100,ttl=personal&&!busy104&&!Object.keys(get("armoryTrace95",{})).length?15:5;
    // Alternate categories so a long weapons list cannot starve armor.
    const queue=cats.filter(cat=>partial[cat]||!fresh(loaded[cat],ttl));
    const restarted=new Set();
@@ -1839,8 +2075,8 @@ function memberStock103(stock,log,now,mission,ownerId){
   function list(limit=15){
    results.replaceChildren();let total=0;
    const options=faction.filter(x=>[label(x),x.holder].join(' ').toLowerCase().includes(filter.trim().toLowerCase())).map(x=>{
-    const policy=reviewFor(x);
-    const blocked=policy&&(policy.owner!==HQ_OWNER||policy.by!==HQ_OWNER||!(policy.policy===2||policy.policy===1&&missionUse));
+    const policy=policyFor(x);
+    const blocked=policy&&(policy.by!==HQ_OWNER||!openPolicy(policy,missionUse));
     const d=detail(x),why=!view&&ready&&d&&x.holder==='In armory'?(usable(x.slot)?compare(d,mine.filter(y=>y.slot===x.slot).map(detail),focus):'Missing comparison data'):'';
     return {x,d,why,blocked,policy};
    }) .filter(({x,why,blocked})=>view||!blocked&&x.holder==='In armory'&&why!=='Already matched or better');
@@ -1854,7 +2090,7 @@ function memberStock103(stock,log,now,mission,ownerId){
     if(!view&&policy?.owner)a.append(el('small','Owner #'+policy.owner+' · '+policies[policy.policy]));
     if(view===2)reviewControls(a,x,watch[x.uid]);
     if(why){
-     const permitted=policy?.owner===HQ_OWNER&&policy.by===HQ_OWNER&&fresh(shared,2)&&fresh(x,5)&&savedMatch(x)&&(fromCache||!!evidence)&&!disputed(x)&&!slots.some(c=>!usable(c))&&fresh(loaded[x.slot],5);
+     const permitted=openPolicy(policy,missionUse)&&policy.by===HQ_OWNER&&fresh(shared,2)&&fresh(x,5)&&savedMatch(x)&&(fromCache||!!evidence)&&!disputed(x)&&!slots.some(c=>!usable(c))&&fresh(loaded[x.slot],5);
      const positive=why==='Stat upgrade'||why.startsWith('Stronger');
      a.append(el('small',(permitted&&positive?'Recommended · ':previewOnly||!permitted?'Preview · ':'')+why));
      if(!permitted)a.append(el('small','Stats only · check ownership, availability and policy in Torn.'));
@@ -1895,7 +2131,7 @@ function memberStock103(stock,log,now,mission,ownerId){
  }
  function draw(){
   if(!root||!allowed())return;
-  lastDraw=stamp();const p=root.lastElementChild;p.replaceChildren();
+  schedule104();lastDraw=stamp();const p=root.lastElementChild;p.replaceChildren();
   button(p,'Live scans',()=>{memberPreview=false;demo=false;view=0;filter=msg='';draw();if(!summary&&paused===null)return read(false)},!demo);
   button(p,'Practice',()=>{memberPreview=false;demo=true;view=0;msg='';draw()},demo);
   if(demo)p.append(el('div','Practice only · sample gear · nothing sent to members'));
@@ -1911,12 +2147,14 @@ function memberStock103(stock,log,now,mission,ownerId){
  }
  function sync(){
   if(memberRelease103)syncReader();
+  try{watch104()}catch{news104.clear()}
   if(!panel||!allowed()||!isHQFactionPage(location.pathname,location.search,document)){if(root)reset();return}
   if(!root){
    root=el('details');root.className='hc hq-armory';root.append(el('summary','Armory Manager · owner test'),el('div'));
    root.ontoggle=()=>{if(root?.open){draw();maintain()}};
   }
-  if(root.open)maintain();
+  if(typeof MutationObserver!=='undefined')paint104();
+  if(root.open||inlineList)maintain();
   if(root.open&&!pending&&stamp()-lastDraw>minute&&(memberPreview||!root.contains(document.activeElement)))draw();
   if(root.parentElement!==panel)panel.insertBefore(root,panel.querySelector('.rrr-body'));
  }
@@ -2095,7 +2333,7 @@ GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-T
 });}
 let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
-function clearHQ(){hqArmory.reset();del("armoryTrace95");del("armoryAuto103");hqCalendar.reset();del('calLast');try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
+function clearHQ(){hqArmory.reset();del("armoryTrace95");del("armoryAuto103");del("armoryMarks104");hqCalendar.reset();del('calLast');try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
 function playUploadStamp(payload){
  if(!payload||!Number.isSafeInteger(payload.weekStart))return null;
  const from=payload.weekStart,valid=(to,seconds)=>Number.isSafeInteger(to)&&to>from&&to<=from+604800&&number(seconds)!==null&&seconds<=to-from;
@@ -4394,7 +4632,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['armoryAuto103','armoryPractice95','armoryTrace95','key','status','ocPause','ocWar','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','watchHours','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
+const keys=['armoryMarks104','armoryAuto103','armoryPractice95','armoryTrace95','key','status','ocPause','ocWar','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','watchHours','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
