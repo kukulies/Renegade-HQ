@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.106
+// @version      1.0.107
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.106', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.107', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1454,6 +1454,22 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(saved?.owner===HQ_OWNER&&Array.isArray(saved.roster))for(const m of saved.roster)if(id(m.id)&&m.name)map.set(m.id,m.name);
   return map;
  }
+ const playerOwned107=x=>id(policyFor(x)?.owner);
+ const locked107=r=>r?.request||r?.owner==='Faction'&&r.donated!==false;
+ const visible107=x=>x.row.getClientRects().length&&getComputedStyle(x.row).visibility==='visible';
+ function select107(mode){
+  const current=nativeRows();
+  if(!manage104||!current||current.list!==inlineList)return;
+  const visible=current.items.filter(visible107);
+  if(mode==='clear')picks104.clear();
+  if(mode==='all'){
+   picks104.clear();
+   for(const x of visible)picks104.add(x.uid);
+  }
+  if(mode==='locked')for(const x of current.items)if(locked107(policyFor(x)))picks104.delete(x.uid);
+  if(mode==='exclude')for(const x of current.items)if(playerOwned107(x))picks104.delete(x.uid);
+  feedback104='';paint104(true);
+ }
  function change104(items,action,value){
   if(!allowed()||!items.length||busy104)return;
   const names=roster104(),snapshot=localBook(),updated={...snapshot};
@@ -1487,10 +1503,14 @@ function memberStock103(stock,log,now,mission,ownerId){
    }else return;
    updated[x.uid]=r;
   }
+  if(action==='assign'&&value==='Faction'){
+   const personal=items.filter(playerOwned107);
+   if(personal.length)title='Reassign '+personal.length+' player-owned item(s) to the faction? '+[...new Set(personal.map(x=>names.get(policyFor(x).owner)||'#'+policyFor(x).owner))].join(', ')+'\n'+title;
+  }
   const detail=items.map(x=>label(x)).join('\n');
   if(!window.confirm(title+' · '+items.length+'\n'+detail+'\nThis device only. No Torn transfer or borrower message.'))return;
   const now=nativeRows();
-  if(!allowed()||!now||now.list!==inlineList||items.some(x=>!now.items.some(y=>y.row===x.row&&y.uid===x.uid&&y.base===x.base&&y.state===x.state&&y.who===x.who)))return fail('List changed. Select again.');
+  if(!allowed()||!now||now.list!==inlineList||items.some(x=>!now.items.some(y=>y.row===x.row&&(!manage104||visible107(y))&&y.uid===x.uid&&y.base===x.base&&y.state===x.state&&y.who===x.who)))return fail('List changed. Select again.');
   if(JSON.stringify(snapshot)!==JSON.stringify(localBook()))return fail('Records changed. Recheck selection.');
   set(localKey,{owner:HQ_OWNER,items:updated});
   feedback104='Marked '+items.length+' on this device.';picks104.clear();manage104=false;
@@ -1498,10 +1518,10 @@ function memberStock103(stock,log,now,mission,ownerId){
  }
  function actions104(host,items){
   const records=items.map(policyFor);
-  if(records.every(r=>!(r?.owner==='Faction'&&r.donated!==false)&&!r?.request)){
+  if(records.every(r=>!locked107(r))){
   const names=roster104(),picker=el('select');picker.setAttribute('aria-label','Assign owner');
   for(const [key,name] of [['Faction','Faction owned'],...names]){const o=el('option',name);o.value=String(key);picker.append(o)}
-  if(items.length===1&&names.has(records[0]?.owner))picker.value=String(records[0].owner);
+  if(!manage104&&items.length===1&&names.has(records[0]?.owner))picker.value=String(records[0].owner);
   host.append(picker);
   control104(host,'Assign owner',()=>change104(items,'assign',picker.value==='Faction'?'Faction':Number(picker.value)));
   }
@@ -1553,9 +1573,9 @@ function memberStock103(stock,log,now,mission,ownerId){
    for(const [row,extra] of extras104)if(!items.some(x=>x.row===row)||extra.parentElement!==row){
     extra.remove();row.classList.remove('rhq104-item','rhq104-hide','rhq104-up');extras104.delete(row);
    }
-   for(const uid of picks104)if(!items.some(x=>x.uid===uid))picks104.delete(uid);
+   for(const uid of picks104)if(!items.some(x=>x.uid===uid&&(!manage104||visible107(x))))picks104.delete(uid);
    const names=roster104(),chosen=items.filter(x=>picks104.has(x.uid));
-   const key=JSON.stringify([items.map(x=>[x.uid,x.base,x.state,x.who]),[...picks104],manage104,hide104,missionUse,feedback104,newsStatus,shared?.rev,pending,loading,busy104,autoOn(),[...names]]);
+   const key=JSON.stringify([items.map(x=>[x.uid,x.base,x.state,x.who,manage104&&policyFor(x)?.owner]),[...picks104],manage104,hide104,missionUse,feedback104,newsStatus,shared?.rev,pending,loading,busy104,autoOn(),[...names]]);
    if(force||barKey104!==key){
     barKey104=key;bar104.replaceChildren();bar104.style.position=manage104?'sticky':'static';bar104.style.top='0';bar104.style.zIndex='5';
     const style=el('style');style.textContent=`
@@ -1564,6 +1584,8 @@ function memberStock103(stock,log,now,mission,ownerId){
     [data-rhq104="row"]{clear:both;float:none;width:100%;padding:3px 6px 5px}
     [data-rhq104] button,[data-rhq104] select{font:600 13px system-ui;color:#eee;background:#313034;border:1px solid #555;border-radius:7px;padding:6px 9px;max-width:100%;min-height:32px;white-space:normal;cursor:pointer}
     [data-rhq104] button[aria-pressed=true]{background:#842539;border-color:#ff6e81}
+    [data-rhq104] .rhq107-personal{display:inline-block;color:#e3d7ff;background:#392756;border:1px solid #b497ff;border-radius:6px;font:bold 12px system-ui;overflow-wrap:anywhere}
+    [data-rhq104] span.rhq107-personal{padding:3px 6px;margin-left:5px;pointer-events:none}
     [data-rhq104] input[type=checkbox]{position:static;opacity:1;display:inline-block;width:20px;height:20px;accent-color:#ee475a}
     #faction-armoury li.rhq104-hide{display:none!important}
     #faction-armoury li.rhq104-up{box-shadow:inset 4px 0 #54d588}
@@ -1575,7 +1597,15 @@ function memberStock103(stock,log,now,mission,ownerId){
      control104(bar104,missionUse?'Missions on':'Missions off',()=>{missionUse=!missionUse;paint104(true)},missionUse);
      control104(bar104,pending||loading||busy104?'Updating…':'Compare gear',compare104);
     }
-    if(chosen.length&&manage104)actions104(bar104,chosen);
+    if(manage104){
+     control104(bar104,'Select all',()=>select107('all'));
+     if(chosen.length)control104(bar104,'Clear selection',()=>select107('clear'));
+     const personal=chosen.filter(playerOwned107).length;
+     if(personal)control104(bar104,'Uncheck player-owned ('+personal+')',()=>select107('exclude')).className='rhq107-personal';
+     const locked=chosen.filter(x=>locked107(policyFor(x))).length;
+     if(locked)control104(bar104,'Uncheck locked ('+locked+')',()=>select107('locked'));
+     if(chosen.length)actions104(bar104,chosen);
+    }
     if(newsStatus)bar104.append(el('small',newsStatus));
     bar104.append(el('small',feedback104||'HQ · '+items.length+' matched · owner test · marks saved on this device'));
    }
@@ -1595,7 +1625,12 @@ function memberStock103(stock,log,now,mission,ownerId){
      const c=control104(extra,selected?'☑':'☐',pick,selected);c.setAttribute('role','checkbox');c.setAttribute('aria-checked',String(selected));c.setAttribute('aria-label','HQ select '+label(x));
     }
     const b=control104(extra,title,pick,selected);
-    b.setAttribute('aria-label',title+' · '+label(x));
+    if(id(r?.owner)){
+     const badge=el('span','Player owned · '+own);badge.className='rhq107-personal';
+     b.textContent=title.slice(0,-own.length-3);
+     b.append(badge);
+    }
+    b.setAttribute('aria-label',(id(r?.owner)?b.firstChild.textContent+' · Player owned · '+own:title)+' · '+label(x));
     b.style.color=up?'#66ffa6':!r?'#ffbbc3':r.request||!r.policy?'#ff939e':r.policy===1?'#ffd181':'#7be4ac';
     if(selected&&!manage104){
      extra.append(el('small',label(x)+' · '+(x.who?'Borrowed by '+x.who:x.state==='in'?'In armory':'Check availability')+' · this device only'));
