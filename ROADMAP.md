@@ -402,6 +402,10 @@ Only implement when explicitly requested. Owner reports the interface is much cl
 
 ## Future features
 
+### Weekly faction performance leaderboard (low-priority backlog; Dukelord05, 2026-12-25)
+- Encourage friendly competition with a compact member-facing leaderboard in Performance, distinct from racing standings and the private leadership dashboard. Reuse existing weekly performance scores (100 is the baseline, not a cap) and the Sunday 00:00 TCT rollover; do not expose leadership-only reports.
+- Proposed prize, not an active reward policy: one in-game Xanax for the top weekly performer, awarded manually by leadership. Before launch, agree on ties, eligibility and late reports. Never count missing reports as zero or declare a winner while outstanding data could change first place. No change to current priorities or release schedule.
+
 ### Chain Watcher
 - Promoted to **Next implementation priorities, 0f** (2026-12-19); original requirements retained there.
 
