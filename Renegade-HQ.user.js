@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.108
+// @version      1.0.109
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.108', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.109', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1392,27 +1392,57 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   if(!items.length&&!selected108.size)return;
   const host=el('div');host.dataset.rhq104='deposit';host.className='rhq108';
-  host.append(el('style','.rhq108{clear:both;padding:8px;background:#201d24;color:#eee;text-align:left;font:14px/1.4 sans-serif}.rhq108 section{padding:7px 0;border-bottom:1px solid #555}.rhq108 button{font:inherit;min-height:40px;padding:5px 8px;margin:3px 3px 0 0;background:#303036;color:white;border:1px solid #777;border-radius:7px}.rhq108 button[aria-pressed=true]{background:#882537;border-color:#ff8291}.rhq108 button.free[aria-pressed=true]{color:#83f7be;background:#154333}'));
-  host.append(el('strong','HQ · Who owns each item?'));
+  host.append(el('style',`
+   .rhq108{clear:both;box-sizing:border-box;padding:0 10px;background:#202125;border:1px solid #424349;border-radius:10px;color:#fafafa;text-align:left;font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-shadow:none}
+   .rhq108 section{display:block;padding:10px 0}
+   .rhq108 section+section{border-top:1px solid #414249}
+   .rhq108 .rhq-item{display:flex;align-items:center;gap:7px;margin-bottom:8px;font-weight:650;overflow-wrap:anywhere}
+   .rhq108 .rhq-item:before{content:"HQ";font:bold 11px/19px sans-serif;background:#492c35;color:#ffafba;padding:0 5px;border-radius:5px}
+   .rhq108 .rhq-item span{margin-left:auto;color:#b5b6bf;font:12px/1.4 sans-serif;font-variant-numeric:tabular-nums}
+   .rhq108 [role=group]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+   .rhq108 [role=group]+[role=group]{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:6px}
+   .rhq108 [role=group][hidden],.rhq108 .rhq-note[hidden]{display:none}
+   .rhq108 [role=group] button{appearance:none;box-sizing:border-box;min-width:0;width:100%;min-height:44px;height:auto;margin:0;padding:4px 2px;border:1px solid transparent;border-radius:7px;background:#303136;color:#dddde3;font:500 13px/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;white-space:normal;text-transform:none;text-shadow:none;cursor:pointer}
+   .rhq108 [role=group] button[aria-pressed=true]{font-weight:650;color:#fff;background:#892b40;border-color:#ec7186}
+   .rhq108 [role=group] button[data-use="2"][aria-pressed=true]{color:#97f2c3;background:#164234;border-color:#47bc89}
+   .rhq108 [role=group] button[data-use="1"][aria-pressed=true]{color:#ffdb87;background:#49391f;border-color:#d8a448}
+   .rhq108 [role=group] button[data-use="0"][aria-pressed=true]{color:#ffb3bc;background:#502830;border-color:#e47182}
+   .rhq108 button[aria-pressed=true]:before{content:"✓ ";font-weight:bold}
+   .rhq108 button:focus-visible{outline:2px solid white;outline-offset:1px}
+   .rhq108 .rhq-note{padding:8px 0;border-top:1px solid #414249;color:#c7c8d0;font-size:12px;line-height:1.4}
+  `));
+  const note=el('div','After confirming, open Weapons or Armor within 30 min to save on this device.');
+  note.className='rhq-note';note.hidden=true;
   for(const x of items){
    const section=el('section');host.append(section);
-   section.append(el('div',x.name+' #'+x.uid));
-   if(protected108(x)){section.append(el('div','Existing ownership or return flag protected. Review in Armory.'));continue}
-   const owner=el('div'),use=el('div');section.append(owner,use);
+   const title=el('div',x.name);title.className='rhq-item';title.append(el('span','#'+x.uid));section.append(title);
+   if(protected108(x)){section.append(el('div','Protected · Review in Armory.'));continue}
+   function group(label){
+    const bar=el('div');bar.setAttribute('role','group');bar.setAttribute('aria-label',label+' for '+x.name+' #'+x.uid);section.append(bar);return bar;
+   }
+   const owner=group('Ownership'),use=group('Lending');
    function repaint(){
-    owner.replaceChildren();use.replaceChildren();
-    for(const [value,title] of [['Faction','Give to faction'],[HQ_OWNER,'Keep mine']])control104(owner,title,()=>{
-     if(x.owner!==value){x.owner=value;x.policy=value==='Faction'?2:0;repaint()}
-    },x.owner===value);
-    if(x.owner)for(const p of [2,1,0]){
-     const button=control104(use,policies[p],()=>{x.policy=p;repaint()},p===x.policy);
-     if(p===2)button.className='free';
-    }
+    use.hidden=!x.owner;
+    note.hidden=!items.some(i=>i.owner);
+    for(const b of owner.children)b.setAttribute('aria-pressed',String(b.dataset.owner===String(x.owner)));
+    for(const b of use.children)b.setAttribute('aria-pressed',String(b.dataset.use===String(x.policy)));
+   }
+   for(const [value,label] of [['Faction','Give to faction'],[HQ_OWNER,'Keep mine']]){
+    const b=control104(owner,label,()=>{
+     x.owner=x.owner===value?null:value;
+     x.policy=!x.owner?null:x.owner==='Faction'?2:0;
+     repaint();
+    });
+    b.dataset.owner=String(value);
+   }
+   for(const p of [2,1,0]){
+    const b=control104(use,policies[p],()=>{if(x.owner){x.policy=p;repaint()}});
+    b.dataset.use=String(p);
    }
    repaint();
   }
   if(items.length!==selected108.size)host.append(el('div','Could not match every copy. Mark unmatched gear in Armory.'));
-  host.append(el('div','Optional · Confirm in Torn, then open Weapons or Armor within 30 minutes to apply these choices on this device. Untouched items keep their settings.'));
+  host.append(note);
   const anchor=btn.closest('.items-footer,.btn-wrap')||btn.closest('.btn')||btn;
   anchor.parentNode.insertBefore(host,anchor);
   review={btn,host,items};
