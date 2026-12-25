@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.109
+// @version      1.0.110
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.109', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.110', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1726,8 +1726,10 @@ function memberStock103(stock,log,now,mission,ownerId){
     [data-rhq104="row"]{clear:both;float:none;width:100%;padding:3px 6px 5px}
     [data-rhq104] button,[data-rhq104] select{font:600 13px system-ui;color:#eee;background:#313034;border:1px solid #555;border-radius:7px;padding:6px 9px;max-width:100%;min-height:32px;white-space:normal;cursor:pointer}
     [data-rhq104] button[aria-pressed=true]{background:#842539;border-color:#ff6e81}
-    [data-rhq104] .rhq107-personal{display:inline-block;color:#e3d7ff;background:#392756;border:1px solid #b497ff;border-radius:6px;font:bold 12px system-ui;overflow-wrap:anywhere}
-    [data-rhq104] span.rhq107-personal{padding:3px 6px;margin-left:5px;pointer-events:none}
+    [data-rhq104] button.rhq107-personal{display:inline-block;color:#e3d7ff;background:#392756;border:1px solid #b497ff;border-radius:6px;font:bold 12px system-ui;overflow-wrap:anywhere}
+    [data-rhq104] span.rhq107-personal{display:inline-block;margin-left:6px;color:#c2b6d6;font:400 12px/1.35 system-ui;overflow-wrap:anywhere;max-width:100%;pointer-events:none}
+    [data-rhq104] span.rhq107-personal::before{content:"·";margin-right:6px}
+    [data-rhq104] button[aria-pressed=true] span.rhq107-personal{color:#f2deef}
     [data-rhq104] input[type=checkbox]{position:static;opacity:1;display:inline-block;width:20px;height:20px;accent-color:#ee475a}
     #faction-armoury li.rhq104-hide{display:none!important}
     #faction-armoury li.rhq104-up{box-shadow:inset 4px 0 #54d588}
