@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.128
+// @version      1.0.129
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.128', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.129', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1453,9 +1453,9 @@ function memberStock103(stock,log,now,mission,ownerId){
  const depositKey='armoryDeposit108',picker108='#faction-armoury .armoury-donate-wrap #inventory-container';
  let picker=null,review=null;
  const selected108=new Map();
- function pending108(){
+ function pending108(maxAge=30*minute){
   const b=get(depositKey,null);
-  return b?.owner===HQ_OWNER&&Array.isArray(b.items)?b.items.filter(x=>id(x.uid)&&id(x.base)&&[HQ_OWNER,'Faction'].includes(x.owner)&&[0,1,2].includes(x.policy)&&x.at<=stamp()&&stamp()-x.at<30*minute):[];
+  return b?.owner===HQ_OWNER&&Array.isArray(b.items)?b.items.filter(x=>id(x.uid)&&id(x.base)&&[HQ_OWNER,'Faction'].includes(x.owner)&&[0,1,2].includes(x.policy)&&x.at<=stamp()&&stamp()-x.at<maxAge):[];
  }
  function protected108(x){
   if(canRead()){
@@ -1467,17 +1467,18 @@ function memberStock103(stock,log,now,mission,ownerId){
  }
  function settle108(rows,live=false){
   if(!allowed()||demo||!rows.length)return;
-  const pending=pending108(),book={...localBook()},keep=[];
+  const records=pending108(7*DAY),book={...localBook()},keep=[];
   let changed=false;
-  for(const x of pending){
+  for(const x of records){
+   if(stamp()-x.at>=30*minute){keep.push(x);continue}
    const matches=rows.filter(y=>y.uid===x.uid);
-   if(matches.length!==1||matches[0].base!==x.base||(!live&&!(matches[0].at>x.at))){keep.push(x);continue}
+   if(matches.length!==1||matches[0].base!==x.base||(!live&&!(matches[0].at>x.at&&matches[0].at<=stamp()))){keep.push(x);continue}
    if(protected108(x)||policyFor(x)?.at>=x.at)continue;
    book[x.uid]={...x,version:policyFor(x)?.version||0,by:HQ_OWNER,local:true,request:false,donated:false,at:stamp()};
    changed=true;
   }
   if(changed){set(localKey,{owner:HQ_OWNER,items:book});display116(book,live?rows:[]);queue111()}
-  if(keep.length!==pending.length)set(depositKey,{owner:HQ_OWNER,items:keep});
+  if(keep.length!==records.length)set(depositKey,{owner:HQ_OWNER,items:keep});
   return changed;
  }
  function pick108(box){
@@ -1495,15 +1496,20 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(/^(cancel|clear all)$/i.test(title)){clear108();return}
   if(/^deposit$/i.test(title)&&b){picker.querySelectorAll(amount108).forEach(pick108);return}
   if(!review||!b||review.btn!==b||b.disabled||!review.host.isConnected)return;
-  const drafts=review.items.filter(x=>x.owner&&!protected108(x)).map(({uid,base,owner,policy})=>({uid,base,owner,policy,at:stamp()}));
+  const drafts=review.items.filter(x=>x.owner&&!protected108(x)).map(({uid,base,name,owner,policy})=>({uid,base,name,owner,policy,at:stamp()}));
   if(canRead()){
    if(review.sent||readerId!==report.id||readerToken!==get('hqToken',''))return;
    review.sent=true;
+   if(drafts.some(x=>x.owner===readerId)){previewTab111='My Gear';previewFilter111=''}
    if(drafts.length)load111(drafts.map(({uid,base,owner,policy})=>({uid,base,owner,policy,action:'deposit'})));
    selected108.clear();return
   }
-  const rest=pending108().filter(x=>!review.items.some(y=>y.uid===x.uid));
+  const rest=pending108(7*DAY).filter(x=>!review.items.some(y=>y.uid===x.uid));
   set(depositKey,{owner:HQ_OWNER,items:rest.concat(drafts)});
+  if(drafts.length){
+   if(drafts.some(x=>x.owner===HQ_OWNER)){view=1;filter=''}
+   draw();
+  }
   selected108.clear();
  }
  function clear108(){
@@ -1564,7 +1570,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    .rhq108 button:focus-visible{outline:2px solid white;outline-offset:1px}
    .rhq108 .rhq-note{padding:8px 0;border-top:1px solid #414249;color:#c7c8d0;font-size:12px;line-height:1.4}
   `));
-  const note=el('div',canRead()?'Confirm to submit your choices for review. Only selected items are shared.':'After confirming, open Weapons or Armor within 30 min to save on this device.');
+  const note=el('div',canRead()?'Confirm to submit your choices for review. Only selected items are shared.':'HQ checks your deposit automatically while the armory is open. Personal items appear in My Gear.');
   note.className='rhq-note';note.hidden=true;
   for(const x of items){
    const section=el('section');host.append(section);
@@ -1935,7 +1941,14 @@ function memberStock103(stock,log,now,mission,ownerId){
    observer104.observe(list.parentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['data-armoryid','data-itemid','aria-hidden','aria-label','id']});
   }
  }
- let autoBusy=false,nextAuto=0,memberPreview=false;
+ let autoBusy=false,nextAuto=0,memberPreview=false,nextDepositCheck=0;
+ function checkDeposits(){
+  if(!allowed()||demo||memberPreview||document.hidden||paused!==null||pending||loading||autoBusy||busy104||readingNews||stamp()<nextDepositCheck)return;
+  const waiting=pending108();
+  if(!waiting.length)return;
+  nextDepositCheck=stamp()+minute;
+  read(false,true,true);
+ }
  const autoOn=()=>get('armoryAuto103',true)===true;
  const active=()=>allowed()&&(root?.open||inlineList)&&!demo&&!document.hidden&&autoOn()&&paused===null&&!!get('hqToken','');
  async function maintain(){
@@ -2501,7 +2514,12 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  function contributions111(p){
   const book=localBook(),mine=Object.values(book).filter(r=>r.owner===HQ_OWNER);
-  if(!mine.length){p.append(el('small','No personal gear marked yet.'));return}
+  const waiting=pending108(7*DAY).filter(x=>x.owner===HQ_OWNER&&!mine.some(r=>r.uid===x.uid));
+  for(const x of waiting){
+   const a=card(p,x.name||'Item #'+x.uid);
+   a.append(el('small',(stamp()-x.at<30*minute?'Checking deposit':'Deposit unconfirmed')+' · '+policies[x.policy]));
+  }
+  if(!mine.length){if(!waiting.length)p.append(el('small','No personal gear marked yet.'));return}
   const saved=display116(book);
   for(const r of mine){
    const item=saved[r.uid];
@@ -2594,7 +2612,14 @@ function view111(stock,marks,actor,mission,now,leader=false){
   }
   const search=el('input');search.type='search';search.placeholder='Name or UID';search.value=previewFilter111;
   const list=el('div');if(previewTab111==='Manage')p.append(search);p.append(list);
-  if(previewTab111==='My Gear'&&!data.mine.length)p.append(el('small','No personal gear in this snapshot.'));
+  if(previewTab111==='My Gear'){
+   const claims=(data.claims||[]).filter(x=>x.by===who&&x.owner===who&&!data.mine.some(r=>r.uid===x.uid));
+   for(const x of claims){
+    const item=data.labels?.find(r=>r.uid===x.uid&&r.base===x.base);
+    card(p,item?.name||'Item #'+x.uid).append(el('small','Deposit awaiting review · '+policies[x.policy]));
+   }
+   if(!claims.length&&!data.mine.length)p.append(el('small','No personal gear in this snapshot.'));
+  }
   function show(limit=15){
    list.replaceChildren();let n=0;
    if(previewTab111==='Manage'&&!previewFilter111.trim())return;
@@ -2882,16 +2907,16 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();nextAuto=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
- async function read(personal,automatic=false){
+ async function read(personal,automatic=false,depositCheck=false){
   if(!(allowed()||personal&&canRead())||pending||demo||document.hidden)return;
   if(loading)return;
   if(!automatic)clearMarker();
   if(!personal&&fromCache){for(const c of categories)delete loaded[c];fromCache=false}
   activeScan=personal;paused=null;summary='';
   const e=epoch,g=generation,k=reportKey;
-  const ok=()=>epoch===e&&generation===g&&(allowed()||personal&&canRead())&&reportKey===k&&(!automatic||active()||busy104&&inlineList&&!demo);
+  const ok=()=>epoch===e&&generation===g&&(allowed()||personal&&canRead())&&reportKey===k&&(!automatic||(depositCheck?!demo&&paused===null:active()||busy104&&inlineList&&!demo));
   pending=true;diagnostic='';msg='Checking Torn…';draw();
   let stage='Opening armory';
   function reason(err){
@@ -2929,7 +2954,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
    }
    const cats=personal?slots:categories,limit=personal?250:100,ttl=5;
    // Alternate categories so a long weapons list cannot starve armor.
-   const queue=cats.filter(cat=>partial[cat]||!fresh(loaded[cat],ttl));
+   const newestDeposit=depositCheck?Math.max(...pending108().map(x=>x.at)):0;
+   const queue=cats.filter(cat=>partial[cat]||!fresh(loaded[cat],ttl)||depositCheck&&loaded[cat].at<=newestDeposit);
    const restarted=new Set();
    while(queue.length){
     const cat=queue.shift();
@@ -2993,6 +3019,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    }
    stage='Tracking selected UIDs';if(allowed())trace(personal);
    if(!personal&&!fromCache&&!demo)settle108(loadedRows());
+   if(depositCheck){msg='';return}
    let batchNo=0,missing=0;
    const uids=[...new Set(cats.flatMap(c=>loaded[c]?.rows.map(x=>x.uid)||[]))].filter(uid=>!fresh(info[uid],60));
    const batches=Math.ceil(uids.length/25);
@@ -3272,6 +3299,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   try{deposit108()}catch{detach108()}
   if(typeof MutationObserver!=='undefined')paint104();
   if(inlineList)refreshNews().catch(()=>{});
+  checkDeposits();
   if(root.open||inlineList){
    maintain();
    if(active()&&!autoBusy&&!loading&&!pending&&!syncTimer111&&stamp()>=nextPolicy111){
