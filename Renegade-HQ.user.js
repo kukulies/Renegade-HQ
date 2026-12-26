@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.141
+// @version      1.0.142
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.141', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.142', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2373,10 +2373,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
  function personalCurrent(){
   return fresh(equipped,5)&&!equipped.incomplete&&slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c]);
  }
- let mismatchDue=0,mismatchTimer=0,mismatchRetried=false,mismatchVerified=false;
- function clearMismatch(){
-  clearTimeout(mismatchTimer);mismatchTimer=mismatchDue=0;mismatchRetried=mismatchVerified=false;
- }
+ 
+
  function gearMismatch(){
   if(!equipped||equipped.incomplete||!slots.every(c=>loaded[c]&&!loaded[c].incomplete&&!partial[c]))return '';
   const bag=new Map(),worn=new Map(equipped.rows.map(x=>[x.uid,x]));
@@ -2396,28 +2394,27 @@ function view111(stock,marks,actor,mission,now,leader=false){
    return describe(row)+' is marked equipped in inventory but missing from worn gear.';
   return '';
  }
- function mismatchMessage(issue){
-  if(mismatchRetried)return mismatchVerified?'Gear still differs after recheck. '+issue:
-   pending?'Rechecking your equipped gear and inventory…':'Gear recheck incomplete. Last difference: '+issue;
-  return 'Your gear lists differ. HQ will recheck once after 60 seconds while Torn is open.';
+ function retryRecord(issue){
+  const existing=get('armoryRetry140',null);
+  if(existing?.actor===report.id&&existing.issue===issue)return existing;
+  const record={actor:report.id,issue,due:stamp()+minute,tried:false};
+  set('armoryRetry140',record);
+  return record;
  }
- function scheduleMismatch(){
-  if(!mismatchDue)mismatchDue=stamp()+minute;
-  if(mismatchRetried||mismatchTimer)return;
-  mismatchTimer=setTimeout(()=>{
-   mismatchTimer=0;
-   if(!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104)return;
-   if(!gearMismatch()){clearMismatch();return}
-   mismatchRetried=true;
-   nextComparison=stamp()+5*minute;
-   void read(true,true,false,true);
-  },Math.max(0,mismatchDue-stamp()));
+ function mismatchMessage(issue){
+  const state=retryRecord(issue);
+  if(state.verified)return 'Gear still differs after recheck. '+issue;
+  if(state.tried){
+   if(state.started&&stamp()-state.started<2*minute&&!state.finished)return 'Rechecking. '+issue;
+   return 'Gear recheck incomplete. '+issue;
+  }
+  const seconds=Math.ceil((state.due-stamp())/1000);
+  return issue+' '+(seconds>0?'Automatic recheck due in '+seconds+'s.':'Automatic recheck due · waiting for the next available background check.');
  }
  function scheduleComparison(){
   if(warmingGear||!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104)return;
   const issue=gearMismatch();
-  if(issue&&!mismatchRetried&&(personalCurrent()||mismatchDue)){scheduleMismatch();return}
-  if(!issue&&personalCurrent())clearMismatch();
+  if(issue&&personalCurrent()){retryRecord(issue);return}
   if(comparisonTimer||personalCurrent()||stamp()<nextComparison)return;
   comparisonTimer=setTimeout(()=>{
    comparisonTimer=0;
@@ -2682,7 +2679,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){clearMismatch();clearTimeout(comparisonTimer);comparisonTimer=nextComparison=0;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){clearTimeout(comparisonTimer);comparisonTimer=nextComparison=0;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
 
  function backgroundAccount(){
@@ -2693,15 +2690,13 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(!backgroundAccount()||pending)return;
   const saved=get('armoryPersonal140',null);
   if(saved?.actor!==report.id||saved.faction!==FACTION||!fresh(saved,10))return;
-  const retry=get('armoryRetry140',null);
-  if(retry?.actor===report.id&&retry.tried&&retry.verified){mismatchRetried=true;mismatchVerified=true}
   if(saved.equipped&&(!equipped||saved.equipped.at>equipped.at)){
    equipped=saved.equipped;
    for(const x of equipped.rows)info[x.uid]=x;
   }
   for(const cat of slots){
    const slice=saved.slots[cat];
-   if(slice&&!partial[cat]&&(!loaded[cat]||slice.at>loaded[cat].at||(slice.at===loaded[cat].at&&loaded[cat].incomplete&&!slice.incomplete)))loaded[cat]=slice;
+   if(slice&&!partial[cat]&&(!loaded[cat]||slice.at>loaded[cat].at||(slice.at===loaded[cat].at&&(!loaded[cat].incomplete||!slice.incomplete))))loaded[cat]=slice;
   }
  }
  function savePersonal(){
@@ -2722,8 +2717,14 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(sameActor&&fresh({at:last.at},0.5)&&!retry)return;
   const fullAt=sameActor?last.fullAt:0;
   set('armoryCheck140',{actor,at:stamp(),fullAt});
-  const sample=await api('/v2/user/equipment',k);
-  if(!valid()||!Array.isArray(sample.equipment))return;
+  const started=stamp();
+  if(retry)set('armoryRetry140',{...previous,tried:true,started});
+  let sample;
+  try{sample=await api('/v2/user/equipment',k)}catch{}
+  if(!valid()||!Array.isArray(sample?.equipment)){
+   if(retry&&valid())set('armoryRetry140',{...previous,tried:true,started,finished:true});
+   return;
+  }
   const signature=rows=>rows.map(x=>x.uid+':'+x.base).sort().join(',');
   const worn=details({itemdetails:sample.equipment});
   const changed=equipped&&signature(worn)!==signature(equipped.rows);
@@ -2731,16 +2732,15 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(changed||due||retry){
    if(changed)for(const cat of slots)delete loaded[cat];
    set('armoryCheck140',{actor,at:stamp(),fullAt});
-   if(retry)set('armoryRetry140',{...previous,tried:true});
    await read(true,true,false,Boolean(changed||retry),true,sample);
    if(valid())set('armoryCheck140',{actor,at:stamp(),fullAt:stamp()});
   }
   if(!valid())return;
   if(!backgroundAccount()||document.hidden)return;
   const next=gearMismatch();
-  if(retry&&next===issue&&personalCurrent()&&!diagnostic)set('armoryRetry140',{...previous,tried:true,verified:true});
+  if(retry&&(!next||next===issue))set('armoryRetry140',{...previous,tried:true,started,finished:true,verified:!!next&&personalCurrent()&&!diagnostic});
   if(next&&(!same||next!==issue))set('armoryRetry140',{actor:report.id,issue:next,due:stamp()+minute,tried:false});
-  else if(!next&&previous)del('armoryRetry140');
+  else if(!next&&previous&&personalCurrent()&&!diagnostic)del('armoryRetry140');
  }
  async function read(personal,automatic=false,depositCheck=false,forcePersonal=false,background=false,equipmentSample=null){
   if(!(background?personal&&backgroundAccount():allowed()||personal&&canRead())||pending||demo||document.hidden)return;
@@ -2881,7 +2881,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(!personal&&gaps.length&&gaps.every(c=>tailOnly(loaded[c])))summary+=' Inventory end unconfirmed. Observed items only.';
    else if(gaps.length)summary+=' Incomplete data for '+gaps.join(', ')+'.';
    if(missing)summary+=' Missing details for '+missing+' items.';
-   if(personal&&mismatchRetried)mismatchVerified=!gaps.length&&!equipped.incomplete;
+
   }catch(err){if(epoch===e){
    msg='';diagnostic='Scan incomplete · '+stage+' · '+reason(err)+'.';
   }}
@@ -3173,6 +3173,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(root?.open&&allowed())draw();
    else if(reader?.open&&canRead())showReader111();
   },
+  canRetry:()=>!demo&&!memberPreview&&paused===null&&!(pending&&activeScan),
   comparisonOpen,personalCurrent,missionEnabled:()=>missionUse};
 }
 const hqArmory=armory95();
@@ -3197,12 +3198,15 @@ async function warmSharedArmory(){
  }
 }
 async function warmPersonalArmory(){
- if(!hqArmory.backgroundAccount()||!hqArmory.idle())return;
+ if(!hqArmory.backgroundAccount())return;
+ const record=get('armoryRetry140',null);
+ const due=record?.actor===report.id&&!record.tried&&Date.now()>=record.due;
+ if(!(due?hqArmory.canRetry():hqArmory.idle()))return;
  warmingGear=true;
  const before=get('armoryPersonal140',null)?.at;
  try{await armory95().backgroundPersonal()}finally{
   warmingGear=false;
-  if(before!==get('armoryPersonal140',null)?.at)hqArmory.applyPersonal();
+  if(before!==get('armoryPersonal140',null)?.at||get('armoryRetry140',null)?.actor===report?.id)hqArmory.applyPersonal();
  }
 }
 
