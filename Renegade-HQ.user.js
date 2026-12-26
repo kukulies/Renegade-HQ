@@ -871,6 +871,36 @@ function memberStock103(stock,log,now,mission,ownerId){
     #faction-armoury .item-list>li.rhq104-item{height:auto!important}
     `;return style;
  }
+ let rosterLookup=null,rosterRetryAt=0;
+ function memberOwnerNames(){
+  const saved=get('armoryOwnerRoster',null);
+  const names=new Map(saved?.actor===readerId&&saved.faction===FACTION?saved.rows:[]);
+  const shared=get('sharedHQ',null);
+  if(shared?.owner===readerId)for(const m of shared.roster||[])if(id(m.id)&&m.name)names.set(m.id,m.name);
+  if(report.name)names.set(readerId,report.name);
+  return names;
+ }
+ async function refreshOwnerNames(owner){
+  const actor=readerId,key=get('key',''),epoch=readerEpoch,now=stamp();
+  const cache=get('armoryOwnerRoster',null);
+  if(!id(owner)||!canRead()||document.hidden||rosterLookup||now<rosterRetryAt||
+   (cache?.actor===actor&&cache.faction===FACTION&&now-cache.at<DAY))return;
+  rosterLookup=true;
+  try{
+   const result=await api('/v2/faction/'+FACTION+'/members',key);
+   if(epoch!==readerEpoch||actor!==readerId||key!==get('key','')||!canRead())return;
+   const rows=(result?.members||[]).filter(m=>id(m?.id)&&typeof m.name==='string'&&m.name.trim()).map(m=>[m.id,m.name.trim()]);
+   if(!rows.some(([member])=>member===actor))throw Error('Roster unavailable');
+   set('armoryOwnerRoster',{actor,faction:FACTION,at:now,rows});
+   showReader111();
+  }catch{rosterRetryAt=stamp()+5*minute}finally{rosterLookup=null}
+ }
+ function ownerLabel134(owner,who,names,preview=false){
+  if(owner==='Faction')return 'Faction owned';
+  if(owner===who)return 'Yours';
+  if(!preview&&(!names.has(owner)||get('armoryOwnerRoster',null)?.at<stamp()-DAY))void refreshOwnerNames(owner);
+  return names.get(owner)||'Player owned';
+ }
  function paint118(){
   const d=nativeRows();
   if(!d||!readerData||readerId!==report.id||!canRead()){release104();return}
@@ -892,6 +922,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    toggle(hide104?'Show all':'Available only',hide104,()=>{hide104=!hide104;paint118()});
    toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
   }
+  const names=memberOwnerNames();
   const labels=new Map((readerData.labels||[]).map(r=>[r.uid,r]));
   for(const [row,node] of extras104)if(!d.items.some(x=>x.row===row)){
    node.remove();extras104.delete(row);row.classList.remove('rhq104-item','rhq104-hide');
@@ -911,7 +942,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(!match)continue;
    const status=el('strong',(!live?'Last seen · ':'')+(r.request?(live?'Return requested':'Restricted'):policies[r.policy]));
    status.style.color=!live?'#bbb':r.request||!r.policy?'#ffaabb':r.policy===1?'#ffd087':'#76e3aa';
-   const own=el('small',r.owner==='Faction'?' · Faction owned':r.owner===readerId?' · Yours':' · Player #'+r.owner);
+   const own=el('small',' · '+ownerLabel134(r.owner,readerId,names));
    own.style.color=r.owner==='Faction'?'#ccc':'#d1c5ee';node.append(status,own);
    const mine=live&&r.owner===readerId&&!r.request&&readerData.mine.find(y=>y.uid===x.uid&&y.base===x.base&&y.owner===readerId&&!y.request&&fresh(y,5));
    if(mine){
@@ -2188,7 +2219,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   board111(p,data,who,true);
  }
  function board111(p,data,who,preview){
-  const names=preview?roster104():new Map([[who,report.name||'Me']]),title=x=>x.owner==='Faction'?'Faction owned':names.get(x.owner)||'Player #'+x.owner;
+  const names=preview?roster104():memberOwnerNames(),title=x=>ownerLabel134(x.owner,who,names,preview);
   const tabs={Upgrades:data.available,'My Gear':data.mine};
   if(data.leader)tabs['Manage']=data.all;
   if(!tabs[previewTab111])previewTab111='Upgrades';
@@ -4672,7 +4703,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryShared118'];
+const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryOwnerRoster','armoryShared118'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
