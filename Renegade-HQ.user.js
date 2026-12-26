@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.142
+// @version      1.0.143
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.142', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.143', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2978,7 +2978,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  function details(data){
   const a=data.itemdetails;
   return (Array.isArray(a)?a:[a]).filter(r=>id(r?.uid)&&id(r.id)&&(r.stats===null||typeof r.stats==='object')&&Array.isArray(r.bonuses)).map(r=>({
-   uid:r.uid,base:r.id,name:r.name,slot:r.type==="Armor"?"Defensive":r.type,damage:r.stats?.damage,accuracy:r.stats?.accuracy,armor:r.stats?.armor,...(Number.isFinite(r.stats?.quality??r.quality)?{quality:r.stats?.quality??r.quality}:{}),
+   uid:r.uid,base:r.id,name:r.name,slot:r.type==="Weapon"&&r.sub_type==="Temporary"?"Temporary":r.type==="Armor"?"Defensive":r.type,damage:r.stats?.damage,accuracy:r.stats?.accuracy,armor:r.stats?.armor,...(Number.isFinite(r.stats?.quality??r.quality)?{quality:r.stats?.quality??r.quality}:{}),
    perks:r.bonuses.map(b=>({name:b.title,value:b.value})),at:stamp()}));
  }
  const stats=x=>x.slot==='Defensive'?[x.armor]:[x.damage,x.accuracy];
@@ -3045,7 +3045,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  function warmPersonal(){
   if(!backgroundAccount()||pending)return;
   const saved=get('armoryPersonal140',null);
-  if(saved?.actor!==report.id||saved.faction!==FACTION||!fresh(saved,10))return;
+  if(saved?.schema!==143||saved.actor!==report.id||saved.faction!==FACTION||!fresh(saved,10))return;
   if(saved.equipped&&(!equipped||saved.equipped.at>equipped.at)){
    equipped=saved.equipped;
    for(const x of equipped.rows)info[x.uid]=x;
@@ -3057,7 +3057,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  function savePersonal(){
   if(!backgroundAccount()||!equipped)return;
-  set('armoryPersonal140',{actor:report.id,faction:FACTION,at:stamp(),equipped,
+  set('armoryPersonal140',{schema:143,actor:report.id,faction:FACTION,at:stamp(),equipped,
    slots:Object.fromEntries(slots.filter(c=>loaded[c]).map(c=>[c,loaded[c]]))});
  }
  async function backgroundPersonal(){
@@ -3084,7 +3084,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const signature=rows=>rows.map(x=>x.uid+':'+x.base).sort().join(',');
   const worn=details({itemdetails:sample.equipment});
   const changed=equipped&&signature(worn)!==signature(equipped.rows);
-  const due=!personalCurrent()&&(!fullAt||stamp()-fullAt>=5*minute);
+  const due=!equipped||(!personalCurrent()&&(!fullAt||stamp()-fullAt>=5*minute));
   if(changed||due||retry){
    if(changed)for(const cat of slots)delete loaded[cat];
    set('armoryCheck140',{actor,at:stamp(),fullAt});
