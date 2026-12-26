@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.132
+// @version      1.0.134
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.132', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.134', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -942,7 +942,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(readerMsg)b.append(el('small',readerMsg));
   if(!readerData){if(!readerMsg)b.append(el('small','Loading shared gear…'));return}
   if(diagnostic)b.append(el('small','Comparison paused. Refresh and try again.'));
-  if(readerData.claims?.length&&!readerData.leader)b.append(el('small',readerData.claims.length===1?'1 deposit awaiting review':readerData.claims.length+' deposits awaiting review'));
+  if(readerData.claims?.length&&!readerData.leader)b.append(el('small',readerData.claims.length===1?'Checking 1 deposit':readerData.claims.length+' deposits being checked'));
   if(!fresh(readerData,5)){
    if(!readerMsg)b.append(el('small',readerData.mine.length?'Last seen · checking shared gear':'Waiting for the next shared refresh.'));
    for(const x of readerData.mine)compact120(gearCard114(b,x,x.cat,true),x,false,x);
@@ -1177,7 +1177,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    .rhq108 button:focus-visible{outline:2px solid white;outline-offset:1px}
    .rhq108 .rhq-note{padding:8px 0;border-top:1px solid #414249;color:#c7c8d0;font-size:12px;line-height:1.4}
   `));
-  const note=el('div',canRead()?'Confirm to submit your choices for review. Only selected items are shared.':'HQ checks your deposit automatically while the armory is open. Personal items appear in My Gear.');
+  const note=el('div',canRead()?'Confirm in Torn. HQ saves your ownership and lending choices automatically once the deposit appears.':'HQ checks your deposit automatically while the armory is open. Personal items appear in My Gear.');
   note.className='rhq-note';note.hidden=true;
   for(const x of items){
    const section=el('section');host.append(section);
@@ -2203,16 +2203,6 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const a=gearCard114(p,x,x.cat,false,'return');
    a.append(el('strong','Return requested · return in Torn when finished.'));
   }
-  if(data.leader&&!preview)for(const claim of data.claims||[]){
-   const row=data.all.find(x=>x.uid===claim.uid&&x.base===claim.base);
-   const box=card(p,(row?.name||'Deposit')+' #'+claim.uid+' · from '+claim.by+' · '+title(claim)+' · '+policies[claim.policy]);
-   const act=action=>{
-    if(window.confirm(action==='approve'?'Verified this depositor and exact item in Torn?':'Dismiss this deposit request?'))
-     load111([{...claim,version:row?.version||0,action}]);
-   };
-   if(row&&fresh(row,5)&&row.at>claim.at)add(box,'Approve',()=>act('approve'));
-   add(box,'Reject',()=>act('reject'));
-  }
   for(const tab of Object.keys(tabs))add(p,tab,()=>{previewTab111=tab;previewFilter111='';redraw()},tab===previewTab111);
   if(previewTab111==='Upgrades'){
    if(preview&&!fresh(equipped,5))p.append(el('small','Compare your gear in Upgrades first. Preview uses your local equipment.'));
@@ -2231,7 +2221,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const claims=(data.claims||[]).filter(x=>x.by===who&&x.owner===who&&!data.mine.some(r=>r.uid===x.uid));
    for(const x of claims){
     const item=data.labels?.find(r=>r.uid===x.uid&&r.base===x.base);
-    card(p,item?.name||'Item #'+x.uid).append(el('small','Deposit awaiting review · '+policies[x.policy]));
+    card(p,item?.name||'Item #'+x.uid).append(el('small','Checking deposit · '+policies[x.policy]));
    }
    if(!claims.length&&!data.mine.length)p.append(el('small','No personal gear in this snapshot.'));
   }
