@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.138
+// @version      1.0.139
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.138', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.139', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2288,6 +2288,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(!preview)add(p,pending?'Comparing…':'Compare my gear',async()=>{if(!pending){await read(true);showReader111()}});
    if(!preview)scheduleComparison();
    if(!personalCurrent()){if(!preview)previousUpgrades(p);return}
+   const mismatch=gearMismatch();
+   if(mismatch){p.append(el('small',mismatchMessage(mismatch)));return}
    const prefs=el('details');prefs.append(el('summary','Comparison settings'));p.append(prefs);
    add(prefs,missionUse?'Mission use on':'Mission use off',()=>{missionUse=!missionUse;preview?draw():load111()},missionUse);
    const bonuses=el('select');bonuses.setAttribute('aria-label','Preferred bonus');
@@ -2360,8 +2362,52 @@ function view111(stock,marks,actor,mission,now,leader=false){
  function personalCurrent(){
   return fresh(equipped,5)&&!equipped.incomplete&&slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c]);
  }
+ let mismatchDue=0,mismatchTimer=0,mismatchRetried=false,mismatchVerified=false;
+ function clearMismatch(){
+  clearTimeout(mismatchTimer);mismatchTimer=mismatchDue=0;mismatchRetried=mismatchVerified=false;
+ }
+ function gearMismatch(){
+  if(!equipped||equipped.incomplete||!slots.every(c=>loaded[c]&&!loaded[c].incomplete&&!partial[c]))return '';
+  const bag=new Map(),worn=new Map(equipped.rows.map(x=>[x.uid,x]));
+  const describe=x=>(x.name||'Item')+' #'+x.uid;
+  for(const cat of slots)for(const item of loaded[cat].rows){
+   if(bag.has(item.uid))return describe(item)+' appears twice in personal inventory.';
+   bag.set(item.uid,item);
+  }
+  for(const item of worn.values()){
+   if(item.slot!=='Weapon'&&!slots.includes(item.slot))continue;
+   const row=bag.get(item.uid);
+   if(!row)return describe(item)+' is equipped but missing from personal inventory.';
+   if(row.base!==item.base)return describe(item)+' has different item types in the two lists.';
+   if(!row.equipped)return describe(item)+' is worn, but inventory lists it as unequipped.';
+  }
+  for(const row of bag.values())if(row.equipped&&!worn.has(row.uid))
+   return describe(row)+' is marked equipped in inventory but missing from worn gear.';
+  return '';
+ }
+ function mismatchMessage(issue){
+  if(mismatchRetried)return mismatchVerified?'Gear still differs after recheck. '+issue:
+   pending?'Rechecking your equipped gear and inventory…':'Gear recheck incomplete. Last difference: '+issue;
+  return 'Your gear lists differ. HQ will recheck once after 60 seconds while Upgrades is open.';
+ }
+ function scheduleMismatch(){
+  if(!mismatchDue)mismatchDue=stamp()+minute;
+  if(mismatchRetried||mismatchTimer)return;
+  mismatchTimer=setTimeout(()=>{
+   mismatchTimer=0;
+   if(!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104)return;
+   if(!gearMismatch()){clearMismatch();return}
+   mismatchRetried=true;
+   nextComparison=stamp()+5*minute;
+   void read(true,true,false,true);
+  },Math.max(0,mismatchDue-stamp()));
+ }
  function scheduleComparison(){
-  if(comparisonTimer||!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104||personalCurrent()||stamp()<nextComparison)return;
+  if(!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104)return;
+  const issue=gearMismatch();
+  if(issue&&!mismatchRetried&&(personalCurrent()||mismatchDue)){scheduleMismatch();return}
+  if(!issue&&personalCurrent())clearMismatch();
+  if(comparisonTimer||personalCurrent()||stamp()<nextComparison)return;
   comparisonTimer=setTimeout(()=>{
    comparisonTimer=0;
    if(!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104||personalCurrent())return;
@@ -2623,9 +2669,9 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){clearTimeout(comparisonTimer);comparisonTimer=nextComparison=0;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){clearMismatch();clearTimeout(comparisonTimer);comparisonTimer=nextComparison=0;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
- async function read(personal,automatic=false,depositCheck=false){
+ async function read(personal,automatic=false,depositCheck=false,forcePersonal=false){
   if(!(allowed()||personal&&canRead())||pending||demo||document.hidden)return;
   if(loading)return;
   if(!automatic)clearMarker();
@@ -2661,7 +2707,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     location.hash='#/tab=armoury&start=0&sub=weapons';
    }
    stage='Equipped gear';
-   if(personal&&!fresh(equipped,5)){
+   if(personal&&(forcePersonal||!fresh(equipped,5))){
     const a=await request('/v2/user/equipment');
     if(!Array.isArray(a.equipment))throw Error('Unexpected equipment list');
     const worn=details({itemdetails:a.equipment});
@@ -2671,7 +2717,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const cats=personal?slots:categories,limit=personal?250:100,ttl=5;
    // Alternate categories so a long weapons list cannot starve armor.
    const deposits=depositCheck?pending108():[];
-   const queue=cats.filter(cat=>partial[cat]||!fresh(loaded[cat],ttl)||deposits.length>0);
+   const queue=cats.filter(cat=>forcePersonal||partial[cat]||!fresh(loaded[cat],ttl)||deposits.length>0);
    const restarted=new Set();
    while(queue.length){
     const cat=queue.shift();
@@ -2757,6 +2803,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(!personal&&gaps.length&&gaps.every(c=>tailOnly(loaded[c])))summary+=' Inventory end unconfirmed. Observed items only.';
    else if(gaps.length)summary+=' Incomplete data for '+gaps.join(', ')+'.';
    if(missing)summary+=' Missing details for '+missing+' items.';
+   if(personal&&mismatchRetried)mismatchVerified=!gaps.length&&!equipped.incomplete;
   }catch(err){if(epoch===e){
    msg='';diagnostic='Scan incomplete · '+stage+' · '+reason(err)+'.';
   }}
@@ -2847,11 +2894,12 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const unique=(xs)=>new Set(xs.map(x=>x.uid)).size===xs.length;
   // Compare historical stats only. Never infer a loan, a withdrawal or ownership from this preview.
   const recent=categories.every(c=>fresh(loaded[c],15)&&!partial[c]);
-  const consistent=equipped&&!equipped.incomplete&&unique(mine)&&equipped.rows.every(x=>!['Weapon','Defensive',...slots].includes(x.slot)||mine.some(y=>y.uid===x.uid&&y.equipped&&y.base===x.base))&&mine.every(y=>!y.equipped||equipped.rows.some(x=>x.uid===y.uid));
+  const mismatch=gearMismatch();
   const reason=!equipped?'Tap Scan my inventory & equipment to compare stats.':
    !recent?'Refresh faction gear for a recent snapshot.':
    !fresh(equipped,5)||!slots.every(c=>fresh(loaded[c],15)&&!partial[c])?'Refresh personal gear and equipment.':
-   !consistent?'Equipped gear and personal inventory disagree. Check again after Torn refreshes.':
+   equipped.incomplete||slots.some(c=>loaded[c]?.incomplete)?'Waiting for a complete personal gear scan.':
+   mismatch?mismatchMessage(mismatch):
    !unique(faction)?'Conflicting faction UIDs. Compare again after a fresh scan.':'';
   const ready=!reason;
 
