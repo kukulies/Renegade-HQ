@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.133
+// @version      1.0.138
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.133', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.138', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1874,6 +1874,9 @@ function memberStock103(stock,log,now,mission,ownerId){
   return why==='Stat upgrade'||why.startsWith('Stronger')?why:'';
  }
  async function compare104(){
+  if(root&&allowed()){
+   view=0;root.open=true;draw();root.scrollIntoView?.({block:'start'});
+  }
   if(busy104||pending||loading||autoBusy)return;
   const e=epoch;busy104=true;feedback104='Comparing gear…';paint104(true);
   try{
@@ -2649,7 +2652,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const prefs=el('details');prefs.append(el('summary','Comparison settings'));p.append(prefs);
    add(prefs,missionUse?'Mission use on':'Mission use off',()=>{missionUse=!missionUse;preview?draw():load111()},missionUse);
    const bonuses=el('select');bonuses.setAttribute('aria-label','Preferred bonus');
-   for(const t of ['',...new Set(data.available.flatMap(x=>(x.detail?.perks||[]).map(y=>y.name)))]){const o=el('option',t||'Compare raw stats');o.value=t;bonuses.append(o)}
+   for(const t of ['',...new Set(data.available.flatMap(x=>(x.detail?.perks||[]).map(y=>y.name)))]){const o=el('option',t||'All bonuses');o.value=t;bonuses.append(o)}
    bonuses.value=focus;bonuses.onchange=()=>{focus=bonuses.value;redraw()};prefs.append(bonuses);
    upgrades112(p,data.available,add);return;
   }
@@ -2710,6 +2713,36 @@ function view111(stock,marks,actor,mission,now,leader=false){
   p.append(el('small',visible.length+' available · saved '+time(shared.stockAt)+' · confirm in Torn before borrowing.'));
  }
  // Keep browsing and loan filtering in Torn. Only render actionable comparisons.
+ let nextComparison=0, comparisonTimer=0;
+ function comparisonOpen(){
+  return !document.hidden&&!demo&&!memberPreview&&paused===null&&
+   (allowed()&&root?.open&&view===0||canRead()&&reader?.open&&previewTab111==='Upgrades');
+ }
+ function personalCurrent(){
+  return fresh(equipped,5)&&!equipped.incomplete&&slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c]);
+ }
+ function scheduleComparison(){
+  if(comparisonTimer||!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104||personalCurrent()||stamp()<nextComparison)return;
+  comparisonTimer=setTimeout(()=>{
+   comparisonTimer=0;
+   if(!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104||personalCurrent())return;
+   nextComparison=stamp()+5*minute;
+   void read(true,true);
+  },0);
+ }
+ function previousUpgrades(host){
+  const saved=get('armoryUpgradeList138',null);
+  if(saved?.actor!==report?.id||saved.faction!==FACTION||saved.focus!==focus||saved.mission!==missionUse||!fresh(saved,1440)||!Array.isArray(saved.rows))return;
+  host.append(el('small','Last checked '+time(saved.at)+' · confirming availability'));
+  for(const row of saved.rows)gearCard114(host,row,row.cat,true).append(el('small',row.why));
+ }
+ function rememberUpgrades(matches){
+  if(memberPreview||demo||!personalCurrent()||!categories.every(c=>fresh(loaded[c],5)&&!partial[c]))return;
+  const at=Math.min(equipped.at,...categories.map(c=>loaded[c].at),...slots.map(c=>loaded[c].at));
+  const rows=matches.map(({x,cat,why})=>({uid:x.uid,base:x.base,name:x.name,cat,why,detail:x.detail||info[x.uid]}));
+  const saved={actor:report.id,faction:FACTION,at,focus,mission:missionUse,rows};
+  try{if(JSON.stringify(get('armoryUpgradeList138',null))!==JSON.stringify(saved))set('armoryUpgradeList138',saved)}catch{}
+ }
  function upgrades112(p,items,add){
   const matches=[];
   for(const x of items){
@@ -2719,6 +2752,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(why)matches.push({x,cat,why});
   }
   matches.sort((a,b)=>Number(b.why.startsWith("Stronger"))-Number(a.why.startsWith("Stronger")));
+  rememberUpgrades(matches);
   if(!matches.length){p.append(el('small',!categories.every(c=>fresh(loaded[c],5))?'Waiting for a newer inventory.':focus?'No confirmed upgrades with '+focus+'.':'No confirmed upgrades.'));return}
   const more=el('details');more.append(el('summary','More upgrades ('+(matches.length-3)+')'));
   matches.forEach(({x,cat,why},i)=>{
@@ -2950,7 +2984,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){clearTimeout(comparisonTimer);comparisonTimer=nextComparison=0;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
  async function read(personal,automatic=false,depositCheck=false){
   if(!(allowed()||personal&&canRead())||pending||demo||document.hidden)return;
@@ -2959,7 +2993,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(!personal&&fromCache){for(const c of categories)delete loaded[c];fromCache=false}
   activeScan=personal;paused=null;summary='';
   const e=epoch,g=generation,k=reportKey;
-  const ok=()=>epoch===e&&generation===g&&(allowed()||personal&&canRead())&&reportKey===k&&(!automatic||(depositCheck?!demo&&paused===null:active()||busy104&&inlineList&&!demo));
+  const ok=()=>epoch===e&&generation===g&&(allowed()||personal&&canRead())&&reportKey===k&&(!automatic||(personal?comparisonOpen():depositCheck?!demo&&paused===null:active()||busy104&&inlineList&&!demo));
   pending=true;diagnostic='';msg='Checking Torn…';draw();
   let stage='Opening armory';
   function reason(err){
@@ -3067,7 +3101,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const book=depositCheck?localBook():{};
    const detailIds=depositCheck
     ?deposits.filter(x=>x.owner===HQ_OWNER&&book[x.uid]?.base===x.base&&book[x.uid]?.owner===HQ_OWNER).map(x=>x.uid)
-    :cats.flatMap(c=>loaded[c]?.rows.map(x=>x.uid)||[]);
+    :cats.flatMap(c=>loaded[c]?.rows.filter(x=>!personal||!automatic||x.equipped).map(x=>x.uid)||[]);
    const uids=[...new Set(detailIds)].filter(uid=>!fresh(info[uid],60));
    const batches=Math.ceil(uids.length/25);
    while(uids.length){
@@ -3165,6 +3199,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   return slots.some(c=>loaded[c]?.rows.some(y=>y.uid===x.uid&&y.at>=x.at&&(!y.issued||y.base!==x.base)));
  }
  function live(p,settings){
+  if(view===0&&root?.open){scheduleComparison();if(!personalCurrent()||!categories.every(c=>fresh(loaded[c],5)))previousUpgrades(p)}
   if(view===1)contributions111(p);
   const evidence=factionEvidence(),full=evidence==='full';
   const all=cats=>cats.flatMap(c=>loaded[c]?.rows||[]);
@@ -3223,7 +3258,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     button(prefs,missionUse?'Mission use on':'Mission use off',()=>{missionUse=!missionUse;draw()},missionUse);
     const picker=el('select');picker.setAttribute('aria-label','Preferred bonus');
     const perks=[...new Set(faction.map(detail).filter(Boolean).flatMap(x=>x.perks.map(b=>b.name)))].sort();
-    for(const t of ['',...perks]){const o=el('option',t||'Compare raw stats');o.value=t;picker.append(o)}
+    for(const t of ['',...perks]){const o=el('option',t||'All bonuses');o.value=t;picker.append(o)}
     picker.value=focus;picker.onchange=()=>{focus=picker.value;draw()};prefs.append(picker);
    }
   }
