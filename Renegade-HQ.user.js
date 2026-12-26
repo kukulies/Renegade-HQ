@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.145
+// @version      1.0.146
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.145', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.146', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -4977,7 +4977,12 @@ function trackRaceResult(id,e,rid){
  if(data.records.some(r=>r.title===e.name&&r.id!==rid))return 'A different result already exists for this title. Review manually.';
  const existing=data.watches.find(x=>x.start===w.start&&x.name===w.name);
  if(existing){
-  if(existing.raceId===rid&&existing.fingerprint===w.fingerprint)return 'Result already tracked.';
+  if(existing.raceId===rid&&existing.fingerprint===w.fingerprint){
+   if(w.autoRules&&!existing.autoRules&&existing.state==='scheduled'){
+    existing.autoRules=w.autoRules;set('racingResults',data);
+   }
+   return 'Result already tracked.';
+  }
   if(existing.state!=='review'){data.watches=data.watches.map(x=>x===existing?{...x,state:'review',note:'Race ID or schedule changed. Review replacement manually.'}:x);set('racingResults',data);}
   return 'Conflicting race ID or schedule. Review manually.';
  }
@@ -5036,9 +5041,9 @@ async function publishWatchedRace(id,w,r,active,token){
  const stillQueued=()=>active()&&id===HQ_OWNER&&localRaceIdentity()===id&&token&&get('hqToken','')===token&&
   raceWatches(id).some(x=>x.state==='pending'&&x.raceId===w.raceId&&x.fingerprint===w.fingerprint&&x.autoRules===w.autoRules);
  try{
-  if(!stillQueued()||document.hidden||!isRacePage())return;
+  if(!stillQueued()||document.hidden||(!prefs(id).enabled&&!isRacePage()))return;
   const snap=await sharedRead(id,month,true);
-  if(!stillQueued()||document.hidden||!isRacePage())return;
+  if(!stillQueued()||document.hidden||(!prefs(id).enabled&&!isRacePage()))return;
   const events=snap.events.filter(e=>e.name===w.name&&e.kind==='league'),e=events[0];
   if(snap.scope!=='leader'||!snap.revision||events.length!==1||raceFingerprint(e)!==w.fingerprint||
      JSON.stringify(e.rules)!==w.autoRules||JSON.stringify(r.rules)!==w.autoRules||
@@ -5133,7 +5138,7 @@ function showRaceGaps(body,id,month){
 }
 async function recoverRace(id){
  const now=Date.now(),token=get('hqToken',''),epoch=generation,key=get('key','');
- const active=()=>id===HQ_OWNER&&identity()===id&&localRaceIdentity()===id&&isHQLeader(id)&&!document.hidden&&isRacePage()&&
+ const active=()=>id===HQ_OWNER&&identity()===id&&localRaceIdentity()===id&&isHQLeader(id)&&!document.hidden&&(prefs(id).enabled||isRacePage())&&
   epoch===generation&&token&&get('hqToken','')===token&&key&&key===get('key','');
  if(!active()||raceWatchBusy||queryBusy||now<recoveryAt)return;
  const gap=raceGaps(id).find(x=>x.canCheck);if(!gap)return;
@@ -5172,10 +5177,10 @@ async function recoverRace(id){
   latest.watches.push(w);set('racingResults',latest);
   await publishWatchedRace(id,w,outcome.record,active,token);
  }catch{defer('History check unavailable. Will retry.',raceWatchDelay);}
- finally{raceWatchBusy=false;panelStamp='';if(active())renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}
+ finally{raceWatchBusy=false;panelStamp='';if(active()&&isRacePage())renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}
 }
 async function pollRaceWatch(id,retryId=null){
- if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage())return;
+ if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||document.hidden)return;
  const now=Date.now(),w=retryId===null?nextRaceWatch(id,now):raceWatches(id).find(x=>x.raceId===retryId&&['scheduled','pending'].includes(x.state)&&x.start*1000+raceWatchDelay<=now&&x.start*1000+raceWatchLifetime>=now),event=w?watchEvent(id,w):null,rules=event?.rules||league(id).rules,c=get('racingCatalog',null);
  if(!w&&retryId===null)return recoverRace(id);
  // On page load the shared month may still be in flight. Never substitute a local draft.
@@ -5780,6 +5785,7 @@ if(!isRacePage()&&racePanel){forgetRaceFindIntent();clearHighlight();racePanel.r
 if(!force&&Date.now()-tickAt<15000)return;tickAt=Date.now();
 const now=Math.floor(Date.now()/1000),e=upcoming(id,now);
 if(isRacePage()){if(card)clearReminder();if(highlight&&(!highlight.isConnected||!(canLocateRace(id,e,discovery,Date.now())))){clearHighlight();}const seeking=resumeRaceFind(id,e);renderRacePage(id,e);if(!seeking&&!historyDraft?.busy&&(prefs(id).enabled||id===HQ_OWNER)&&due(e,now,prefs(id).lead))void scanRace(id,e);if(!seeking&&!historyDraft?.busy)void pollRaceWatch(id);return;}
+if(id===HQ_OWNER&&!historyDraft?.busy)void pollRaceWatch(id);
 if(!due(e,now,prefs(id).lead)){clearReminder();return;}
 void scanRace(id,e);clearHighlight();
 if(seen(e,id)||document.getElementById('rrr-stack-preview')||document.querySelector('.rrr-oc')){if(card){card.remove();card=null;cardKey='';}return;}
