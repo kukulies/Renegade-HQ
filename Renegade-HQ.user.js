@@ -904,27 +904,26 @@ function memberStock103(stock,log,now,mission,ownerId){
  let locatedPilotItem=null;
  function paint118(){
   const d=nativeRows();
-  if(!d||!readerData||readerId!==report.id||!canRead()){release104();return}
+  if(!d||!canRead()||readerId!==report.id){release104();return}
   if(inlineList!==d.list){
    release104();inlineList=d.list;
    bar104=el('div');bar104.dataset.rhq104='bar';
   }
   if(bar104.nextElementSibling!==inlineList)inlineList.before(bar104);
-  const live=fresh(readerData,5);
+  const live=Boolean(fresh(readerData,5));
   const availableOnly=get('armoryAvailableOnly',null)?.actor===readerId;
   const due=new Set(live?readerData.borrowed.filter(r=>r.request&&fresh(r,5)).map(r=>r.uid+':'+r.base):[]);
   bar104.replaceChildren(style118());
   function toggle(title,on,fn){
    const b=el('button',title);b.type='button';b.setAttribute('aria-pressed',String(on));
-   b.onclick=e=>{e.stopPropagation();if(b.isConnected&&canRead()&&readerId===report.id&&!readerBusy)fn()};
+   b.onclick=e=>{e.stopPropagation();if(b.isConnected&&canRead()&&readerId===report.id)fn()};
    bar104.append(b);
   }
-  if(live){
-   toggle(availableOnly?'Show all':'Available only',availableOnly,()=>{set('armoryAvailableOnly',availableOnly?null:{actor:readerId});paint118()});
-   toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
-  }
+  toggle(availableOnly?'Show all':'Available only',availableOnly,()=>{set('armoryAvailableOnly',availableOnly?null:{actor:readerId});paint118()});
+  toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
+  if(!live)bar104.append(el('small','Showing all gear until availability refreshes.'));
   const names=memberOwnerNames();
-  const labels=new Map((readerData.labels||[]).map(r=>[r.uid,r]));
+  const labels=new Map((readerData?.labels||[]).map(r=>[r.uid,r]));
   for(const [row,node] of extras104)if(!d.items.some(x=>x.row===row)){
    node.remove();extras104.delete(row);row.classList.remove('rhq104-item','rhq104-hide');
   }
@@ -994,6 +993,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   const seq=++readerEpoch,actor=readerId,t=readerToken;
   const valid=()=>seq===readerEpoch&&canRead()&&actor===report.id&&get('hqToken','')===t;
+  const requestedMission=missionUse;
   readerBusy=true;refresh111=stamp()+minute;
   try{
    const url=HQ_URL.replace('/beta/report','/beta/armory-111')+(missionUse?'?mission=1':'');
@@ -1034,7 +1034,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(/^HTTP (401|403|404)$/.test(err.message)){readerData=null;queued118=[];del('armoryShared118');release104()}
    else if(readerData)readerData={...readerData,at:0,available:[],leader:false,all:[]};
    readerMsg=items?(err.message==='HTTP 409'?'Gear changed. Refresh and review.':'Changes unconfirmed. Refresh and review.'):'Shared gear unavailable. Tap refresh to retry.'}}
-  finally{if(seq===readerEpoch){readerBusy=false;showReader111();if(valid()&&queued118.length)load111(queued118.shift())}}
+  finally{if(seq===readerEpoch){readerBusy=false;showReader111();if(valid()){if(queued118.length)load111(queued118.shift());else if(requestedMission!==missionUse)load111()}}}
  }
  function syncReader(){
   if(reader&&(readerToken!==get('hqToken','')||readerId!==report?.id||!canRead()||!panel))reset();
