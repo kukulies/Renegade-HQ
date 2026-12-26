@@ -901,6 +901,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(!preview&&(!names.has(owner)||get('armoryOwnerRoster',null)?.at<stamp()-DAY))void refreshOwnerNames(owner);
   return names.get(owner)||'Player owned';
  }
+ let locatedPilotItem=null;
  function paint118(){
   const d=nativeRows();
   if(!d||!readerData||readerId!==report.id||!canRead()){release104();return}
@@ -910,7 +911,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   if(bar104.nextElementSibling!==inlineList)inlineList.before(bar104);
   const live=fresh(readerData,5);
-  if(!live)hide104=false;
+  const availableOnly=get('armoryAvailableOnly',null)?.actor===readerId;
   const due=new Set(live?readerData.borrowed.filter(r=>r.request&&fresh(r,5)).map(r=>r.uid+':'+r.base):[]);
   bar104.replaceChildren(style118());
   function toggle(title,on,fn){
@@ -919,7 +920,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    bar104.append(b);
   }
   if(live){
-   toggle(hide104?'Show all':'Available only',hide104,()=>{hide104=!hide104;paint118()});
+   toggle(availableOnly?'Show all':'Available only',availableOnly,()=>{set('armoryAvailableOnly',availableOnly?null:{actor:readerId});paint118()});
    toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
   }
   const names=memberOwnerNames();
@@ -930,7 +931,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   for(const x of d.items){
    const row=x.row,r=labels.get(x.uid);
    const match=r&&r.base===x.base,ok=live&&match&&x.state==='in'&&openPolicy(policyFor(x),missionUse);
-   row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',hide104&&!ok&&!due.has(x.uid+':'+x.base));
+   row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',live&&availableOnly&&!ok&&!due.has(x.uid+':'+x.base)&&!(locatedPilotItem?.uid===x.uid&&locatedPilotItem.base===x.base));
    let node=extras104.get(row);
    if(!node){node=el('div');node.dataset.rhq104='row';extras104.set(row,node)}
    if(node.parentElement!==row)row.append(node);
@@ -1774,7 +1775,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     allowed()?localBook()[x.uid]?.owner===actor&&localBook()[x.uid]?.base===x.base:
     canRead()&&readerId===actor&&readerData?.mine.some(y=>y.uid===x.uid&&y.base===x.base));
   if(!valid())return;
-  if(hide104){hide104=false;canRead()?paint118():paint104(true)}
+  if(canRead()){locatedPilotItem=x;paint118()}else if(hide104){hide104=false;paint104(true)}
   if(msg?.startsWith('Could not locate this exact item'))msg='';
   const hint=pages114.get(x.uid);
   let switching=false,switched=false,hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
@@ -1789,7 +1790,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const inputs=['pointerdown','touchstart','wheel','keydown'];
   const release=()=>{manual=true;for(const type of inputs)document.removeEventListener(type,release,true)};
   const unmark=()=>{if(marked)marked.style.outline=outline;marked=null};
-  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{}};
+  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{};if(locatedPilotItem===x){locatedPilotItem=null;if(canRead())paint118()}};
   const middle=row=>{const rect=row.getBoundingClientRect();return rect.top+rect.height/2};
   function focusRow(row){
    if(!expires){
@@ -1822,6 +1823,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     const until=stamp()+30000;
     let polls=0;
     clearMarker=stop;
+    if(canRead()){locatedPilotItem=x;paint118()}
     function follow(){
      if(!valid()||stamp()>until||++polls>100)return stop();
      const live=nativeRows();
@@ -4703,7 +4705,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryOwnerRoster','armoryShared118'];
+const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryOwnerRoster','armoryAvailableOnly','armoryShared118'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
