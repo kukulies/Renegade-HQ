@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.135
+// @version      1.0.136
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.135', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.136', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -980,7 +980,10 @@ function memberStock103(stock,log,now,mission,ownerId){
    loans.onclick=()=>{if(canRead()&&readerId===report.id){previewTab111=previewTab111==='Borrowed'?'My Gear':'Borrowed';showReader111()}};
    b.append(loans);
    if(previewTab111==='Borrowed'){borrowedGear135(b,readerData.borrowed,readerId,memberOwnerNames(),false,false);return}
-   for(const x of readerData.mine)compact120(gearCard114(b,x,x.cat,true),x,false,x);
+   for(const x of readerData.mine){
+    const card=gearCard114(b,x,x.cat,false,'mine');
+    compact120(card,x,false,x);
+   }
   }
   else board111(b,readerData,readerId,false);
  }
@@ -1779,6 +1782,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     allowed()?localBook()[x.uid]?.owner===actor&&localBook()[x.uid]?.base===x.base:
     canRead()&&readerId===actor&&readerData?.mine.some(y=>y.uid===x.uid&&y.base===x.base));
   if(!valid())return;
+  if(mode==='mine'&&canRead())previewTab111='My Gear';
   if(canRead()){locatedPilotItem=x;paint118()}else if(hide104){hide104=false;paint104(true)}
   if(msg?.startsWith('Could not locate this exact item'))msg='';
   const hint=pages114.get(x.uid);
