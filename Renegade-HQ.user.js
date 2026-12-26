@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.131
+// @version      1.0.133
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.131', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.133', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1984,6 +1984,14 @@ function memberStock103(stock,log,now,mission,ownerId){
   try{
    await exchange('read');
    if(!valid()||!shared)return;
+   if(view===1&&root?.open&&shared.snapshot&&fresh({at:shared.stockAt},5)){
+    const saved=display116(localBook());
+    const present=new Set(categories.flatMap(c=>shared.snapshot[c].map(x=>x.uid)));
+    if(Object.values(saved).some(x=>!x.absentAt&&x.at<shared.stockAt&&!present.has(x.uid))){
+     await read(false,true);
+     return;
+    }
+   }
    if(fresh({at:shared.stockAt},5)){
     nextAuto=shared.stockAt+5*minute+5000;
     return;
@@ -2501,12 +2509,17 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(!allowed()||demo)return {};
   const cache=get(displayKey116,null);
   const before=cache?.owner===report.id&&cache.faction===FACTION?cache.items||{}:{};
-  const next={},live=new Map();
+  const next={},live=new Map(),personalAt=new Map(),seen=new Set();
+  for(const slot of slots)for(const x of loaded[slot]?.rows||[]){
+   if(x.personalOnly&&!x.issued&&fresh(x,5)&&book[x.uid]?.base===x.base)
+    personalAt.set(x.uid,Math.max(personalAt.get(x.uid)||0,x.at));
+  }
   for(const cat of categories)for(const item of loaded[cat]?.rows||[]){
+   seen.add(item.uid);
    if(book[item.uid]?.owner===report.id&&book[item.uid].base===item.base)live.set(item.uid,{cat,item});
   }
   for(const n of nativeItems){
-   if(!categories.includes(n.cat)||!n.name||live.has(n.uid)||before[n.uid]?.base===n.base)continue;
+   if(!categories.includes(n.cat)||!n.name||live.has(n.uid)||before[n.uid]?.base===n.base&&!before[n.uid].absentAt)continue;
    live.set(n.uid,{cat:n.cat,item:{...n,at:stamp(),holder:n.who||(n.state==='in'?'In armory':'Unknown')}});
   }
   for(const r of Object.values(book)){
@@ -2514,9 +2527,13 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const prior=before[r.uid];
    const old=prior?.uid===r.uid&&prior.base===r.base&&categories.includes(prior.cat)&&Number.isFinite(prior.at)&&prior.at<=stamp()?prior:null;
    const hit=live.get(r.uid),item=hit?.item;
-   const newer=item&&item.at<=stamp()&&(!old||item.at>=old.at);
+   const newer=item&&item.at<=stamp()&&(!old||item.at>=old.at)&&(!old?.absentAt||item.at>old.absentAt);
    if(!newer&&!old)continue;
    const row=newer?{uid:r.uid,base:r.base,cat:hit.cat,name:item.name,holder:item.holder,at:item.at}:{...old};
+   const scan=loaded[row.cat];
+   if(!fromCache&&fresh(scan,5)&&!scan.incomplete&&!partial[row.cat]&&scan.at>row.at&&
+      !seen.has(r.uid))row.absentAt=Math.max(row.absentAt||0,scan.at);
+   if(personalAt.get(r.uid)>row.at)row.absentAt=Math.max(row.absentAt||0,personalAt.get(r.uid));
    const d=[info[r.uid],item?.detail,old?.detail].filter(d=>d?.uid===r.uid&&d.base===r.base&&Array.isArray(d.perks)).sort((a,b)=>(b.at||0)-(a.at||0))[0];
    if(d)row.detail={uid:r.uid,base:r.base,at:d.at,quality:d.quality,perks:d.perks.map(({name,value})=>({name,value}))};
    next[r.uid]=row;
@@ -2544,9 +2561,10 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const a=card(p,x.name||'Item #'+x.uid);
    a.append(el('small',(stamp()-x.at<30*minute?'Checking deposit':'Deposit unconfirmed')+' · '+policies[x.policy]));
   }
-  if(!mine.length){if(!waiting.length)p.append(el('small','No personal gear marked yet.'));return}
   const saved=display116(book);
-  for(const r of mine){
+  const listed=mine.filter(r=>!saved[r.uid]?.absentAt);
+  if(!listed.length){if(!waiting.length)p.append(el('small','No personal gear in the armory.'));return}
+  for(const r of listed){
    const item=saved[r.uid];
    const x=loaded[item?.cat]?.rows.find(y=>y.uid===r.uid&&y.base===r.base&&y.at===item.at&&y.holder===item.holder&&fresh(y,5)&&!disputed(y));
    const a=item?gearCard114(p,item,item.cat):card(p,(loading||pending?'Loading gear details…':'No saved details · #'+r.uid));
