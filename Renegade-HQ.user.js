@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.132
+// @version      1.0.134
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.132', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.134', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -871,35 +871,66 @@ function memberStock103(stock,log,now,mission,ownerId){
     #faction-armoury .item-list>li.rhq104-item{height:auto!important}
     `;return style;
  }
+ let rosterLookup=null,rosterRetryAt=0;
+ function memberOwnerNames(){
+  const saved=get('armoryOwnerRoster',null);
+  const names=new Map(saved?.actor===readerId&&saved.faction===FACTION?saved.rows:[]);
+  const shared=get('sharedHQ',null);
+  if(shared?.owner===readerId)for(const m of shared.roster||[])if(id(m.id)&&m.name)names.set(m.id,m.name);
+  if(report.name)names.set(readerId,report.name);
+  return names;
+ }
+ async function refreshOwnerNames(owner){
+  const actor=readerId,key=get('key',''),epoch=readerEpoch,now=stamp();
+  const cache=get('armoryOwnerRoster',null);
+  if(!id(owner)||!canRead()||document.hidden||rosterLookup||now<rosterRetryAt||
+   (cache?.actor===actor&&cache.faction===FACTION&&now-cache.at<DAY))return;
+  rosterLookup=true;
+  try{
+   const result=await api('/v2/faction/'+FACTION+'/members',key);
+   if(epoch!==readerEpoch||actor!==readerId||key!==get('key','')||!canRead())return;
+   const rows=(result?.members||[]).filter(m=>id(m?.id)&&typeof m.name==='string'&&m.name.trim()).map(m=>[m.id,m.name.trim()]);
+   if(!rows.some(([member])=>member===actor))throw Error('Roster unavailable');
+   set('armoryOwnerRoster',{actor,faction:FACTION,at:now,rows});
+   showReader111();
+  }catch{rosterRetryAt=stamp()+5*minute}finally{rosterLookup=null}
+ }
+ function ownerLabel134(owner,who,names,preview=false){
+  if(owner==='Faction')return 'Faction owned';
+  if(owner===who)return 'Yours';
+  if(!preview&&(!names.has(owner)||get('armoryOwnerRoster',null)?.at<stamp()-DAY))void refreshOwnerNames(owner);
+  return names.get(owner)||'Player owned';
+ }
+ let locatedPilotItem=null;
  function paint118(){
   const d=nativeRows();
-  if(!d||!readerData||readerId!==report.id||!canRead()){release104();return}
+  if(!d||!canRead()||readerId!==report.id){release104();return}
   if(inlineList!==d.list){
    release104();inlineList=d.list;
    bar104=el('div');bar104.dataset.rhq104='bar';
   }
   if(bar104.nextElementSibling!==inlineList)inlineList.before(bar104);
-  const live=fresh(readerData,5);
-  if(!live)hide104=false;
+  const live=Boolean(fresh(readerData,5));
+  const availableOnly=get('armoryAvailableOnly',null)?.actor===readerId;
   const due=new Set(live?readerData.borrowed.filter(r=>r.request&&fresh(r,5)).map(r=>r.uid+':'+r.base):[]);
   bar104.replaceChildren(style118());
   function toggle(title,on,fn){
    const b=el('button',title);b.type='button';b.setAttribute('aria-pressed',String(on));
-   b.onclick=e=>{e.stopPropagation();if(b.isConnected&&canRead()&&readerId===report.id&&!readerBusy)fn()};
+   b.onclick=e=>{e.stopPropagation();if(b.isConnected&&canRead()&&readerId===report.id)fn()};
    bar104.append(b);
   }
-  if(live){
-   toggle(hide104?'Show all':'Available only',hide104,()=>{hide104=!hide104;paint118()});
-   toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
-  }
-  const labels=new Map((readerData.labels||[]).map(r=>[r.uid,r]));
+  toggle(availableOnly?'Show all':'Available only',availableOnly,()=>{set('armoryAvailableOnly',availableOnly?null:{actor:readerId});paint118()});
+  toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
+  if(!live)bar104.append(el('small','Showing all gear until availability refreshes.'));
+  const names=memberOwnerNames();
+  const labels=new Map((readerData?.labels||[]).map(r=>[r.uid,r]));
   for(const [row,node] of extras104)if(!d.items.some(x=>x.row===row)){
    node.remove();extras104.delete(row);row.classList.remove('rhq104-item','rhq104-hide');
   }
   for(const x of d.items){
    const row=x.row,r=labels.get(x.uid);
    const match=r&&r.base===x.base,ok=live&&match&&x.state==='in'&&openPolicy(policyFor(x),missionUse);
-   row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',hide104&&!ok&&!due.has(x.uid+':'+x.base));
+   row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',live&&availableOnly&&!ok&&!due.has(x.uid+':'+x.base)&&!(locatedPilotItem?.uid===x.uid&&locatedPilotItem.base===x.base));
    let node=extras104.get(row);
    if(!node){node=el('div');node.dataset.rhq104='row';extras104.set(row,node)}
    if(node.parentElement!==row)row.append(node);
@@ -911,7 +942,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(!match)continue;
    const status=el('strong',(!live?'Last seen · ':'')+(r.request?(live?'Return requested':'Restricted'):policies[r.policy]));
    status.style.color=!live?'#bbb':r.request||!r.policy?'#ffaabb':r.policy===1?'#ffd087':'#76e3aa';
-   const own=el('small',r.owner==='Faction'?' · Faction owned':r.owner===readerId?' · Yours':' · Player #'+r.owner);
+   const own=el('small',' · '+ownerLabel134(r.owner,readerId,names));
    own.style.color=r.owner==='Faction'?'#ccc':'#d1c5ee';node.append(status,own);
    const mine=live&&r.owner===readerId&&!r.request&&readerData.mine.find(y=>y.uid===x.uid&&y.base===x.base&&y.owner===readerId&&!y.request&&fresh(y,5));
    if(mine){
@@ -942,7 +973,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(readerMsg)b.append(el('small',readerMsg));
   if(!readerData){if(!readerMsg)b.append(el('small','Loading shared gear…'));return}
   if(diagnostic)b.append(el('small','Comparison paused. Refresh and try again.'));
-  if(readerData.claims?.length&&!readerData.leader)b.append(el('small',readerData.claims.length===1?'1 deposit awaiting review':readerData.claims.length+' deposits awaiting review'));
+  if(readerData.claims?.length&&!readerData.leader)b.append(el('small',readerData.claims.length===1?'Checking 1 deposit':readerData.claims.length+' deposits being checked'));
   if(!fresh(readerData,5)){
    if(!readerMsg)b.append(el('small',readerData.mine.length?'Last seen · checking shared gear':'Waiting for the next shared refresh.'));
    for(const x of readerData.mine)compact120(gearCard114(b,x,x.cat,true),x,false,x);
@@ -962,6 +993,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   const seq=++readerEpoch,actor=readerId,t=readerToken;
   const valid=()=>seq===readerEpoch&&canRead()&&actor===report.id&&get('hqToken','')===t;
+  const requestedMission=missionUse;
   readerBusy=true;refresh111=stamp()+minute;
   try{
    const url=HQ_URL.replace('/beta/report','/beta/armory-111')+(missionUse?'?mission=1':'');
@@ -1002,7 +1034,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(/^HTTP (401|403|404)$/.test(err.message)){readerData=null;queued118=[];del('armoryShared118');release104()}
    else if(readerData)readerData={...readerData,at:0,available:[],leader:false,all:[]};
    readerMsg=items?(err.message==='HTTP 409'?'Gear changed. Refresh and review.':'Changes unconfirmed. Refresh and review.'):'Shared gear unavailable. Tap refresh to retry.'}}
-  finally{if(seq===readerEpoch){readerBusy=false;showReader111();if(valid()&&queued118.length)load111(queued118.shift())}}
+  finally{if(seq===readerEpoch){readerBusy=false;showReader111();if(valid()){if(queued118.length)load111(queued118.shift());else if(requestedMission!==missionUse)load111()}}}
  }
  function syncReader(){
   if(reader&&(readerToken!==get('hqToken','')||readerId!==report?.id||!canRead()||!panel))reset();
@@ -1177,7 +1209,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    .rhq108 button:focus-visible{outline:2px solid white;outline-offset:1px}
    .rhq108 .rhq-note{padding:8px 0;border-top:1px solid #414249;color:#c7c8d0;font-size:12px;line-height:1.4}
   `));
-  const note=el('div',canRead()?'Confirm to submit your choices for review. Only selected items are shared.':'HQ checks your deposit automatically while the armory is open. Personal items appear in My Gear.');
+  const note=el('div',canRead()?'Confirm in Torn. HQ saves your ownership and lending choices automatically once the deposit appears.':'HQ checks your deposit automatically while the armory is open. Personal items appear in My Gear.');
   note.className='rhq-note';note.hidden=true;
   for(const x of items){
    const section=el('section');host.append(section);
@@ -1743,7 +1775,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     allowed()?localBook()[x.uid]?.owner===actor&&localBook()[x.uid]?.base===x.base:
     canRead()&&readerId===actor&&readerData?.mine.some(y=>y.uid===x.uid&&y.base===x.base));
   if(!valid())return;
-  if(hide104){hide104=false;canRead()?paint118():paint104(true)}
+  if(canRead()){locatedPilotItem=x;paint118()}else if(hide104){hide104=false;paint104(true)}
   if(msg?.startsWith('Could not locate this exact item'))msg='';
   const hint=pages114.get(x.uid);
   let switching=false,switched=false,hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
@@ -1758,7 +1790,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const inputs=['pointerdown','touchstart','wheel','keydown'];
   const release=()=>{manual=true;for(const type of inputs)document.removeEventListener(type,release,true)};
   const unmark=()=>{if(marked)marked.style.outline=outline;marked=null};
-  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{}};
+  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{};if(locatedPilotItem===x){locatedPilotItem=null;if(canRead())paint118()}};
   const middle=row=>{const rect=row.getBoundingClientRect();return rect.top+rect.height/2};
   function focusRow(row){
    if(!expires){
@@ -1791,6 +1823,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     const until=stamp()+30000;
     let polls=0;
     clearMarker=stop;
+    if(canRead()){locatedPilotItem=x;paint118()}
     function follow(){
      if(!valid()||stamp()>until||++polls>100)return stop();
      const live=nativeRows();
@@ -2188,7 +2221,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   board111(p,data,who,true);
  }
  function board111(p,data,who,preview){
-  const names=preview?roster104():new Map([[who,report.name||'Me']]),title=x=>x.owner==='Faction'?'Faction owned':names.get(x.owner)||'Player #'+x.owner;
+  const names=preview?roster104():memberOwnerNames(),title=x=>ownerLabel134(x.owner,who,names,preview);
   const tabs={Upgrades:data.available,'My Gear':data.mine};
   if(data.leader)tabs['Manage']=data.all;
   if(!tabs[previewTab111])previewTab111='Upgrades';
@@ -2202,16 +2235,6 @@ function view111(stock,marks,actor,mission,now,leader=false){
    }
    const a=gearCard114(p,x,x.cat,false,'return');
    a.append(el('strong','Return requested · return in Torn when finished.'));
-  }
-  if(data.leader&&!preview)for(const claim of data.claims||[]){
-   const row=data.all.find(x=>x.uid===claim.uid&&x.base===claim.base);
-   const box=card(p,(row?.name||'Deposit')+' #'+claim.uid+' · from '+claim.by+' · '+title(claim)+' · '+policies[claim.policy]);
-   const act=action=>{
-    if(window.confirm(action==='approve'?'Verified this depositor and exact item in Torn?':'Dismiss this deposit request?'))
-     load111([{...claim,version:row?.version||0,action}]);
-   };
-   if(row&&fresh(row,5)&&row.at>claim.at)add(box,'Approve',()=>act('approve'));
-   add(box,'Reject',()=>act('reject'));
   }
   for(const tab of Object.keys(tabs))add(p,tab,()=>{previewTab111=tab;previewFilter111='';redraw()},tab===previewTab111);
   if(previewTab111==='Upgrades'){
@@ -2231,7 +2254,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const claims=(data.claims||[]).filter(x=>x.by===who&&x.owner===who&&!data.mine.some(r=>r.uid===x.uid));
    for(const x of claims){
     const item=data.labels?.find(r=>r.uid===x.uid&&r.base===x.base);
-    card(p,item?.name||'Item #'+x.uid).append(el('small','Deposit awaiting review · '+policies[x.policy]));
+    card(p,item?.name||'Item #'+x.uid).append(el('small','Checking deposit · '+policies[x.policy]));
    }
    if(!claims.length&&!data.mine.length)p.append(el('small','No personal gear in this snapshot.'));
   }
@@ -4682,7 +4705,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryShared118'];
+const keys=['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryOwnerRoster','armoryAvailableOnly','armoryShared118'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
