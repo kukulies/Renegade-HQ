@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.140
+// @version      1.0.141
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.140', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.141', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2718,6 +2718,13 @@ function view111(stock,marks,actor,mission,now,leader=false){
   return !document.hidden&&!demo&&!memberPreview&&paused===null&&
    (allowed()&&root?.open&&view===0||canRead()&&reader?.open&&previewTab111==='Upgrades');
  }
+ function incompleteGearMessage(){
+  if(equipped?.incomplete)return 'Equipped gear scan incomplete'+(equipped.missing?' · '+equipped.missing:'')+'.';
+  const cat=slots.find(c=>loaded[c]?.incomplete);
+  if(!cat)return '';
+  const issues=Object.entries(loaded[cat].issues||{}).map(([issue,count])=>issue+' ('+count+')');
+  return cat+' inventory incomplete'+(issues.length?' · '+issues.join(', '):'')+'.';
+ }
  function personalCurrent(){
   return fresh(equipped,5)&&!equipped.incomplete&&slots.every(c=>fresh(loaded[c],5)&&!loaded[c].incomplete&&!partial[c]);
  }
@@ -2769,7 +2776,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(comparisonTimer||personalCurrent()||stamp()<nextComparison)return;
   comparisonTimer=setTimeout(()=>{
    comparisonTimer=0;
-   if(!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104||personalCurrent())return;
+   if(warmingGear||!comparisonOpen()||pending||loading||autoBusy||readerBusy||busy104||personalCurrent())return;
    nextComparison=stamp()+5*minute;
    void read(true,true);
   },0);
@@ -2952,6 +2959,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
    times.push(t*1000);
    for(const r of list){
     if(!r||!id(r.id)||!id(r.amount)){flag('invalid rows');continue}
+    // Ordinary unequipped stacks can legitimately have no unique item ID.
+    if(mine&&r.uid===null&&r.equipped===false)continue;
     const ids=mine?[r.uid]:r.uids;
     if(!Array.isArray(ids)){flag('missing UID list');continue}
     if(ids.length<r.amount)flag('unlisted UIDs',r.amount-ids.length);
@@ -2971,8 +2980,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  function details(data){
   const a=data.itemdetails;
-  return (Array.isArray(a)?a:[a]).filter(r=>id(r?.uid)&&id(r.id)&&r.stats&&Array.isArray(r.bonuses)).map(r=>({
-   uid:r.uid,base:r.id,name:r.name,slot:r.type==="Armor"?"Defensive":r.type,damage:r.stats.damage,accuracy:r.stats.accuracy,armor:r.stats.armor,...(Number.isFinite(r.stats.quality??r.quality)?{quality:r.stats.quality??r.quality}:{}),
+  return (Array.isArray(a)?a:[a]).filter(r=>id(r?.uid)&&id(r.id)&&(r.stats===null||typeof r.stats==='object')&&Array.isArray(r.bonuses)).map(r=>({
+   uid:r.uid,base:r.id,name:r.name,slot:r.type==="Armor"?"Defensive":r.type,damage:r.stats?.damage,accuracy:r.stats?.accuracy,armor:r.stats?.armor,...(Number.isFinite(r.stats?.quality??r.quality)?{quality:r.stats?.quality??r.quality}:{}),
    perks:r.bonuses.map(b=>({name:b.title,value:b.value})),at:stamp()}));
  }
  const stats=x=>x.slot==='Defensive'?[x.armor]:[x.damage,x.accuracy];
@@ -3048,7 +3057,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   }
   for(const cat of slots){
    const slice=saved.slots[cat];
-   if(slice&&!partial[cat]&&(!loaded[cat]||slice.at>loaded[cat].at))loaded[cat]=slice;
+   if(slice&&!partial[cat]&&(!loaded[cat]||slice.at>loaded[cat].at||(slice.at===loaded[cat].at&&loaded[cat].incomplete&&!slice.incomplete)))loaded[cat]=slice;
   }
  }
  function savePersonal(){
@@ -3128,18 +3137,20 @@ function view111(stock,marks,actor,mission,now,leader=false){
     location.hash='#/tab=armoury&start=0&sub=weapons';
    }
    stage='Equipped gear';
-   if(personal&&(forcePersonal||!fresh(equipped,5))){
+   if(personal&&(forcePersonal||equipped?.incomplete||!fresh(equipped,5))){
     const a=equipmentSample||await request('/v2/user/equipment');
     if(!Array.isArray(a.equipment))throw Error('Unexpected equipment list');
     const worn=details({itemdetails:a.equipment});
-    equipped={at:stamp(),rows:worn,incomplete:worn.length!==a.equipment.filter(x=>x?.uid).length};
+    const parsed=new Set(worn.map(x=>x.uid));
+    const missing=a.equipment.find(x=>x?.uid&&!parsed.has(x.uid));
+    equipped={at:stamp(),rows:worn,incomplete:Boolean(missing),missing:missing?String(missing.name||'Item').slice(0,100)+' #'+missing.uid:''};
     for(const x of worn)info[x.uid]=x;
     if(background)savePersonal();
    }
    const cats=personal?slots:categories,limit=personal?250:100,ttl=5;
    // Alternate categories so a long weapons list cannot starve armor.
    const deposits=depositCheck?pending108():[];
-   const queue=cats.filter(cat=>forcePersonal||partial[cat]||!fresh(loaded[cat],ttl)||deposits.length>0);
+   const queue=cats.filter(cat=>forcePersonal||partial[cat]||(personal&&loaded[cat]?.incomplete)||!fresh(loaded[cat],ttl)||deposits.length>0);
    const restarted=new Set();
    while(queue.length){
     const cat=queue.shift();
@@ -3325,7 +3336,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const reason=!equipped?'Tap Scan my inventory & equipment to compare stats.':
    !recent?'Refresh faction gear for a recent snapshot.':
    !fresh(equipped,5)||!slots.every(c=>fresh(loaded[c],15)&&!partial[c])?'Refresh personal gear and equipment.':
-   equipped.incomplete||slots.some(c=>loaded[c]?.incomplete)?'Waiting for a complete personal gear scan.':
+   incompleteGearMessage()?incompleteGearMessage():
    mismatch?mismatchMessage(mismatch):
    !unique(faction)?'Conflicting faction UIDs. Compare again after a fresh scan.':'';
   const ready=!reason;
@@ -3511,6 +3522,12 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  return {sync,reset,inventory,details,compare,example,change,available,backgroundAccount,backgroundPersonal,
   idle:()=>!pending&&!loading&&!demo&&!memberPreview&&!busy104&&!readerBusy&&!autoBusy&&paused===null,
+  applyPersonal(){
+   if(pending||!backgroundAccount())return;
+   warmPersonal();
+   if(root?.open&&allowed())draw();
+   else if(reader?.open&&canRead())showReader111();
+  },
   comparisonOpen,personalCurrent,missionEnabled:()=>missionUse};
 }
 const hqArmory=armory95();
@@ -3535,9 +3552,13 @@ async function warmSharedArmory(){
  }
 }
 async function warmPersonalArmory(){
- if(!hqArmory.backgroundAccount()||!hqArmory.idle()||(hqArmory.comparisonOpen()&&!hqArmory.personalCurrent()))return;
+ if(!hqArmory.backgroundAccount()||!hqArmory.idle())return;
  warmingGear=true;
- try{await armory95().backgroundPersonal()}finally{warmingGear=false}
+ const before=get('armoryPersonal140',null)?.at;
+ try{await armory95().backgroundPersonal()}finally{
+  warmingGear=false;
+  if(before!==get('armoryPersonal140',null)?.at)hqArmory.applyPersonal();
+ }
 }
 
 
