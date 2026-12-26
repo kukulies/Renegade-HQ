@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.134
+// @version      1.0.135
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.134', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.135', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -851,7 +851,7 @@ function memberStock103(stock,log,now,mission,ownerId){
  function restore118(){
   const c=get('armoryShared118',null);
   if(c?.actor===readerId&&c.faction===FACTION&&fresh(c,1440)&&Array.isArray(c.mine)&&Array.isArray(c.labels)){
-   readerData={at:0,mine:c.mine,labels:c.labels,borrowed:[],available:[],all:[],leader:false,claims:readerData?.claims||[],rev:readerData?.rev};
+   readerData={at:0,mine:c.mine,labels:c.labels,borrowed:Array.isArray(c.borrowed)?c.borrowed:[],available:[],all:[],leader:false,claims:readerData?.claims||[],rev:readerData?.rev};
   }
  }
  function style118(){
@@ -976,6 +976,10 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(readerData.claims?.length&&!readerData.leader)b.append(el('small',readerData.claims.length===1?'Checking 1 deposit':readerData.claims.length+' deposits being checked'));
   if(!fresh(readerData,5)){
    if(!readerMsg)b.append(el('small',readerData.mine.length?'Last seen · checking shared gear':'Waiting for the next shared refresh.'));
+   const loans=el('button',previewTab111==='Borrowed'?'My Gear':'Borrowed');loans.type='button';
+   loans.onclick=()=>{if(canRead()&&readerId===report.id){previewTab111=previewTab111==='Borrowed'?'My Gear':'Borrowed';showReader111()}};
+   b.append(loans);
+   if(previewTab111==='Borrowed'){borrowedGear135(b,readerData.borrowed,readerId,memberOwnerNames(),false,false);return}
    for(const x of readerData.mine)compact120(gearCard114(b,x,x.cat,true),x,false,x);
   }
   else board111(b,readerData,readerId,false);
@@ -1015,7 +1019,7 @@ function memberStock103(stock,log,now,mission,ownerId){
       !Number.isSafeInteger(data.rev))throw Error('Invalid shared gear');
    readerData=data;readerMsg='';
    if(fresh(data,5)){
-    try{set('armoryShared118',{actor,faction:FACTION,at:data.at,mine:data.mine,labels:data.labels||[]})}catch{}
+    try{set('armoryShared118',{actor,faction:FACTION,at:data.at,mine:data.mine,borrowed:data.borrowed,labels:data.labels||[]})}catch{}
    }else{
     // Keep last-known labels and contributions for display only.
     restore118();
@@ -2220,15 +2224,24 @@ function view111(stock,marks,actor,mission,now,leader=false){
   data.available=data.available.filter(x=>!disputed(x)&&!conflicts111.includes(x.uid));
   board111(p,data,who,true);
  }
+ function borrowedGear135(p,items,who,names,preview,live){
+  const rows=live?items.filter(x=>fresh(x,5)):items;
+  if(!rows.length){p.append(el('small',live?'HQ has no confirmed loans to you in this snapshot.':'Waiting for current loan information.'));return}
+  for(const x of rows){
+   const a=gearCard114(p,x,x.cat,true);
+   const owner=x.owner?ownerLabel134(x.owner,who,names,preview):'Owner unknown';
+   a.append(el('small',(live?'':'Last seen · ')+owner+(x.request?' · Return requested':'')));
+  }
+ }
  function board111(p,data,who,preview){
   const names=preview?roster104():memberOwnerNames(),title=x=>ownerLabel134(x.owner,who,names,preview);
-  const tabs={Upgrades:data.available,'My Gear':data.mine};
+  const tabs={Upgrades:data.available,'My Gear':data.mine,'Borrowed':data.borrowed};
   if(data.leader)tabs['Manage']=data.all;
   if(!tabs[previewTab111])previewTab111='Upgrades';
   const redraw=()=>preview?draw():showReader111();
   const add=(host,t,fn,on=false)=>{const b=el('button',t);b.type='button';b.setAttribute('aria-pressed',String(on));b.onclick=()=>{if(b.isConnected&&(preview?allowed()&&memberPreview:canRead()&&readerId===who&&readerData===data))fn()};host.append(b)};
   const due=data.borrowed.filter(r=>r.request&&fresh(r,5));
-  for(const x of due){
+  for(const x of previewTab111==='Borrowed'?[]:due){
    if(preview){
     const notice=gearCard114(p,x,x.cat,true);
     notice.append(el('strong','Return requested · return in Torn when finished.'));continue;
@@ -2237,6 +2250,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    a.append(el('strong','Return requested · return in Torn when finished.'));
   }
   for(const tab of Object.keys(tabs))add(p,tab,()=>{previewTab111=tab;previewFilter111='';redraw()},tab===previewTab111);
+  if(previewTab111==='Borrowed'){borrowedGear135(p,data.borrowed,who,names,preview,true);return}
   if(previewTab111==='Upgrades'){
    if(preview&&!fresh(equipped,5))p.append(el('small','Compare your gear in Upgrades first. Preview uses your local equipment.'));
    if(!preview)add(p,pending?'Comparing…':'Compare my gear',async()=>{if(!pending){await read(true);showReader111()}});
