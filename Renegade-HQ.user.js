@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.161
+// @version      1.0.162
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.161', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.162', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -3164,15 +3164,23 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(!backgroundAccount()||!Number.isSafeInteger(data.rev)||(!Array.isArray(data.ownedReturns)&&(!data.stock||!data.marks)))return false;
   const ledger=returnLedger();
   if(data.rev<ledger.rev)return false;
-  const oldReceipts=get('armoryReturnReceipts153',null);
-  let dirty=false;const names=[];
+  let dirty=false;
+  const pending=ledger.pendingReturns??={};
+  const acknowledged=ledger.acknowledgedReturns??={};
   const entries=Array.isArray(data.ownedReturns)?data.ownedReturns:
    categories.flatMap(cat=>(data.stock[cat]||[]).map(row=>({...row,cat,mark:data.marks[row.uid]})));
   const present=new Set();
   for(const row of entries){
-   const {cat,mark:m}=row,old=ledger.items[row.uid];
+   const {cat}=row, m=row.mark||(Array.isArray(data.ownedReturns)?row:null), old=ledger.items[row.uid];
    present.add(String(row.uid));
-   if(m?.owner!==report.id||m.base!==row.base||!m.returnedAt||m.request||row.holder!=='In armory'||row.at<m.returnedAt){
+   const confirmed=m?.owner===report.id&&m.base===row.base&&Number.isSafeInteger(m.returnedAt)&&m.returnedAt>0&&!m.request;
+   // A confirmed return is an event. A later loan or an earlier stock timestamp
+   // can change the location card without invalidating the receipt.
+   if(confirmed&&m.returnedAt>=stamp()-DAY&&m.returnedAt<=stamp()&&
+      m.returnedAt>(acknowledged[row.uid]||0)&&m.returnedAt>(pending[row.uid]?.at||0)){
+    pending[row.uid]={at:m.returnedAt,name:row.name};dirty=true;
+   }
+   if(!confirmed||row.holder!=='In armory'||row.at<m.returnedAt){
     if(old){delete ledger.items[row.uid];dirty=true}
     continue;
    }
@@ -3180,17 +3188,30 @@ function view111(stock,marks,actor,mission,now,leader=false){
     ledger.items[row.uid]={uid:row.uid,base:row.base,cat,at:row.at,name:row.name,detail:row.detail,version:m.version,policy:m.policy,returnedAt:m.returnedAt};
     dirty=true;
    }
-   if(document.hidden||ocCombatPage()||m.returnedAt<stamp()-DAY)continue;
-   const seen=Math.max(ledger.seen[row.uid]||0,oldReceipts?.actor===report.id?oldReceipts.items?.[row.uid]||0:0);
-   if(seen>=m.returnedAt)continue;
-   ledger.seen[row.uid]=m.returnedAt;names.push(row.name);dirty=true;
   }
   for(const uid of Object.keys(ledger.items))if(!present.has(uid)){delete ledger.items[uid];dirty=true}
   if(dirty||ledger.rev!==data.rev){ledger.rev=data.rev;saveReturnLedger(ledger)}
-  if(names.length){
+  const previous=document.getElementById('rhq-return-receipt');
+  const receipts=Object.entries(pending),actor=ledger.actor;
+  if(!receipts.length||document.hidden||ocCombatPage()){previous?.remove();return dirty}
+  const signature=JSON.stringify([actor,receipts]);
+  if(previous?.dataset.receipts!==signature){
+   previous?.remove();
    const box=el('section'),dismiss=el('button','Dismiss');
-   box.setAttribute('role','alert');box.style.cssText='position:fixed;top:12px;right:12px;z-index:100000;background:#242127;color:white;border:2px solid #55cf88;padding:12px';
-   box.append(el('strong','Returned to faction: '+names.join(', ')),dismiss);dismiss.onclick=()=>box.remove();document.body.append(box);
+   box.id='rhq-return-receipt';box.dataset.receipts=signature;
+   box.setAttribute('role','alert');box.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);right:12px;max-width:90vw;z-index:2147483647;background:#242127;color:white;border:2px solid #55cf88;padding:12px';
+   box.append(el('strong','Returned to faction: '+receipts.map(([,receipt])=>receipt.name).join(', ')),dismiss);
+   dismiss.onclick=()=>{
+    box.remove();
+    if(!backgroundAccount()||report.id!==actor)return;
+    const latest=returnLedger();
+    for(const [uid,receipt] of receipts){
+     if(latest.pendingReturns?.[uid]?.at!==receipt.at)continue;
+     latest.acknowledgedReturns[uid]=receipt.at;delete latest.pendingReturns[uid];
+    }
+    saveReturnLedger(latest);
+   };
+   document.body.append(box);
   }
   return dirty;
  }
@@ -3978,6 +3999,7 @@ function cachedArmory(token,url){
 }
 async function warmSharedArmory(){
  if(!hqArmory.backgroundAccount()||ocCombatPage()){
+  document.getElementById('rhq-return-receipt')?.remove();
   document.getElementById('rhq-mission-return')?.remove();return;
  }
  const revision=sharedGearRevision,token=get('hqToken',''),actor=report.id,session=generation,url=HQ_URL.replace('/beta/report','/owner/armory');
