@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.155
+// @version      1.0.158
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.155', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.158', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -77,8 +77,8 @@ return {target:4200,elapsedTarget:Math.floor(600*elapsed),remainingHours:Math.ce
 }
 function energyEvidence(a,b){
 const gym=number(a?.gym),outside=number(a?.outsideExplicit),war=number(b?.war);
-const total=gym===null||outside===null?null:gym+outside;
-const valid=total!==null&&war!==null&&war<=outside;
+const total=gym===null&&outside===null?null:(gym??0)+(outside??0);
+const valid=gym!==null&&outside!==null&&war!==null&&war<=outside;
 const denominator=valid?total-war:null;
 const chains=Array.isArray(b?.chainEvidence)?b.chainEvidence:null;
 const chainEnergy=chains?chains.reduce((n,c)=>n+c.energy,0):null;
@@ -179,10 +179,10 @@ function shareableText(r){
  const window=x=>x?pick(x,['from','to','seconds','exact','retained']):null;
  const label=x=>{try{return playLabel(x);}catch{return 'Pending';}};
  const entries=a=>(Array.isArray(a)?a:[]).filter(x=>x&&Number.isSafeInteger(x.requested)).slice(-20).map(x=>({...pick(x,['requested','at','value']),...( ['category','stat','historical'].includes(x.source)?{source:x.source}:{}),...(['array','activity.time','activity.time.value','other.time_played','other.timeplayed','timeplayed','time_played','useractivity','none'].includes(x.field)?{field:x.field}:{}),...(['array','null','object','undefined','number','string','boolean'].includes(x.shape)?{shape:x.shape}:{}),...(['missing','number','string','object','boolean','undefined'].includes(x.valueType)?{valueType:x.valueType}:{}),...(['missing','number','string','object','boolean','undefined'].includes(x.timestampType)?{timestampType:x.timestampType}:{}),...(['No valid historical sample','Historical request unavailable','Live sample accepted','Live sample cannot reconcile with baseline','No valid live sample','Live request unavailable','Missing playtime counter','Invalid playtime counter','Invalid playtime timestamp','Stale playtime timestamp'].includes(x.status)?{status:x.status}:{})}));
- const diagnostic={current:window(p.current),previous:window(p.previous),live:window(p.live),dailySamples:entries(p.diagnostic),observations:entries(p.observations)};
+ const diagnostic={localReadingsSkipped:localEvidence(p,Date.parse(r.start)/1000,Math.floor(Date.now()/1000)).skipped,sundayBaseline:sundayStatus(p,Date.parse(r.start)/1000),current:window(p.current),previous:window(p.previous),live:window(p.live),dailySamples:entries(p.diagnostic),observations:entries(p.observations)};
  let reportText='';
  try{reportText=summary(r);}catch{reportText='Full weekly summary unavailable; playtime diagnostic follows.';}
- return ['Renegade HQ '+VERSION+' | '+(r.status?.startsWith('Cached')?'Saved report — updating':'Member report'),'Report through: '+(Number.isFinite(Date.parse(r.coverage?.asOf))?new Date(Date.parse(r.coverage.asOf)).toISOString():'Pending'),'Playtime this week: '+label(currentPlaytime(p,Date.parse(r.start)/1000||(p.live?.from??p.current?.from))),'Official daily playtime snapshot: '+label(p.current),'Current-week playtime points: '+(()=>{try{return previewLabel(reportPreview(r).points.playtime);}catch{return 'Pending';}})(),'Live playtime uploaded: '+(()=>{try{const stamp=get('hqPlayUpload',null);return stamp?.id===r.id&&stamp.from===Date.parse(r.start)/1000&&Number.isFinite(stamp.liveSeconds)?leaderDuration(stamp.liveSeconds)+' through '+leaderDate(stamp.liveTo):'Not confirmed';}catch{return 'Not confirmed';}})(),'Playtime last week: '+label(p.previous),'Playtime diagnostic (no API key or raw logs): '+JSON.stringify(diagnostic),reportText].join('\n\n');
+ return ['Renegade HQ '+VERSION+' | '+(r.status?.startsWith('Cached')?'Saved report — updating':'Member report'),'Report through: '+(Number.isFinite(Date.parse(r.coverage?.asOf))?new Date(Date.parse(r.coverage.asOf)).toISOString():'Pending'),'Playtime this week: '+(partialPlayLabel(p,Date.parse(r.start)/1000,r.id)||label(currentPlaytime(p,Date.parse(r.start)/1000||(p.live?.from??p.current?.from)))),'Official daily playtime snapshot: '+label(p.current),'Current-week playtime points: '+(()=>{try{return previewLabel(reportPreview(r).points.playtime);}catch{return 'Pending';}})(),'Live playtime uploaded: '+(()=>{try{const stamp=get('hqPlayUpload',null);return stamp?.id===r.id&&stamp.from===Date.parse(r.start)/1000&&Number.isFinite(stamp.liveSeconds)?leaderDuration(stamp.liveSeconds)+' through '+leaderDate(stamp.liveTo):'Not confirmed';}catch{return 'Not confirmed';}})(),'Playtime last week: '+label(p.previous),'Playtime diagnostic (no API key or raw logs): '+JSON.stringify(diagnostic),reportText].join('\n\n');
 }
 function closeShareableReport(){document.getElementById('rrr-share-report')?.remove();}
 function openShareableReport(r){
@@ -201,7 +201,7 @@ function exportReport(r){
 const pick=(o,keys)=>Object.fromEntries(keys.filter(k=>Object.prototype.hasOwnProperty.call(o||{},k)).map(k=>[k,o[k]]));
 const aggregate=a=>a==null?null:pick(a,['gym','nerve','energy','outsideExplicit','matchedOutside','unknown','matchedGym','matchedNerve','coverage']);
 const out=pick(r,['schema','scoringVersion','version','source','id','name','faction','generated','cutoff','start','status','oc','donator','score','ocObservedAt','eligibleDays','pending','dailyNerveTarget']);
-out.playtime=r.playtime??null;out.verifiedEvents=r.verifiedEvents??null;out.ocBackfill=r.ocBackfill??null;out.attackEvidence=r.attackEvidence??null;out.today=aggregate(r.today);out.week=aggregate(r.week);
+out.playtime=r.playtime?{...r.playtime}:null;if(out.playtime)delete out.playtime.trail;out.verifiedEvents=r.verifiedEvents??null;out.ocBackfill=r.ocBackfill??null;out.attackEvidence=r.attackEvidence??null;out.today=aggregate(r.today);out.week=aggregate(r.week);
 out.previousWeek={...pick(r.previousWeek,['start','cutoff']),aggregates:aggregate(r.previousWeek?.aggregates)};
 out.coverage=pick(r.coverage,['pages','maxPages','complete','asOf','pagination']);
 out.ocObservations=(r.ocObservations||[]).map(o=>pick(o,['id','at','oc']));
@@ -260,9 +260,11 @@ function nerveTarget(payload){const n=payload?.nerve?.maximum??payload?.bars?.ne
 function playSample(payload,requested){
 const a=payload?.personalstats;
 if(!Array.isArray(a))return null;
-const x=a.find(v=>['timeplayed','time_played'].includes(v?.name));
-if(!x||!Number.isSafeInteger(x.value)||x.value<0||!Number.isSafeInteger(x.timestamp)||Math.abs(x.timestamp-requested)>86400)return null;
-return {value:x.value,at:x.timestamp,requested};
+const x=a.find(v=>['timeplayed','time_played','useractivity'].includes(v?.name));
+const integer=v=>typeof v==='string'&&/^\d{1,15}$/.test(v)?Number(v):v;
+const value=integer(x?.value),at=integer(x?.timestamp);
+if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(at)||Math.abs(at-requested)>86400)return null;
+return {value,at,requested};
 }
 function playCounter(payload,observed){
  const a=payload?.personalstats;
@@ -282,7 +284,7 @@ function dailyPlaySamples(samples,min,max){
  const indexed=new Map();
  for(const x of samples||[])if(x&&Number.isSafeInteger(x.at)&&x.at%86400===0&&x.at>=min&&x.at<=max&&Number.isSafeInteger(x.requested)&&Math.abs(x.at-x.requested)<=86400&&Number.isSafeInteger(x.value)&&x.value>=0){
   const old=indexed.get(x.at);
-  if(!old||x.at===x.requested||old.at!==old.requested)indexed.set(x.at,x);
+  if(!old||((old.recovered===true)!==(x.recovered===true)?!x.recovered:x.at===x.requested||old.at!==old.requested))indexed.set(x.at,x);
  }
  return [...indexed.values()].sort((a,b)=>a.at-b.at);
 }
@@ -301,16 +303,212 @@ function currentPlaytime(p,week){
  const daily=valid(p?.current)?p.current:null,live=valid(p?.live)?p.live:null;
  return daily&&(!live||daily.to>=live.to)?daily:live;
 }
+// Local counter evidence only. Estimated intervals must never become weekly uploads.
+function validCounter(x,lo,hi){
+ return x&&Number.isSafeInteger(x.at)&&x.at>=lo&&x.at<=hi&&Number.isSafeInteger(x.value)&&x.value>=0;
+}
+function counterTrail(old,fresh,week,now){
+ const samples=new Map(),conflicts=new Set();
+ for(const p of [old,fresh])for(const x of [...(Array.isArray(p?.trail)?p.trail:[]),p?.firstLive,p?.liveRaw]){
+  if(!validCounter(x,week-604800,Math.min(now,week+604799)))continue;
+  if(samples.has(x.at)&&samples.get(x.at)!==x.value)conflicts.add(x.at);
+  samples.set(x.at,x.value);
+ }
+ const sorted=[...samples].filter(([at])=>!conflicts.has(at)).sort((a,b)=>a[0]-b[0]);
+ // One anchor immediately before rollover, the first this week and hourly checkpoints with finer recent detail.
+ const kept=new Map(),hourly=new Map();
+ for(const [at,value] of sorted){
+  if(at<week){kept.set('previous',{at,value});continue}
+  if(!kept.has('first'))kept.set('first',{at,value});
+  hourly.set(at>=now-7200?at-at%300:at-at%3600,{at,value});
+ }
+ return [...kept.values(),...[...hourly.values()].slice(-48)].filter((x,i,all)=>!i||x.at!==all[i-1].at);
+}
+function counterSeries(p,week,now){
+ const hi=Math.min(now,week+604799),map=new Map();
+ for(const x of [...(p?.trail||[]),p?.firstLive,p?.liveRaw,...(p?.diagnostic||[])])
+  if(validCounter(x,week-604800,hi))map.set(x.at,x.value);
+ return [...map].sort((a,b)=>a[0]-b[0]).map(([at,value])=>({at,value}));
+}
+// Keep raw checkpoints for later reconciliation. Select a physically possible
+// subsequence for display and comparisons without adding or clamping seconds.
+function stableCounters(rows){
+ if(rows.length<2||rows.every((x,i)=>!i||playDelta(rows[i-1],x)))return rows;
+ const paths=[];
+ let best=[];
+ for(const x of rows){
+  let prefix=[];
+  for(const path of paths){
+   if(path.length>prefix.length&&playDelta(path.at(-1),x))prefix=path;
+  }
+  const next=[...prefix,x];paths.push(next);
+  if(next.length>best.length||next.length===best.length&&x.value>=best.at(-1).value)best=next;
+ }
+ return best;
+}
+function localEvidence(p,week,now){
+ const rows=counterSeries(p,week,now).filter(x=>x.at>=week);
+ const daily=stableCounters(dailyPlaySamples(p?.diagnostic,week,Math.min(week+604799,now)));
+ // Official boundaries take precedence over nearby live counters.
+ const eligible=rows.filter(x=>daily.every(d=>x.at===d.at?x.value===d.value:
+  x.at<d.at?playDelta(x,d):playDelta(d,x)));
+ const series=stableCounters(eligible);
+ return {series,skipped:rows.length-series.length};
+}
+function recoverLive(result,week){
+ const now=Math.floor(Date.now()/1000),day=Math.floor(now/86400)*86400;
+ const baseline=result.diagnostic.find(x=>x.at===week);
+ if(!baseline||(!result.live&&!result.liveRaw&&!result.trail?.some(x=>x.at>=week)))return result;
+ const {series}=localEvidence(result,week,now);
+ const latest=series.at(-1);
+ const rebased=reconcileLivePlay(result.diagnostic,week,day,latest,week+604800);
+ // Never reuse a weekly delta calculated from a superseded starting value.
+ if(rebased)result.live=rebased;
+ else if(result.trail?.some(x=>x.at>=week)||result.liveRaw)result.live=null;
+ return result;
+}
+function rolloverRange(p,week,now){
+ const before=counterSeries(p,week,now).filter(x=>x.at<week).at(-1);
+ const {series}=localEvidence(p,week,now),first=series[0],last=series.at(-1);
+ if(!before||!first||first.at-before.at>1800||!playDelta(before,first)||last.at<=week)return null;
+ const lower=Math.max(before.value,first.value-(first.at-week));
+ const upper=Math.min(first.value,before.value+week-before.at);
+ if(first!==last&&!playDelta(first,last))return null;
+ return {min:last.value-upper,max:last.value-lower,to:last.at};
+}
+// Keep the existing HQ weekly aggregates separate from cumulative Torn counters.
+function comparisonCache(old,history,week,roster,now){
+ const allowed=new Set(roster.map(m=>m.id)),values={};
+ for(const x of history){
+  if(!allowed.has(x.id)||x.weekStart!==week)continue;
+  const points=new Map();
+  for(const p of [...(old?.week===week?old.values?.[x.id]||[]:[]),
+   {at:x.livePlayTo,value:x.livePlaySeconds},...(x.playFrom===week?[{at:x.playTo,value:x.playSeconds}]:[])]){
+   if(validCounter(p,week+1,Math.min(week+604800,now))&&p.value<=p.at-week)points.set(p.at,p.value);
+  }
+  if(points.size){
+   const ordered=[...points].sort((a,b)=>a[0]-b[0]),hours=new Map();
+   for(const [at,value] of ordered)hours.set(at%86400===0?"day"+at:at>=now-7200?at-at%300:at-at%3600,{at,value});
+   values[x.id]=[{at:week,value:0},...([...hours.values()].slice(-48))];
+   if(values[x.id][1].at!==ordered[0][0])values[x.id].splice(1,0,{at:ordered[0][0],value:ordered[0][1]});
+  }
+ }
+ return {week,values};
+}
+// Only interpolate inside measured spans. Never project a whole day's rate onto a short session.
+function overlapReview(p,week,id,c,now){
+ const fail=(why,count=0)=>({estimate:null,checked:true,skipped,message:count+(count===1?' comparable peer. ':' comparable peers. ')+why});
+ if(!Number.isSafeInteger(week)||now<week||now>=week+604800)return {estimate:null,message:'Refresh the current weekly report.',checked:false};
+ const series=q=>counterSeries(q,week,now).filter(x=>x.at>=week);
+ const {series:own,skipped}=localEvidence(p,week,now);
+ const span=s=>s.length>1?s.at(-1).at-s[0].at:0;
+ const waiting=why=>({estimate:null,message:'Comparison pending. '+why,skipped,checked:false});
+ if(!own.length)return waiting('Waiting for your first valid reading.');
+ if(span(own)<1800)return waiting('Your consistent readings cover '+Math.floor(span(own)/60)+' of 30 minutes.');
+ if(now-own.at(-1).at>86400)return waiting('Your latest consistent reading is over a day old.');
+ if(!Array.isArray(c?.roster)||c.owner!==id)return waiting('Waiting for the leadership roster.');
+ const peers=[],seen=new Set([id]);
+ let any=0,longest=0;
+ for(const m of c.roster){
+  if(seen.has(m.id))continue;
+  seen.add(m.id);
+  const daily=series({diagnostic:c.playSamples?.values?.[m.id]?.diagnostic});
+  const weekly=c.comparison?.week===week?series({trail:c.comparison.values?.[m.id]}).filter(x=>x.value<=x.at-week):[];
+  if(daily.length||weekly.some(x=>x.at>week))any++;
+  const options=[];
+  for(const s of [stableCounters(daily),stableCounters(weekly)]){
+   if(s.length<2)continue;
+   const start=Math.max(s[0].at,own[0].at),end=Math.min(s.at(-1).at,own.at(-1).at);
+   if(now-end>86400)continue;
+   longest=Math.max(longest,end-start);
+   if(end-start>=1800)options.push({s,start,end});
+  }
+  if(options.length)peers.push(options);
+ }
+ if(!any)return fail('No current playtime readings from other members yet.');
+ if(!peers.length)return fail('Best recent overlap is '+Math.floor(longest/60)+' of 30 minutes across '+any+' other member reports.');
+ function valueAt(s,t,duration){
+  const i=s.findIndex(x=>x.at>=t);
+  if(i<0)return null;
+  const b=s[i];if(b.at===t)return b.value;
+  const a=s[i-1];if(!a||b.at-a.at>duration*2)return null;
+  return a.value+(b.value-a.value)*(t-a.at)/(b.at-a.at);
+ }
+ function elapsed(s,a,b){
+  const x=valueAt(s,a,b-a),y=valueAt(s,b,b-a);
+  return x==null||y==null?null:y-x;
+ }
+ // Evaluate actual intersections and common 30-minute windows. Count each member once.
+ const windows=new Map();
+ function add(a,b){if(b-a>=1800&&now-b<=86400)windows.set(a+'-'+b,[a,b]);}
+ for(const {s,start,end} of peers.flat()){
+  add(start,end);add(end-1800,end);
+  const first=s.find(x=>x.at>=start);
+  if(first)add(first.at,end);
+  const local=own.find(x=>x.at>=start);if(local)add(local.at,end);
+ }
+ let best=null,zero=0;
+ for(const [from,to] of windows.values()){
+  const seconds=elapsed(own,from,to);if(seconds==null)continue;
+  const values=[seconds];
+  for(const options of peers)for(const {s,start,end} of options){
+   if(start>from||end<to)continue;
+   const delta=elapsed(s,from,to);
+   if(delta!=null){values.push(delta);break;}
+  }
+  const count=values.length;if(count<2)continue;
+  const sum=values.reduce((a,b)=>a+b,0);
+  if(!sum){zero=Math.max(zero,count-1);continue;}
+  if(!best||count>best.count||count===best.count&&(to>best.to||to===best.to&&from<best.from))
+   best={from,to,seconds,count,points:20*seconds*count/sum};
+ }
+ if(best)return {estimate:best,skipped,checked:true};
+ return zero?fail('No recorded playtime during the overlap.',zero):fail('Readings are too far apart to estimate a shared window.');
+}
+function comparablePlay(...args){return overlapReview(...args).estimate;}
+function playReview(r,preview){
+ if(r?.id!==HQ_OWNER||preview.points.playtime!=null||report?.id!==r.id||r.faction!==FACTION)return null;
+ if(!isHQLeader(r.id))return {message:'Member comparison requires current leadership verification.'};
+ return overlapReview(r.playtime,Date.parse(r.start)/1000,r.id,get('sharedHQ',null),Math.floor(Date.now()/1000));
+}
+function playEstimate(r,preview){return playReview(r,preview)?.estimate??null;}
+function sundayStatus(p,week){
+ if(p?.diagnostic?.some(x=>x.at===week))return '';
+ const probe=p?.sundayProbe;
+ if(probe?.week!==week)return 'Sunday baseline pending. Waiting for the next history check.';
+ const label=/^Torn returned (an older reading|a reading dated)/.test(probe.reason)?'Sunday snapshot missing. ':'Sunday baseline pending. ';
+ return label+probe.reason+' Checked '+leaderDate(probe.checked)+'.';
+}
+function playEstimateText(e,subtotal){
+ return 'Estimated playtime points '+e.points.toFixed(1)+' / 20 · Estimated subtotal '+((subtotal??0)+e.points).toFixed(1)+' / 100 · '+e.count+' members including you, '+leaderDate(e.from)+' to '+leaderDate(e.to)+'. Partial comparison only. Excluded from shared scores.';
+}
+
 function mergePlayWindows(fresh,saved,id,start){
 const old=saved?.id===id?saved.playtime:null,from=start/1000;
 const diagnostic=dailyPlaySamples([...(old?.diagnostic||[]),...(fresh?.diagnostic||[])],from-604800,Math.min(from+604800,Math.floor(Date.now()/86400000)*86400));
- const result={...fresh,diagnostic,dailyAttempts:Object.fromEntries(Object.entries({...old?.dailyAttempts,...fresh?.dailyAttempts}).filter(([t])=>+t>=from-604800&&+t<=from+604800)),liveRaw:[fresh?.liveRaw,old?.liveRaw].filter(x=>x&&x.at>=from&&x.at<from+604800).sort((a,b)=>b.at-a.at)[0]??null};
+ // Recover a lost midnight only from an exact, complete historical day window.
+ if(!diagnostic.some(x=>x.at===from)){
+  for(const v of [old?.current,old?.previous,fresh?.previous,fresh?.current]){
+   if(v?.exact!==true||!Number.isSafeInteger(v.seconds)||v.seconds<0||v.seconds>v.to-v.from)continue;
+   const forward=v.from===from-604800&&v.to===from;
+   if(!forward&&!(v.from===from&&v.to>from&&v.to<=from+604800))continue;
+   const endpoint=diagnostic.find(x=>x.at===(forward?v.from:v.to));
+   if(!endpoint)continue;
+   const value=endpoint.value+(forward?v.seconds:-v.seconds);
+   if(!Number.isSafeInteger(value)||value<0||diagnostic.some(x=>x.at<from?!playDelta(x,{at:from,value}):!playDelta({at:from,value},x)))continue;
+   diagnostic.push({at:from,value,requested:from,recovered:true});diagnostic.sort((a,b)=>a.at-b.at);break;
+  }
+ }
+ const anchors=[old?.firstLive,old?.liveRaw,fresh?.firstLive,fresh?.liveRaw].filter(x=>x&&Number.isSafeInteger(x.value)&&x.value>=0&&Number.isSafeInteger(x.at)&&x.at>=from&&x.at<from+604800).sort((a,b)=>a.at-b.at);
+ const sundayProbe=[fresh?.sundayProbe,old?.sundayProbe].filter(x=>x?.week===from).sort((a,b)=>b.checked-a.checked)[0]??null;
+ const result={...fresh,sundayProbe,trail:counterTrail(old,fresh,from,Math.floor(Date.now()/1000)),firstLive:anchors[0]??null,diagnostic,dailyAttempts:Object.fromEntries(Object.entries({...old?.dailyAttempts,...fresh?.dailyAttempts}).filter(([t])=>+t>=from-604800&&+t<=from+604800)),liveRaw:[fresh?.liveRaw,old?.liveRaw].filter(x=>x&&x.at>=from&&x.at<from+604800).sort((a,b)=>b.at-a.at)[0]??null};
 for(const [k,week] of [['current',from],['previous',from-604800],['live',from]]){
-const candidates=[fresh?.[k],old?.[k],...(k==='previous'?[old?.current]:[])].filter(v=>validPlayWindow(v,week));
+const recovered=k==='live'?null:dailyPlayWindow(diagnostic,week,Math.min(week+604800,Math.floor(Date.now()/86400000)*86400));
+const candidates=[fresh?.[k],...(recovered&&(k==='current'||recovered.to===from)?[recovered]:[]),old?.[k],...(k==='previous'?[old?.current,old?.live]:[])].filter(v=>validPlayWindow(v,week));
 const best=candidates.sort((a,b)=>b.to-a.to||Number(b.exact===true)-Number(a.exact===true))[0];
-result[k]=best?(best===fresh?.[k]?best:{...best,retained:true}):null;
+result[k]=best?(best===fresh?.[k]||best===recovered?best:{...best,retained:true}):null;
 }
-if(result.liveRaw)result.live=reconcileLivePlay(diagnostic,from,Math.floor(Date.now()/86400000)*86400,result.liveRaw,from+604800);
+recoverLive(result,from);
 if(result.current&&result.live&&result.current.to>=result.live.to)result.live={...result.current};
 return result;
 }
@@ -329,13 +527,38 @@ function reconcileLivePlay(daily,start,day,raw,end){
  return delta?{...delta,exact:false,verifiedThrough:verified?.to??start}:null;
 }
 function keepPlaytime(fresh,saved,id,start){
- const result=mergePlayWindows(fresh,saved,id,start),old=saved?.id===id?saved.playtime:null;
- const day=Math.floor(Date.now()/86400000)*86400,week=start/1000;
- const raw=[fresh?.liveRaw,old?.liveRaw].filter(x=>x&&x.at>=week&&x.at<week+604800).sort((a,b)=>b.at-a.at)[0];
- if(raw){result.liveRaw=raw;result.live=reconcileLivePlay(result.diagnostic,week,day,raw,week+604800);}
- // Official snapshot is authoritative whenever it covers (or passes) the cached live observation.
- if(result.current&&result.live&&result.current.to>=result.live.to)result.live={...result.current};
- return result;
+ return mergePlayWindows(fresh,saved,id,start);
+}
+function partialPlayLabel(p,week,id){
+ if(currentPlaytime(p,week))return '';
+ const now=Math.floor(Date.now()/1000);
+ let range=null;
+ if(Number.isSafeInteger(id)&&typeof module==='undefined'&&!p?.diagnostic?.some(x=>x.at===week)){
+  const pair=get('playBoundary',null);
+  if(pair?.id===id&&pair.week===week&&validCounter(pair.before,week-60,week-1)&&validCounter(pair.after,week,Math.min(now,week+300))&&playDelta(pair.before,pair.after)){
+   const latest=localEvidence(p,week,now).series.at(-1);
+   const tail=latest&&playDelta(pair.after,latest)?[latest]:[];
+   range=rolloverRange({trail:[pair.before,pair.after,...tail]},week,now);
+  }
+ }
+ const captured=Boolean(range);
+ range??=rolloverRange(p,week,now);
+ if(range){
+  const fmt=m=>Math.floor(m/60)+'h '+m%60+'m';
+  return (captured?'Local Sunday estimate · ':'Estimated since Sunday ')+fmt(Math.floor(range.min/60))+' to '+fmt(Math.ceil(range.max/60))+' through '+leaderDate(range.to)+' (weekly baseline pending)';
+ }
+ const {series}=localEvidence(p,week,Math.floor(Date.now()/1000));
+ const a=series[0],b=series.at(-1);
+ if(!a||!b||a.at<week||b.at>=week+604800||b.at<a.at)return '';
+ const delta=playDelta(a,b),since=new Date(a.at*1000).toISOString().slice(0,16).replace('T',' ')+' TCT';
+ // A first reading shortly after rollover bounds the unobserved opening minutes.
+ const openingGap=a.at-week;
+ if(delta&&openingGap>0&&openingGap<=1800&&!p?.diagnostic?.some(x=>x.at===week)){
+  const minutes=n=>Math.floor(n/60)+'h '+n%60+'m';
+  const low=Math.floor(delta.seconds/60),high=Math.ceil((delta.seconds+openingGap)/60);
+  return 'Estimated since Sunday '+minutes(low)+' to '+minutes(high)+' through '+leaderDate(b.at)+' (first reading '+since+'; weekly baseline pending)';
+ }
+ return delta?'At least '+Math.floor(delta.seconds/3600)+'h '+Math.floor(delta.seconds%3600/60)+'m since '+since+' (partial; weekly baseline pending)':'Tracking since '+since+' (weekly baseline pending)';
 }
 function playLabel(v){return v?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seconds%3600/60)+'m (through '+new Date(v.to*1000).toISOString().slice(0,16).replace('T',' ')+' TCT; '+(v.verifiedThrough!=null&&!v.exact?'live estimate':'snapshot estimate')+(v.retained?'; retained after unavailable refresh':'')+')':'Pending';}
 async function readPlaytime(id,prev,w,key,cached=null,self=false){
@@ -343,26 +566,85 @@ async function readPlaytime(id,prev,w,key,cached=null,self=false){
  const samples=dailyPlaySamples(cached?.diagnostic,priorStart,day);
  const dailyAttempts=self?{...(cached?.dailyAttempts||{})}:{};const checkAt=Math.floor(Date.now()/1000);
  const attempted=new Set(),observations=[];
+ let sundayProbe=cached?.sundayProbe?.week===start?cached.sundayProbe:null;
+ function record(t,reason){
+  if(!self||t<start||t>=start+86400)return;
+  if(sundayProbe?.checked===checkAt&&/^Torn returned (an older reading|a reading dated)/.test(sundayProbe.reason)&&!reason.includes('a reading dated'))return;
+  sundayProbe={week:start,checked:checkAt,reason};
+ }
  async function fetchDay(t){
-  if(attempted.has(t)||samples.some(x=>x.at===t)||(self&&Number.isFinite(dailyAttempts[t])&&checkAt-dailyAttempts[t]<900))return;
+  if(attempted.has(t)||samples.some(x=>x.at===t&&!x.recovered)||(self&&Number.isFinite(dailyAttempts[t])&&checkAt-dailyAttempts[t]<900))return;
   attempted.add(t);if(self)dailyAttempts[t]=checkAt;
-  try{const x=playSample(await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key),t);if(x){samples.push(x);observations.push({requested:t,at:x.at,value:x.value});}else observations.push({requested:t,status:'No valid historical sample'});}catch{observations.push({requested:t,status:'Historical request unavailable'});}
+  try{
+   const payload=await api('/v2/user/'+id+'/personalstats?stat=timeplayed&timestamp='+t,key);
+   const x=playSample(payload,t);
+   if(x){
+    samples.push(x);observations.push({requested:t,at:x.at,value:x.value});
+    if(x.at!==start)record(t,'Torn returned a reading dated '+leaderDate(x.at)+' instead of Sunday 00:00 TCT.');
+   }else{
+    const rows=payload?.personalstats;
+    const raw=Array.isArray(rows)?rows.find(row=>row?.name==='timeplayed')?.timestamp:null;
+    const at=typeof raw==='string'&&/^[0-9]{1,12}$/.test(raw)?Number(raw):raw;
+    if(Number.isSafeInteger(at)&&at>0&&at<=checkAt&&Math.abs(at-t)>86400)record(t,'Torn returned an older reading dated '+leaderDate(at)+'.');
+    else record(t,Array.isArray(rows)&&!rows.length?'Torn returned no historical entry.':'Torn returned no usable timeplayed value or timestamp.');
+    observations.push({requested:t,status:'No valid historical sample'});
+   }
+  }catch(e){
+   record(t,/^Torn API error [0-9]+$/.test(e?.message||'')?e.message+'.':'History request failed.');
+   observations.push({requested:t,status:'Historical request unavailable'});
+  }
  }
  for(const t of [priorStart,start,day])await fetchDay(t);
+ // Exact-midnight historical queries can keep returning the prior published snapshot.
+ // Torn rounds to the nearest date. Keep the alternate probe before noon and trust only the response date.
+ if(!samples.some(x=>x.at===start&&!x.recovered)&&checkAt>=start+3600)await fetchDay(start+Math.min(39600,Math.floor((checkAt-start)/3600)*3600));
+ if(!samples.some(x=>x.at===start&&!x.recovered)&&day>=start+86400)await fetchDay(start+86400);
  let daily=dailyPlaySamples(samples,priorStart,day);
  if(!dailyPlayWindow(daily,start,day)&&day>start+86400){await fetchDay(day-86400);daily=dailyPlaySamples(samples,priorStart,day);}
- const current=dailyPlayWindow(daily,start,day);
- const previous=dailyPlayWindow(daily,priorStart,start);
+
  let live=null,liveRaw=null;
  // Only a key owner may request live personal stats. Leadership reads other members' daily snapshots only.
  if(self){
   for(const [source,path] of [['category','/v2/user/personalstats?cat=other'],['stat','/v2/user/'+id+'/personalstats?stat=timeplayed']]){
-   try{const payload=await api(path,key);const observed=Math.floor(Date.now()/1000);const result=playCounter(payload,observed),sample=result.sample;
-    if(sample){const candidate=reconcileLivePlay(daily,start,day,sample,w.end/1000);observations.push({requested:observed,source,...result.detail,at:sample.at,value:sample.value,status:candidate?'Live sample accepted':'Live sample cannot reconcile with baseline'});if(!liveRaw||sample.at>=liveRaw.at)liveRaw=sample;if(candidate){live=candidate;liveRaw=sample;break;}}else observations.push({requested:observed,source,...result.detail,status:result.reason});
+   try{const payload=await (source==='category'?categoryReading(id,key):api(path,key));const observed=Math.floor(Date.now()/1000);const result=playCounter(payload,observed),sample=result.sample;
+    if(sample){const candidate=reconcileLivePlay(daily,start,day,sample,w.end/1000);observations.push({requested:observed,source,...result.detail,at:sample.at,value:sample.value,status:candidate?'Live sample accepted':'Live sample cannot reconcile with baseline'});if(!liveRaw||sample.at>=liveRaw.at)liveRaw=sample;if(candidate){live=candidate;liveRaw=sample;break;}
+}else {const boundary=source==='stat'?playSample(payload,start):null;if(boundary?.at===start){samples.push(boundary);daily=dailyPlaySamples(samples,priorStart,day);live=reconcileLivePlay(daily,start,day,liveRaw,w.end/1000);}observations.push({requested:observed,source,...result.detail,status:result.reason});}
    }catch{observations.push({requested:Math.floor(Date.now()/1000),source,status:'Live request unavailable'});}
   }
  }
- return {previous:previous?.to===start?previous:null,current,live,liveRaw,diagnostic:daily,observations,dailyAttempts:Object.fromEntries(Object.entries(dailyAttempts).filter(([t])=>+t>=priorStart&&+t<=day))};
+ const current=dailyPlayWindow(daily,start,day),previous=dailyPlayWindow(daily,priorStart,start);
+ return {sundayProbe,previous:previous?.to===start?previous:null,current,live,liveRaw,diagnostic:daily,observations,dailyAttempts:Object.fromEntries(Object.entries(dailyAttempts).filter(([t])=>+t>=priorStart&&+t<=checkAt))};
+}
+// Use a separate, account-scoped local pair while the weekly report is rotating.
+// Never turn device observation times into historical Torn snapshots.
+let boundaryFlight=null,boundaryRetry=null;
+function categoryReading(id,key){
+ const week=windowFor(Date.now()).start;
+ if(boundaryFlight?.id===id&&boundaryFlight.key===key&&boundaryFlight.week===week)return boundaryFlight.promise;
+ const task={id,key,week};
+ task.promise=api('/v2/user/personalstats?cat=other',key).finally(()=>{if(boundaryFlight===task)boundaryFlight=null;});
+ boundaryFlight=task;
+ return task.promise;
+}
+async function captureSunday(){
+ const now=Date.now(),w=windowFor(now),edge=(w.end-now<=60000?w.end:w.start)/1000;
+ const sec=Math.floor(now/1000),before=sec<edge;
+ if(sec-edge>300||document.hidden)return;
+ const r=report,key=get('key',''),epoch=generation;
+ if(!r||!key||key!==reportKey||r.faction!==FACTION||!Number.isSafeInteger(r.id)||r.id<=0)return;
+ const start=Date.parse(r.start)/1000;
+ if(start!==edge-604800&&start!==edge)return;
+ const id=r.id,side=before?'before':'after',saved=get('playBoundary',null);
+ const pair=saved?.id===id&&saved.week===edge?saved:{id,week:edge};
+ if(validCounter(pair[side],before?edge-60:edge,before?edge-1:sec))return;
+ if(boundaryRetry?.id===id&&boundaryRetry.edge===edge&&boundaryRetry.side===side&&sec-boundaryRetry.at<90)return;
+ boundaryRetry={id,edge,side,at:sec};
+ const payload=await categoryReading(id,key),at=Math.floor(Date.now()/1000);
+ if(document.hidden||epoch!==generation||key!==get('key','')||reportKey!==key||report?.id!==id||report.faction!==FACTION||at<sec||at-sec>30||(at<edge)!==before)return;
+ const x=playCounter(payload,at).sample;
+ if(!validCounter(x,before?edge-60:edge,Math.min(edge+300,at)))return;
+ if(!before&&validCounter(pair.before,edge-60,edge-1)&&!playDelta(pair.before,x))return;
+ set('playBoundary',{...pair,[side]:{at:x.at,value:x.value}});
 }
 let playBusy=false,playAttempt=0;
 function savedPlay(id,start,existing=null){
@@ -378,7 +660,7 @@ const old=get('playCache',null),same=old?.id===r.id&&old.start===r.start;
 if(!force&&(now-playAttempt<300000||(same&&now-old.at<300000)))return;
 playBusy=true;playAttempt=now;
 try{
-const fresh=await readPlaytime(r.id,priorWindow(now),w,key,old?.id===r.id?old.playtime:null,true);
+const fresh=await readPlaytime(r.id,priorWindow(now),w,key,savedPlay(r.id,w.start,r.playtime),true);
 if(epoch!==generation||key!==get('key','')||report?.id!==r.id||report.start!==r.start)return;
 const merged=keepPlaytime(fresh,{id:r.id,start:r.start,playtime:savedPlay(r.id,w.start,report.playtime)},r.id,w.start);
 set('playCache',{id:r.id,start:r.start,at:Date.now(),playtime:merged});
@@ -505,11 +787,42 @@ for(const e of targets){e.factionHits.push(a.id);if(Number(a.attacker.id)===id)e
 }
 return events.filter(e=>e.factionHits.length||e.kind==='chain').map(({chain,...e})=>e);
 }
+function reportAge(c,id,x,now){
+ const age=now-x.asOf,expiry=c.expiries?.[id];
+ if(expiry>86400&&expiry<=now)return ' · verification expired';
+ if(!Number.isFinite(age)||age< -300)return ' · check report time';
+ if(age<=7200)return '';
+ return ' · report '+Math.floor(age/3600)+'h old';
+}
+function syncDetail(c,id,x,now){
+ const expiry=c.expiries?.[id],upload=c.uploads?.[id];
+ const status=expiry>now?'Membership verified until '+leaderDate(expiry):
+  expiry>86400?'Verification expired '+leaderDate(expiry)+' · reopen HQ with automatic verification enabled':
+  c.connected?.includes(id)?'Verified at last sync':c.connected?'No active verification · check HQ connection':'Verification unknown';
+ const reason=x&&now-x.asOf>7200&&expiry>now?
+  (upload&&now-upload<=7200?'Recent upload contains older data':'No recent upload recorded. Open HQ on the member device to refresh'):'';
+ return [status,upload?'Last upload '+leaderDate(upload):'Upload time unavailable',x?'Report through '+leaderDate(x.asOf):'No report on file',reason].filter(Boolean).join(' · ');
+}
+// Share the ranked-war request with scoring, retaining only open war start times on disk.
+let warRequest=null,ocWarRetryAt=0;
+function rankedWarsForHQ(key){
+ const epoch=generation;
+ if(warRequest?.epoch===epoch&&warRequest.key===key)return warRequest.promise;
+ const promise=api('/v2/faction/'+FACTION+'/rankedwars?limit=100',key).then(j=>{
+  if(epoch===generation&&key===get('key','')&&Array.isArray(j.rankedwars)&&
+     j.rankedwars.every(w=>Number.isSafeInteger(w?.start)&&w.start>0&&(w.end===null||Number.isSafeInteger(w.end)&&w.end>=0))){
+   const starts=j.rankedwars.filter(w=>!w.end).map(w=>w.start);
+   set('ocWar',{faction:FACTION,at:Date.now(),starts});
+  }
+  return j;
+ }).finally(()=>{if(warRequest?.promise===promise)warRequest=null;});
+ warRequest={epoch,key,promise};return promise;
+}
 async function readVerifiedEvents(id,prev,w,key,chainList,cached){
 if(!positiveId(id))return {error:'Beta access unavailable'};
 if(!chainList||chainList.error||chainList.more)return {error:'Chain history incomplete'};
 const all=new Map(),end=Math.floor(Date.now()/1000),start=prev.start/1000,week=w.start/1000;
-let wars=[];try{const j=await api('/v2/faction/'+FACTION+'/rankedwars?limit=100',key);if(!Array.isArray(j.rankedwars))throw Error('Unknown log response');for(const v of j.rankedwars){if(!Number.isSafeInteger(v.start)||!Number.isSafeInteger(v.end)||!Array.isArray(v.factions))throw Error('Unknown log response');if(v.start>=end||v.end>0&&v.end<start)continue;const opponent=v.factions.find(f=>Number(f.id)!==FACTION);if(!positiveId(opponent?.id))throw Error('Unknown log response');wars.push({id:v.id,start:v.start,end:v.end||end,finished:v.end>0,opponent:opponent.id});}if(j.rankedwars.length>=100&&Math.min(...j.rankedwars.map(v=>v.start))>start)throw Error('War history incomplete');}catch(e){return {error:'Ranked war history: '+safeError(e)};}
+let wars=[];try{const j=await rankedWarsForHQ(key);if(!Array.isArray(j.rankedwars))throw Error('Unknown log response');for(const v of j.rankedwars){if(!Number.isSafeInteger(v.start)||!Number.isSafeInteger(v.end)||!Array.isArray(v.factions))throw Error('Unknown log response');if(v.start>=end||v.end>0&&v.end<start)continue;const opponent=v.factions.find(f=>Number(f.id)!==FACTION);if(!positiveId(opponent?.id))throw Error('Unknown log response');wars.push({id:v.id,start:v.start,end:v.end||end,finished:v.end>0,opponent:opponent.id});}if(j.rankedwars.length>=100&&Math.min(...j.rankedwars.map(v=>v.start))>start)throw Error('War history incomplete');}catch(e){return {error:'Ranked war history: '+safeError(e)};}
 const official=[];for(const v of wars.filter(x=>x.finished)){const old=cached?.official?.find(x=>x.id===v.id&&x.start===v.start&&x.end===v.end&&!x.error&&Number.isSafeInteger(x.total)&&Number.isSafeInteger(x.hits));if(old){official.push(old);continue;}try{const j=await api('/torn/'+v.id+'?selections=rankedwarreport',key);const p=j.rankedwarreport;const f=p?.factions?.[FACTION];const mine=f?.members?.[id];if(!Number.isSafeInteger(f?.attacks)||f.attacks<0||!Number.isSafeInteger(mine?.attacks)||mine.attacks<0||mine.attacks>f.attacks||p.war?.start!==v.start||p.war?.end!==v.end)throw Error('Unknown log response');official.push({...v,total:f.attacks,hits:mine.attacks});}catch(e){official.push({...v,error:safeError(e)});}}
 const officialScore=(lo,hi)=>{if(chainList.chains.some(c=>c.length>=1000&&c.end>=lo&&c.start<hi))return null;const relevant=wars.filter(v=>v.start<hi&&v.end>=lo);if(!relevant.length||relevant.some(v=>!v.finished||v.start<lo||v.end>=hi))return null;const rows=official.filter(v=>relevant.some(x=>x.id===v.id));if(rows.length!==relevant.length||rows.some(v=>v.error))return null;const total=rows.reduce((n,v)=>n+v.total,0),hits=rows.reduce((n,v)=>n+v.hits,0);return total?{total,hits,target:total*.01,points:15*hits/(total*.01),source:'official ranked war report'}:null;};
 const currentOfficial=officialScore(week,end),previousOfficial=officialScore(start,prev.end/1000);
@@ -642,7 +955,14 @@ if(!r||!positiveId(r.id)||!key||!token||sharedBusy||document.hidden||(!force&&Da
 sharedBusy=true;sharedAttempt=Date.now();
 const active=()=>epoch===generation&&key===get('key','')&&token===get('hqToken','')&&report?.id===r.id;
 try{
-const data=await hqRequest('GET',token);if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');del('hqLivePlayScores');del('hqLiveCapability');render();return;}
+let data;
+try{data=await hqRequest('GET',token);}catch(e){
+ if(active()&&deniedHQ(e)&&!hqBusy){
+  invalidateHQ();render();void syncHQ(r,true);
+ }
+ return;
+}
+if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');del('hqLivePlayScores');del('hqLiveCapability');render();return;}
  if(data.capabilities?.livePlaytimeV1===true)set('hqLiveCapability',r.id);else del('hqLiveCapability');
  if(data.capabilities?.livePlaytimeV1===true&&data.livePlaytime&&Number.isSafeInteger(data.livePlaytime.asOf)){
  const b=data.livePlaytime,raw=b.scores||{},ids=data.role==='leader'?Object.keys(raw):[String(r.id)],scores={};
@@ -654,9 +974,24 @@ const old=get('sharedHQ',null),history=mergeLeaderHistory(old?.owner===r.id?old.
 let roster=old?.owner===r.id&&Date.now()-(old.rosterAt??0)<900000?old.roster:null,rosterAt=old?.rosterAt??0;
 if(!roster){const [basic,members]=await Promise.all([api('/v2/faction/'+FACTION+'/basic',key),api('/v2/faction/'+FACTION+'/members',key)]);if(!active())return;roster=leaderRoster({player_id:r.id,faction:{faction_id:r.faction}},basic,members);if(!roster)return;rosterAt=Date.now();}
 let enrolled=Array.isArray(data.members)?data.members:null;
-if(!enrolled&&r.id===HQ_OWNER){try{const roles=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(!active())return;if(Array.isArray(roles.members))enrolled=roles.members;}catch{if(!active())return;}}
+const uploads=old?.owner===r.id?{...old.uploads}:{},expiries={};
+for(const row of data.reports||[]){
+ const id=positiveId(row.report?.id);
+ if(id&&Number.isSafeInteger(row.submittedAt)&&row.report.faction===FACTION)uploads[id]=Math.max(uploads[id]||0,row.submittedAt);
+}
+let rolesAt=old?.owner===r.id?old.rolesAt||0:0;
+if(r.id===HQ_OWNER&&(!enrolled||history.some(x=>!enrolled.some(m=>m.id===x.id)))){
+ if(Date.now()-rolesAt<600000)Object.assign(expiries,old?.expiries);
+ else try{
+  const roles=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(!active())return;
+  if(Array.isArray(roles.members)){rolesAt=Date.now();for(const m of roles.members)if(positiveId(m.id)&&m.expiresAt>86400)expiries[m.id]=m.expiresAt;if(!enrolled)enrolled=roles.members;}
+ }catch{if(!active())return;}
+}
+for(const m of enrolled||[])if(positiveId(m.id))expiries[m.id]=m.expiresAt;
+if(enrolled)for(const id in expiries)if(expiries[id]>Date.now()/1000&&!enrolled.some(m=>m.id===+id))delete expiries[id];
 const connected=enrolled?enrolled.filter(x=>positiveId(x.id)&&Number(x.expiresAt)>Date.now()/1000).map(x=>x.id):null;
-const priorPlay=old?.owner===r.id?old.play:{};const currentWeek=windowFor(Date.now()).start/1000;const priorScores=retainPlayScores(old?.owner===r.id?old.playScores:null,priorPlay,history,currentWeek);const liveBundle=get('hqLivePlayScores',null);if(liveBundle?.id===r.id&&liveBundle.weekStart===currentWeek){const scores=priorScores[currentWeek]??={};for(const [id,value] of Object.entries(liveBundle.scores||{}))if(number(value)!==null)scores[id]={points:value,to:liveBundle.asOf,count:liveBundle.count,live:true};}const syncedPlay={...priorPlay};for(const k of [windowFor(Date.now()).start/1000,priorWindow(Date.now()).start/1000]){const next=reportPlayCohort(leaderHistory(data,Date.now()),k,roster.map(m=>m.id));if(next&&(!syncedPlay[k]||syncedPlay[k].live||next.to>=syncedPlay[k].to))syncedPlay[k]=next;}set('sharedHQ',{owner:r.id,roster,rosterAt,history,play:syncedPlay,playScores:retainPlayScores(priorScores,syncedPlay,history,windowFor(Date.now()).start/1000),connected,at:Date.now(),playAt:old?.playAt??0,playSamples:old?.owner===r.id?old.playSamples:null});archiveScores(report);render();
+const comparison=comparisonCache(old?.owner===r.id?old.comparison:null,history,windowFor(Date.now()).start/1000,roster,Math.floor(Date.now()/1000));
+const priorPlay=old?.owner===r.id?old.play:{};const currentWeek=windowFor(Date.now()).start/1000;const priorScores=retainPlayScores(old?.owner===r.id?old.playScores:null,priorPlay,history,currentWeek);const liveBundle=get('hqLivePlayScores',null);if(liveBundle?.id===r.id&&liveBundle.weekStart===currentWeek){const scores=priorScores[currentWeek]??={};for(const [id,value] of Object.entries(liveBundle.scores||{}))if(number(value)!==null)scores[id]={points:value,to:liveBundle.asOf,count:liveBundle.count,live:true};}const syncedPlay={...priorPlay};for(const k of [windowFor(Date.now()).start/1000,priorWindow(Date.now()).start/1000]){const next=reportPlayCohort(leaderHistory(data,Date.now()),k,roster.map(m=>m.id));if(next&&(!syncedPlay[k]||syncedPlay[k].live||next.to>=syncedPlay[k].to))syncedPlay[k]=next;}set('sharedHQ',{owner:r.id,roster,rosterAt,uploads,expiries,rolesAt,history,comparison,play:syncedPlay,playScores:retainPlayScores(priorScores,syncedPlay,history,windowFor(Date.now()).start/1000),connected,at:Date.now(),playAt:old?.playAt??0,playSamples:old?.owner===r.id?old.playSamples:null});archiveScores(report);render();
 if(Date.now()-(old?.playAt??0)<900000)return;
 const w=windowFor(Date.now()),prev=priorWindow(Date.now()),play={...syncedPlay};
 const ids=[...new Set(history.filter(x=>x.weekStart>=prev.start/1000&&roster.some(m=>m.id===x.id)).map(x=>x.id))];
@@ -674,8 +1009,8 @@ if(kind==='current'&&(!play[k]||play[k].live)){const live=batch.map(id=>[id,samp
 if(live.length>=2){const to=Math.max(...live.map(([,v])=>v.to)),values={};for(const [id,v] of live)if(to-v.to<=120&&number(v.seconds)!==null&&v.seconds<=v.to-k)values[id]=v.seconds;if(Object.keys(values).length>=2&&(!play[k]||Object.keys(values).length>=Object.keys(play[k].values).length))play[k]={values,from:k,to,live:true};}}
 }
 for(const k of Object.keys(play))if(+k<w.start/1000-53*604800)delete play[k];
-set('sharedHQ',{owner:r.id,roster,rosterAt,history,play,playScores:retainPlayScores(priorScores,play,history,w.start/1000),connected,at:Date.now(),playAt:Date.now(),playSamples:{day,values:samples}});archiveScores(report);render();
-}catch(e){if(active()&&/HTTP (401|403)/.test(e?.message||'')){del('hqRole');del('sharedHQ');del('hqCohorts');del('hqLivePlayScores');del('hqLiveCapability');render();}}finally{sharedBusy=false;}
+set('sharedHQ',{owner:r.id,roster,rosterAt,uploads,expiries,rolesAt,history,comparison,play,playScores:retainPlayScores(priorScores,play,history,w.start/1000),connected,at:Date.now(),playAt:Date.now(),playSamples:{day,values:samples}});archiveScores(report);render();
+}catch{ /* Preserve the last successful roster on a temporary Torn failure. */ }finally{sharedBusy=false;}
 }
 function memberPoints(saved){
 const own=typeof module==='undefined'&&report?.id===saved.id&&Date.parse(report.start)/1000===saved.weekStart;
@@ -762,30 +1097,45 @@ const c=get('sharedHQ',null);
 
 if(!isHQLeader(report?.id)||c?.owner!==report?.id){box.append(el('p','Waiting for HQ sync'));return;}
 if(report.id===HQ_OWNER){const control=el('details');control.append(el('summary','Manage leadership'));const refreshRoles=el('button','Load enrolled members'),rolesList=el('div');control.append(refreshRoles,rolesList);box.append(control);refreshRoles.onclick=async()=>{const token=get('hqToken',''),epoch=generation;try{const data=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/roles'));if(epoch!==generation||token!==get('hqToken','')||report?.id!==HQ_OWNER)return;rolesList.replaceChildren();for(const m of c.roster.filter(x=>x.id!==HQ_OWNER)){const entry=data.members?.find(x=>x.id===m.id);if(!entry)continue;const row=el('div'),button=el('button',entry.role==='leader'?'Remove leadership':'Promote to leadership');row.className='rrr-row';row.append(el('span',m.name),button);button.onclick=async()=>{if(!confirm(button.textContent+' for '+m.name+'?'))return;button.disabled=true;try{const result=await hqRequest('POST',token,{id:m.id,role:entry.role==='leader'?'member':'leader'},HQ_URL.replace('/report','/roles'));if(result.accepted!==true)throw Error('not accepted');refreshRoles.click();}catch{button.disabled=false;button.textContent='Failed — retry';}};rolesList.append(row);}}catch{rolesList.textContent='Could not load roles.';}};}
-const roster=c.roster,saved=latestMemberReports(c.history),current=windowFor(Date.now()).start/1000;
-const synced=el('small',[...saved.values()].filter(x=>x.weekStart===current).length+' / '+roster.length+' synced this week · '+leaderDate(Math.floor(c.at/1000)));synced.append(infoButton(PACE_HELP));box.append(synced);
+const roster=c.roster,current=windowFor(Date.now()).start/1000,history=c.history,latest=latestMemberReports(history);
+const saved=latestMemberReports(history.filter(x=>x.weekStart===current&&x.asOf>=current));
+const synced=el('small',[...saved.values()].filter(x=>x.weekStart===current).length+' / '+roster.length+' synced this week · '+leaderDate(Math.floor(c.at/1000)));if(Date.now()-c.at>300000)synced.append(el('span',' · cached roster'));
+synced.append(infoButton(PACE_HELP+' Report age appears after two hours and measures how current the score data is. It does not measure activity or reduce points. Expand a member for upload and verification times.'));box.append(synced);
 const search=el('input');search.type='search';search.placeholder='Find member';search.value=leaderQuery;
 const range=el('select');range.setAttribute('aria-label','Member score period');
 for(const [n,label] of [[0,'Current week'],...HISTORY_RANGES]){const o=el('option',label);o.value=String(n);range.append(o);}range.value=String(leaderHistoryRange);
 const sort=el('button',leaderMode==='score'?'Highest score':'Name');const list=el('div'),period=el('small');
 function draw(){
-list.replaceChildren();const weeks=leaderHistoryRange,averages=weeks?leaderHistorical(c.history,c.play,roster,current,weeks,c.playScores):null;
+list.replaceChildren();const weeks=leaderHistoryRange,averages=weeks?leaderHistorical(history,c.play,roster,current,weeks,c.playScores):null;
 synced.hidden=Boolean(weeks);period.hidden=!weeks;
 if(weeks)period.textContent=averages.size+' / '+roster.length+' members with recorded history';
 const ordered=weeks?leaderHistoricalOrder(roster,averages,leaderQuery,leaderMode):leaderOrder(roster,saved,leaderQuery,leaderMode);
+if(!weeks)ordered.sort((a,b)=>Number(saved.has(b.id))-Number(saved.has(a.id)));
+let pending=false;
 for(const m of ordered){
 if(weeks){
 const v=averages.get(m.id);
-if(!v){const row=el('div');row.className='rrr-row';row.append(el('span',m.name),el('small','No data'));list.append(row);continue;}
+if(!v){const row=el('div');row.className='rrr-row';row.append(el('span',m.name),el('small','No member report'));list.append(row);continue;}
 const d=el('details'),key='history:'+weeks+':'+m.id;d.open=leaderExpanded.has(key);d.ontoggle=()=>{if(d.open)leaderExpanded.add(key);else leaderExpanded.delete(key);};
 const score=v.average??v.recordedAverage;
 d.append(el('summary',m.name+' | '+previewLabel(score)+' / 100'+(v.average===null?' · partial':'')));
 const coverage=el('small',v.recorded+' / '+weeks+' weeks recorded'+(v.complete<v.recorded?' · '+v.complete+' complete breakdowns':''));
-coverage.append(infoButton('Average of recorded weeks with all six categories, when available. Otherwise this is an average recorded subtotal, not a complete score. Category bars average all available values independently. Missing weeks are excluded; recorded weeks may still contain partial activity.'));d.append(coverage);bars(d,v.points);list.append(d);continue;
+coverage.append(infoButton('Average of recorded weeks with all six categories, when available. Otherwise this is an average recorded subtotal, not a complete score. Category bars average all available values independently. Missing weeks are excluded; recorded weeks may still contain partial activity.'));d.append(coverage);bars(d,v.points);
+list.append(d);continue;
 }
-const x=saved.get(m.id);if(!x){const row=el('div');row.className='rrr-row';const name=el('span');name.append(paceMark({state:'unknown',label:'Not enough data'}),document.createTextNode(' '+m.name));row.append(name,el('small',c.connected?.includes(m.id)?'Connected · collecting':'Pending'));list.append(row);continue;}
+const x=saved.get(m.id);
+if(!x){
+ if(!pending){list.append(el('h3','Awaiting a report this week'));pending=true;}
+ const row=el('details'),last=latest.get(m.id),expiry=c.expiries?.[m.id];
+ row.open=leaderExpanded.has(m.id);row.ontoggle=()=>{if(row.open)leaderExpanded.add(m.id);else leaderExpanded.delete(m.id);};
+ const state=expiry&&expiry<=Date.now()/1000?'Verification expired':c.connected?.includes(m.id)?'Connected · collecting':last?'Previous report only':'No report';
+ row.append(el('summary',m.name+' · '+state),el('p',syncDetail(c,m.id,last,Date.now()/1000)));
+ list.append(row);continue;
+}
 const d=el('details');d.open=leaderExpanded.has(m.id);d.ontoggle=()=>{if(d.open)leaderExpanded.add(m.id);else leaderExpanded.delete(m.id);};
-const summary=el('summary'),points=memberPoints(x),pace=memberPace(x,points,Date.now()/1000);summary.append(paceMark(pace),document.createTextNode(' '+m.name+' | '+previewLabel(leaderTotal(x))+' / 100'+(x.weekStart!==current?(c.connected?.includes(m.id)?' · connected, collecting this week':' · previous week'):'')));d.append(summary);renderLeaderSnapshot(d,x);list.append(d);
+const summary=el('summary'),points=memberPoints(x),pace=memberPace(x,points,Date.now()/1000);summary.append(paceMark(pace),document.createTextNode(' '+m.name+' | '+previewLabel(leaderTotal(x))+' / 100'+reportAge(c,m.id,x,Date.now()/1000)));d.append(summary);renderLeaderSnapshot(d,x);
+d.append(el('p',syncDetail(c,m.id,x,Date.now()/1000)));
+list.append(d);
 }}
 range.onchange=()=>{leaderHistoryRange=Number(range.value);draw();};search.oninput=()=>{leaderQuery=search.value;draw();};sort.onclick=()=>{leaderMode=leaderMode==='score'?'name':'score';sort.textContent=leaderMode==='score'?'Highest score':'Name';draw();};box.append(range,search,sort,period,list);draw();
 }
@@ -842,7 +1192,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(poll118)clearInterval(poll118);readerEpoch++;reader?.remove();reader=null;readerToken='';readerId=0;
  }
  function canRead(){
-  return !nativeFailed&&report?.id===pilotPlayerId&&report.faction===FACTION&&
+  return !nativeFailed&&id(report?.id)&&report.id!==HQ_OWNER&&report.faction===FACTION&&
    get('key','')&&reportKey===get('key','')&&get('hqToken','')&&location.pathname==='/factions.php'&&
    /(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage()&&isHQFactionPage(location.pathname,location.search,document);
  }
@@ -2933,7 +3283,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
 
  function backgroundAccount(){
-  return !nativeFailed&&report?.id===pilotPlayerId&&report.faction===FACTION&&
+  return !nativeFailed&&id(report?.id)&&report.id!==HQ_OWNER&&report.faction===FACTION&&
    !!get('key','')&&reportKey===get('key','')&&!!get('hqToken','');
  }
  function warmPersonal(){
@@ -3438,7 +3788,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(location.pathname==='/item.php'&&sessionStorage.getItem(missionTargetKey))findMissionTarget();
   warmPersonal();
   syncReader();
-  if(report?.id!==pilotPlayerId){detach108();return}
+  if(!id(report?.id)||report.id===HQ_OWNER){detach108();return}
   try{watch104()}catch{news104.clear()}
   if(canRead()&&panel){deposit108();paint118();return}
   if(!panel||!allowed()||!isHQFactionPage(location.pathname,location.search,document)){detach108();if(root)reset();return}
@@ -3512,14 +3862,12 @@ async function warmPersonalArmory(){
 }
 
 
-function ocCombatPage(){
- const {pathname,search,hash}=location;
- return !safeBadgeLocation(pathname,search)||/(?:^|[?#&/])(?:sid=|page=)?attack(?:ing)?(?:\.php)?(?:[/?&#=]|$)/i.test(search+'#'+hash);
-}
-function readURL(path,cursor){
+function readURL(path){return checkedURL(path)}
+function checkedURL(path,cursor){
 const u=new URL(path,'https://api.torn.com');
 if(u.origin!=='https://api.torn.com'||u.username||u.password||u.hash)throw Error('Invalid API destination');
-const allowed={'/v2/torn/calendar':[],'/v2/user/races':['limit','from','to'],'/v2/racing/races':['cat','limit','from','to'],'/v2/racing/tracks':[],'/v2/racing/cars':[],'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
+if(u.pathname==='/v2/faction/news'&&!/^\?cat=armoryDeposit&limit=100&sort=DESC(?:&nanostamp=\d{1,24})?$/.test(u.search))throw Error('Invalid deposit lookup');
+const allowed={'/v2/faction/news':['cat','limit','sort','nanostamp'],'/v2/torn/calendar':[],'/v2/user/races':['limit','from','to'],'/v2/racing/races':['cat','limit','from','to'],'/v2/racing/tracks':[],'/v2/racing/cars':[],'/v2/user/personalstats':['cat'],'/user/':['selections','stat'],'/v2/user/attacks':['limit','sort','from','to'],'/v2/faction/attacks':['limit','sort','from','to','filters'],'/v2/faction/crimes':['cat','limit','offset','sort'],'/v2/user/organizedcrime':['timestamp'],'/v2/user/log':['limit','from','to','sort','timestamp','log','cat']};
 const lookup=/^\/user\/[1-9]\d{0,11}$/.test(u.pathname)&&u.searchParams.getAll('selections').length===1&&u.searchParams.get('selections')==='basic';
 const gearRead=/^\/v2\/(?:user\/equipment|torn\/[1-9]\d{0,15}(?:,[1-9]\d{0,15}){0,24}\/itemdetails)$/.test(u.pathname);
 const stock=/^\/v2\/(?:user|faction)\/inventory$/.test(u.pathname);
@@ -3537,23 +3885,23 @@ if(p.getAll('cat').length!==1||p.getAll('limit').length!==1||p.get('limit')!=='1
 for(const k of u.searchParams.keys())if(!names.includes(k))throw Error('Unapproved API parameter');
 if(u.pathname==='/v2/user/races'){
 const from=Number(u.searchParams.get('from')),to=Number(u.searchParams.get('to')),allowedDates=[1,2,3,7,8,9,10,14,15,16,17,18].map(d=>Date.UTC(2026,11,d)/1000-1);
-if(!['limit','from','to'].every(k=>u.searchParams.getAll(k).length===1)||u.searchParams.get('limit')!=='100'||!allowedDates.includes(from)||to!==from+86400)throw Error('Unapproved historical race window');
+if(!['limit','from','to'].every(k=>u.searchParams.getAll(k).length===1)||u.searchParams.get('limit')!=='100'||(!allowedDates.includes(from)&&!((from+1)%86400===0&&from>=Math.floor(Date.now()/86400000)*86400-7*86400-1&&from<Date.now()/1000))||to!==from+86400)throw Error('Unapproved historical race window');
 }
 if(u.pathname==='/user/'){
 const selection=u.searchParams.get('selections'),stat=u.searchParams.get('stat');
 if(selection==='personalstats'){if(stat!=='timeplayed'||u.searchParams.getAll('stat').length!==1||u.searchParams.getAll('selections').length!==1)throw Error('Unapproved selection');}
-else if(!['profile','bars','bars,cooldowns'].includes(selection)||stat!==null)throw Error('Unapproved selection');
+else if(!['profile','bars','bars,cooldowns','profile,bars'].includes(selection)||stat!==null)throw Error('Unapproved selection');
 }
 if(u.pathname==='/v2/user/personalstats'){if(u.searchParams.get('cat')!=='other'||u.searchParams.getAll('cat').length!==1)throw Error('Unapproved selection');}
 else if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
 u.searchParams.set('comment','RRR Performance Tracker');return u;
 }
 function api(path,key){return apiAt(path,key)}
-function apiAt(path,key,cursor){return new Promise((resolve,reject)=>{const u=readURL(path,cursor);u.searchParams.set('key',key);const timer=setTimeout(()=>reject(Error('Connection timed out')),25000);GM_xmlhttpRequest({method:'GET',url:u.href,timeout:20000,onload:r=>{clearTimeout(timer);try{if(r.status!==200)throw Error('API unavailable');const j=JSON.parse(r.responseText);if(j.error)throw Error('Torn API error '+j.error.code);resolve(j);}catch(e){reject(e);}},onerror:()=>{clearTimeout(timer);reject(Error('Connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('Connection timed out'));}});});}
+function apiAt(path,key,cursor){return new Promise((resolve,reject)=>{const u=checkedURL(path,cursor);u.searchParams.set('key',key);const timer=setTimeout(()=>reject(Error('Connection timed out')),25000);GM_xmlhttpRequest({method:'GET',url:u.href,timeout:20000,onload:r=>{clearTimeout(timer);try{if(r.status!==200)throw Error(/inventory|itemdetails|equipment/.test(path)?'HTTP '+Number(r.status):'API unavailable');const j=JSON.parse(r.responseText);if(j.error)throw Error('Torn API error '+j.error.code);resolve(j);}catch(e){reject(e);}},onerror:()=>{clearTimeout(timer);reject(Error('Connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('Connection timed out'));}});});}
 let panel,badge,busy=false,report=null,reportKey=null,generation=0,queued=false,progress='Ready';
 function showProgress(message){progress=message;const line=document.getElementById('rrr-progress');if(line)line.textContent=message;const setup=document.getElementById('rrr-setup-progress');if(setup)setup.textContent=message;}
 function safeError(e){const m=e?.message||'';return /^Torn API error [0-9]+$/.test(m)||['API unavailable','Connection failed','Connection timed out','Unknown log response'].includes(m)?m:'Unexpected error (details withheld)';}
-const PREF_TEXT={oc:'Reminds you to join an organized crime. If your current OC score drops below 9.25 with sufficient evidence, reminders are re-enabled.',stack:'Choose how many hours before a chain or war your stacking reminders start (24–50, default 40). Reminders continue when drug cooldown ends or your energy reaches 1,000. Personal reminder timing and toggles do not change the official scoring allowance.'};
+const PREF_TEXT={oc:'The Join OC button pauses for 90 seconds after a tap and hides during ranked wars and on attack pages. If your current OC score drops below 9.25 with sufficient evidence, reminders are re-enabled.',stack:'Choose how many hours before a chain or war your stacking reminders start (24–50, default 40). Reminders continue when drug cooldown ends or your energy reaches 1,000. Personal reminder timing and toggles do not change the official scoring allowance.'};
 const METRIC_TEXT={'Energy usage':'40 points at your applicable weekly energy target. Normally 600 E per day; verified stacking allowances reduce the target. Extra recorded energy earns more.','Crime nerve':'10 points at your weekly nerve target; extra nerve use earns additional points.','Playtime':'20 points at the average cumulative weekly playtime of synced members. Latest recorded totals count even when a member is offline; Torn snapshots reconcile the live reading. At least two eligible members are required. Saved earlier weeks are preserved.','Organized crimes':'10 points for continuous recorded enrollment. Uncovered time reduces points; missing enrollment evidence is shown as pending; a valid saved result is retained while refreshing.','Donator':'5 points for active donator status.','War / chain':'15 baseline points for eligible war and chain participation; going beyond your 1% share earns extra points. Missing evidence remains pending.','Gym energy today':'Recorded gym energy compared with today\'s training target.','Gym energy this week':'Recorded gym energy against the applicable weekly training target.','Crime nerve today':'Recorded nerve spent on crimes against your daily target.'};
 function effectiveOC(enabled,score){return enabled!==false||(number(score)!==null&&score<9.25);}
 function stackReminderHours(value){return Number.isInteger(value)&&value>=24&&value<=50?value:40;}
@@ -3563,9 +3911,69 @@ function personalStackEvent(events,now,prefs){if(!prefs.stack)return null;const 
 function ocReminderEnabled(){const p=reminderPrefs();if(p.oc)return true;let score=null;try{if(report&&Date.parse(report.start)===windowFor(Date.now()).start)score=reportPreview(report).points.oc;}catch{}const on=effectiveOC(p.oc,score);if(on&&!p.oc)saveReminderPrefs({...p,oc:true});return on;}
 function infoButton(message){const b=el('button','\u24d8');b.type='button';b.setAttribute('aria-label','Information');b.style.cssText='min-height:24px!important;padding:0 4px!important;margin:0 0 0 4px!important;background:transparent!important;border:0!important;font-size:13px!important;';b.onclick=()=>{const old=b.parentElement.querySelector('.rrr-info-text');if(old){old.remove();return;}const t=el('small',message);t.className='rrr-info-text';t.style.cssText='display:block;font-weight:normal;line-height:1.4;color:#ddd;';b.parentElement.append(t);};return b;}
 function renderReminderPrefs(parent){if(!positiveId(report?.id))return;const d=el('section');d.className='rrr-section';d.append(el('h3','Reminders'));parent.append(d);for(const [k,label] of [['oc','OC reminders'],['stack','Xanax stacking reminders']]){const row=el('div');row.className='rrr-row';const caption=el('span',label);caption.style.cssText='flex:1;min-width:0;overflow-wrap:break-word';caption.append(infoButton(PREF_TEXT[k]));const b=el('button',(k==='oc'?ocReminderEnabled():reminderPrefs()[k])?'ON':'OFF');b.type='button';b.setAttribute('aria-pressed',String(b.textContent==='ON'));b.onclick=()=>{const p=reminderPrefs();p[k]=!(k==='oc'?ocReminderEnabled():p[k]);saveReminderPrefs(p);if(k==='oc')renderBadge();else{stackBadge?.remove();stackBadge=null;stackAttempt=0;void refreshStacking(true);}const on=k==='oc'?ocReminderEnabled():reminderPrefs()[k];b.textContent=on?'ON':'OFF';b.setAttribute('aria-pressed',String(on));};const controls=el('div');controls.style.cssText='display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-shrink:0';if(k==='stack'){const select=el('select');select.style.cssText='font:inherit;color:#f5f5f5;background:#242424;border:1px solid #414141;border-radius:8px;min-height:32px;padding:4px;box-sizing:border-box;max-width:100%';select.title='Hours before event';select.setAttribute('aria-label','Stacking reminder lead time');for(let h=24;h<=50;h++){const o=el('option',h+'h');o.value=String(h);select.append(o);}select.value=String(reminderPrefs().stackHours);const id=report.id;select.onchange=()=>{if(report?.id!==id)return;const p=reminderPrefs();p.stackHours=stackReminderHours(Number(select.value));saveReminderPrefs(p);stackBadge?.remove();stackBadge=null;stackAttempt=0;void refreshStacking(true);};controls.append(select);}controls.append(b);row.append(caption,controls);d.append(row);}}
-function renderBadge(){const s=get('status',null);if(!ocReminderEnabled()||ocPageLocation(location.pathname,location.search,location.hash)||!safeBadgeLocation(location.pathname,location.search)||!shouldBadge(s,Date.now(),Boolean(get('key','')))){badge?.remove();badge=null;return;}if(badge?.isConnected)return;badge=el('a','JOIN OC');badge.href='https://www.torn.com/factions.php?step=your#/tab=crimes';badge.className='rrr-oc rrr-oc-join';badge.setAttribute('aria-label','Not enrolled in organized crime. Open faction crimes.');document.body.append(badge);}
+function ocCombatPage(){
+ const {pathname,search,hash}=location;
+ return !safeBadgeLocation(pathname,search)||/(?:^|[?#&/])(?:sid=|page=)?attack(?:ing)?(?:\.php)?(?:[/?&#=]|$)/i.test(search+'#'+hash);
+}
+let ocPauseTimer;
+function ocPaused(id,now){
+ let tab;
+ try{tab=JSON.parse(sessionStorage.getItem('rrr.ocPause'));}catch{}
+ const until=Math.max(0,...[tab,get('ocPause',null)].filter(p=>p?.id===id&&Number.isFinite(p.until)&&p.until>now&&p.until<=now+90000).map(p=>p.until));
+ if(!until)return false;
+ clearTimeout(ocPauseTimer);ocPauseTimer=setTimeout(renderBadge,until-now);
+ return true;
+}
+function ocWarQuiet(id,now){
+ const cache=get('ocWar',null),sec=Math.floor(now/1000);
+ const valid=cache?.faction===FACTION&&Array.isArray(cache.starts)&&Number.isFinite(cache.at)&&cache.at<=now;
+ const active=valid&&cache.starts.some(t=>t<=sec);
+ const cal=get('calLast',null);
+ const confirmed=cal?.actorId===id&&cal.faction===FACTION&&cal.until>sec&&Array.isArray(cal.events)&&
+  cal.events.some(e=>e.kind==='war'&&e.warId&&e.state==='confirmed'&&e.start<=sec&&(!e.end||e.end>sec));
+ if(valid&&now-cache.at<(active?60000:600000)&&!(confirmed&&!active&&cal.at*1000>cache.at))return active;
+ if(now>=ocWarRetryAt){
+  ocWarRetryAt=now+60000;
+  void rankedWarsForHQ(get('key','')).then(()=>renderBadge()).catch(()=>{});
+ }
+ return active||confirmed||!valid||now-cache.at>=600000;
+}
+function renderBadge(){
+ const s=get('status',null),now=Date.now(),id=s?.id||report?.id;
+ if(document.hidden||ocCombatPage()||ocPageLocation(location.pathname,location.search,location.hash)||
+    !shouldBadge(s,now,Boolean(get('key','')))||!id||ocPaused(id,now)||!ocReminderEnabled()||ocWarQuiet(id,now)){
+  badge?.remove();badge=null;return;
+ }
+ if(badge?.isConnected&&badge.dataset.actor===String(id))return;
+ badge?.remove();badge=el('a','JOIN OC');badge.dataset.actor=String(id);
+ badge.href='https://www.torn.com/factions.php?step=your#/tab=crimes';
+ badge.className='rrr-oc rrr-oc-join';
+ badge.setAttribute('aria-label','Not enrolled in organized crime. Open faction crimes.');
+ badge.addEventListener('click',()=>{
+  const pause={id,until:Date.now()+90000};
+  try{sessionStorage.setItem('rrr.ocPause',JSON.stringify(pause));}catch{}
+  set('ocPause',pause);
+  badge?.remove();badge=null;
+  ocPaused(id,pause.until-90000);
+ });
+ document.body.append(badge);
+}
+
 function hqMetric(label,value,target){const card=el('div');card.className='rrr-metric';const row=el('div');row.className='rrr-row';const caption=el('span',label);try{if(METRIC_TEXT[label])caption.append(infoButton(METRIC_TEXT[label]));}catch{}row.append(caption,el('strong',value==null?'Pending':String(value)+(target===0?' / excused':target?' / '+Math.round(target):'')));card.append(row);if(target){const track=el('div');track.className='rrr-track';const fill=el('div');fill.className='rrr-fill'+(value==null?' unknown':value>=target?' met':'');fill.style.width=value==null?'0%':Math.min(100,Math.max(0,value/target*100))+'%';track.append(fill);card.append(track);}return card;}
-function renderScoreCard(body,r){const d=el('section');d.className='rrr-section';d.append(el('h3','Score breakdown'));const preview=reportPreview(r);bars(d,preview.points);if(preview.retained?.length)d.append(el('small','Saved scores shown while updating'));if(r.ocBackfill?.retained||(!r.ocBackfill||r.ocBackfill.error||r.ocBackfill.more||r.ocBackfill.current?.missing!==0)&&reportPreview(r).points.oc!==null)d.append(el('small','Organized crimes: saved or observed score · history updating'));if(r.verifiedEvents?.current?.retained)d.append(el('small','War / chain: last recorded score · awaiting verification'));body.append(d);}
+function renderScoreCard(body,r){const d=el('section');d.className='rrr-section';d.append(el('h3','Score breakdown'));const preview=reportPreview(r);bars(d,preview.points);
+const note=text=>{if(!text)return;const row=el('small',text);row.style.display='block';row.style.marginTop='8px';row.style.lineHeight='1.4';d.append(row);};
+const review=playReview(r,preview),week=Date.parse(r.start)/1000;
+const partial=partialPlayLabel(r.playtime,week,r.id);
+if(partial)note('Playtime · '+partial);
+if(review){
+ note(review.estimate?playEstimateText(review.estimate,preview.subtotal):review.message);
+ if(review.skipped)note('Local check · '+review.skipped+' inconsistent '+(review.skipped===1?'reading':'readings')+' set aside. HQ rechecks on refresh.');
+ if(!currentPlaytime(r.playtime,week)){
+  const status=sundayStatus(r.playtime,week);
+  note(status||'Sunday baseline available. Waiting for a compatible later reading.');
+ }
+}
+if(preview.retained?.length)note('Saved scores shown while updating');if(r.ocBackfill?.retained||(!r.ocBackfill||r.ocBackfill.error||r.ocBackfill.more||r.ocBackfill.current?.missing!==0)&&reportPreview(r).points.oc!==null)note('Organized crimes: saved or observed score · history updating');if(r.verifiedEvents?.current?.retained)note('War / chain: last recorded score · awaiting verification');body.append(d);}
 function futureMenu(parent,title,items){const d=el('details');d.append(el('summary',title));for(const label of items){const b=el('button',label+' · Coming soon');b.type='button';b.disabled=true;d.append(b);}parent.append(d);}
 function validDraft(kind,v){
 if(kind==='afk'){const day=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(Date.parse(s)).toISOString().slice(0,10)===s;return day(v.start)&&day(v.end)&&v.start<=v.end&&typeof v.note==='string'&&v.note.length<=300;}
@@ -3709,14 +4117,14 @@ const save=el('button',get('hqToken','')?'Enable automatic membership verificati
 const off=el('button','Disconnect HQ sync');off.onclick=()=>{clearHQ();set('hqConsent',false);hqStatus('HQ sync disabled; server history retained.');render();};
 const status=el('p',get('hqStatus','HQ sync disabled'));status.id='rrr-hq-status';
 const read=el('button','Check stored HQ report');read.onclick=async()=>{const token=get('hqToken',''),epoch=generation;if(!token)return;try{const data=await hqRequest('GET',token);if(epoch!==generation||token!==get('hqToken',''))return;const rows=Array.isArray(data.reports)?data.reports:[];const latest=rows.find(x=>x.report?.id===report?.id&&x.report?.faction===FACTION);status.textContent=latest?'HQ stored report: '+new Date(latest.report.asOf*1000).toISOString()+' | Gym '+(latest.report.gym??'Pending')+' | Recorded score subtotal '+(latest.report.subtotal??'Pending'):'HQ connected; no stored report yet. '+get('hqStatus','');}catch{status.textContent='HQ read failed; retry connection.';}};
-const retry=el('button','Retry upload now');retry.onclick=()=>{if(!get('hqToken','')&&!get('hqConsent',false))return;if(hqBusy)return;if(get('hqLast',0)&&Date.now()-get('hqLast',0)<HQ_HOUR){hqStatus('HQ already uploaded within the hour.');return;}del('hqAttempt');hqStatus('HQ retry queued; refreshing report.');refresh(true);};
-if(!get('hqToken','')||!get('hqVerifyConsent',false))box.append(el('p','Connect once: your Torn API key is sent to the private Renegade HQ server over HTTPS to validate your identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity aggregates and timestamps sync hourly while active and are visible to authorized leadership. Disconnect stops uploads; existing history remains.'),save);box.append(status,off,read,retry);settings.append(box);
+const retry=el('button','Retry upload now');retry.onclick=()=>{if(!get('hqToken','')&&!get('hqConsent',false))return;if(hqBusy)return;if(get('hqUploadedWeek',null)===windowFor(Date.now()).start/1000&&get('hqExpiry',0)>Date.now()/1000+3600&&get('hqLast',0)&&Date.now()-get('hqLast',0)<HQ_HOUR){hqStatus('HQ already uploaded within the hour.');return;}del('hqAttempt');hqStatus('HQ retry queued; refreshing report.');refresh(true);};
+if(!get('hqToken','')||!get('hqVerifyConsent',false)||!get('hqConsent',false))box.append(el('p','Connect once: your Torn API key is sent to the private Renegade HQ server over HTTPS to validate your identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity aggregates and timestamps sync hourly while active and are visible to authorized leadership. Disconnect stops uploads; existing history remains.'),save);box.append(status,off,read,retry);settings.append(box);
 }
 
 let hqTab='performance',settingsVisible=false;
 function hqNavigation(body,owner){const nav=el('nav');nav.className='rrr-nav';nav.setAttribute('aria-label','Renegade HQ sections');const panes={},buttons={};const entries=[['performance','Performance'],['member','History'],...(owner?[['leadership','Members']]:[]),...(report?.faction===FACTION?[['events','Events']]:[])];if(!entries.some(([id])=>id===hqTab))hqTab='performance';function select(id){hqTab=id;for(const [k] of entries){panes[k].hidden=k!==id;buttons[k].setAttribute('aria-pressed',String(k===id));}}for(const [id,label] of entries){const b=el('button',label);b.type='button';b.onclick=()=>{select(id);if(id==='events')hqCalendar.sources()};buttons[id]=b;nav.append(b);const p=el('section');p.className='rrr-pane';p.dataset.hqTab=id;p.setAttribute('aria-label',label);panes[id]=p;}body.append(nav,...Object.values(panes));select(hqTab);if(settingsVisible){nav.hidden=true;for(const p of Object.values(panes))p.hidden=true;}return panes;}
 function setupStage(key,r,token,last){if(!key||!r)return 'api';if(!positiveId(r.id)||r.faction!==FACTION)return 'ineligible';return token&&last?'done':'hq';}
-function render(){if(!panel||desktopDragging||racing.renderSettings.editing?.())return;const stage=setupStage(get('key',''),report,get('hqToken',''),get('hqLast',0));const opened=new Set([...panel.querySelectorAll('details[open] > summary')].map(x=>x.textContent));const wasClosed=panel.querySelector('.rrr-body')?.hidden??(stage==='done'||stage==='ineligible');panel.replaceChildren();const header=el('div');header.className='rrr-header';const heading=el('h2','\u{1F407} RENEGADE HQ');const gear=el('button','\u2699');gear.type='button';gear.setAttribute('aria-label','Settings');gear.hidden=stage==='api'||stage==='hq';gear.setAttribute('aria-expanded',String(settingsVisible));const toggle=el('button',wasClosed?'\u2304':'\u2303');toggle.setAttribute('aria-label','Expand or collapse tracker');toggle.type='button';toggle.setAttribute('aria-expanded',String(!wasClosed));const actions=el('div');actions.className='rrr-actions';actions.append(gear,toggle);const compactScore=el('span',report?previewLabel(reportPreview(report).subtotal)+' / 100':'— / 100');compactScore.className='rrr-compact-score';compactScore.hidden=!wasClosed;compactScore.setAttribute('aria-label','Weekly performance');enableDesktopDrag(heading);header.append(heading,compactScore,actions);panel.append(header);const body=el('div');body.className='rrr-body';body.hidden=wasClosed;toggle.onclick=()=>{body.hidden=!body.hidden;compactScore.hidden=!body.hidden;toggle.textContent=body.hidden?'\u2304':'\u2303';toggle.setAttribute('aria-expanded',String(!body.hidden));};panel.append(body);const settings=el('section');settings.className='rrr-section rrr-settings';settings.hidden=!settingsVisible;gear.onclick=()=>{body.hidden=false;compactScore.hidden=true;toggle.textContent='\u2303';toggle.setAttribute('aria-expanded','true');settingsVisible=!settingsVisible;gear.setAttribute('aria-expanded',String(settingsVisible));settings.hidden=!settingsVisible;const nav=body.querySelector('.rrr-nav');if(nav)nav.hidden=settingsVisible;for(const p of body.querySelectorAll('.rrr-pane'))p.hidden=settingsVisible||p.dataset.hqTab!==hqTab;};const input=el('input');input.type='password';input.placeholder='Paste Full Access API key';input.autocomplete='off';const save=el('button','Save & verify API key');save.onclick=()=>{if(input.value.trim()&&input.value.trim()!==get('key','')){generation++;closeShareableReport();clearHQ();set('status',null);set('history',[]);set('ocHistory',[]);del('eventContext');del('logCache');del('savedReport');del('stackEvidence');del('scoreHistory');del('memberDrafts');set('lastPoll',null);del('lastFullPoll');report=null;set('key',input.value.trim());input.value='';renderBadge();}refresh(true);};const forget=el('button','Remove key & local data');forget.onclick=()=>{generation++;closeShareableReport();clearHQ();for(const k of ['key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen'])del(k);report=null;renderBadge();render();};if(stage==='api'){/* setup controls are shown above settings */}else{const advanced=el('details');advanced.append(el('summary','Change or remove API key'),input,save,forget);settings.append(advanced);}settings.append(el('p','Owner build | '+VERSION+' | Placement: '+(panel.dataset.placement||'waiting')),el('p','Auto-save: every minute while Torn is active. '+(report?.coverage?.asOf?'Data through '+new Date(report.coverage.asOf).toISOString().slice(11,16)+' TCT.':'')),Object.assign(el('p',progress),{id:'rrr-progress'}));const setup=el('div');setup.className='rrr-overview';if(stage==='api'){setup.append(el('h3','Step 1 of 2 — Connect Torn API'),el('p','Enter your Full Access API key.'),input,save,el('small','Step 2: Connect to HQ after verification.'),Object.assign(el('p',progress),{id:'rrr-setup-progress'}));body.append(setup);}else if(stage==='hq'){const consent=get('hqConsent',false)||Boolean(get('hqToken',''));const connect=el('button',consent?'Retry HQ connection':'Connect to HQ');connect.disabled=hqBusy;connect.onclick=()=>{if(hqBusy||!get('key',''))return;set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');hqStatus('Connecting HQ...');if(report)void syncHQ(report);refresh(true);render();};setup.append(el('h3','Step 2 of 2 — Connect to HQ'),el('p','✓ Torn API verified'),el('p','Your key is sent over HTTPS to HQ to verify identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity totals and timestamps are shared with authorized leadership. Disconnect stops future uploads; existing history remains.'),connect,Object.assign(el('p',get('hqStatus','')),{id:'rrr-setup-hq-status'}));body.append(setup);}renderDesktopSettings(settings);body.append(settings);if(stage==='api'||stage==='hq'){settingsVisible=false;settings.hidden=true;}else if(get('hqToken','')&&!get('hqVerifyConsent',false)){const verify=el('button','Enable automatic HQ verification');verify.onclick=()=>{set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');del('hqLast');refresh(true);render();};setup.append(el('p','To keep HQ connected, allow periodic Torn identity and faction checks. Your key is not stored by HQ.'),verify);body.append(setup);}if(get('key','')){const refreshButton=el('button','Refresh report');refreshButton.onclick=()=>refresh(true);try{renderReminderPrefs(settings);}catch(e){console.warn('RRR reminder settings unavailable');}try{racing.renderSettings(settings);}catch{}settings.append(refreshButton);renderHQ(settings);}if(!report)return;const {performance,member,leadership,events}=hqNavigation(body,isHQLeader(report.id));const overview=el('div');overview.className='rrr-overview';overview.append(el('p',report.name+' | '+(Date.parse(report.start)<windowFor(Date.now()).start?'Previous week · updating':report.status.startsWith('Cached')?'Saved report - updating':'Current week')),(()=>{const p=el('p','Weekly performance');p.append(infoButton('These bars represent faction minimums. Aim for 100+ by the end of Saturday (00:00 Sunday TCT). Play your way: falling short in a category can be offset by exceeding another. Going beyond your 1% share of designated wars or chains is one way to earn extra points. Missing data is not scored as zero. Scores include available categories; playtime uses matching synced snapshots.'));return p;})(),Object.assign(el('strong',previewLabel(reportPreview(report).subtotal)+' / 100'),{className:'rrr-score'}),el('small',reportPreview(report).resolvedWeight===100?'All categories available':reportPreview(report).resolvedWeight+'/100 category weight available'));const personalPace=scorePace(reportPreview(report).points,Date.parse(report.start)/1000,Date.parse(report.coverage?.asOf)/1000,Date.now()/1000);const paceText=el('small');paceText.append(paceMark(personalPace),document.createTextNode(' '+personalPace.label),infoButton(PACE_HELP));overview.append(paceText);performance.append(overview,hqMetric('Gym energy today',report.today?.gym,targetFor(windowFor(Date.now()).day,windowFor(Date.now()).day+DAY)),hqMetric('Gym energy this week',report.week?.gym,targetFor(Date.parse(report.start),Date.parse(report.cutoff))),hqMetric('Crime nerve today',report.today?.nerve,report.dailyNerveTarget));const note=el('p','Score uses available categories and full-week targets.');note.className='rrr-muted';const oc=Object.assign(el('span',(report.status.startsWith('Cached')?'Last known OC: ':'Current OC: ')+report.oc),{id:'rrr-current-oc'});oc.className='rrr-status';oc.dataset.state=report.oc;const donor=el('span',(report.status.startsWith('Cached')?'Last known donator: ':'Donator: ')+report.donator);donor.className='rrr-status';donor.dataset.state=report.donator;const statuses=el('div');statuses.className='rrr-statuses';statuses.append(oc,donor);performance.append(statuses);const credit=stackCredit(Date.parse(report.start),Date.parse(report.cutoff),stackRecords(report.id));if(credit>0)performance.append(el('small','Recorded stacking allowance: '+Math.floor(credit)+' E'));renderScoreCard(performance,report);renderMemberMenu(member,report);if(events){try{hqCalendar.mount(events)}catch{renderMemberStackEvents(events)}try{racing.renderSettings.eventSetup(events);racing.renderPlanner(events);}catch(e){console.warn('RRR racing planner unavailable');}}if(isHQLeader(report.id)){{renderLeadership(leadership);const leader=leadership.lastElementChild;leader.dataset.member=String(report.id);leader.dataset.generation=String(generation);}}const detailsBox=el('details');detailsBox.append(el('summary','Reports and details'));settings.append(detailsBox);const pp=weeklyPace(report.week?.gym,Date.parse(report.coverage.asOf),Date.parse(report.start),Date.parse(report.cutoff));if(pp)detailsBox.append(el('p','Public full-week gym target: '+pp.target+' E | '+pp.remainingHours+' hours to Sunday 00:00 TCT'),el('p','Recorded gym pace: '+(pp.recordedAverage??'Pending')+' E/day | elapsed-time reference: '+pp.elapsedTarget+' E'),el('p','Gym E still needed: at most '+(pp.maximumRemaining??'Pending')+' E (lower-bound tracking; full-week illustration, tenure unverified).'));const hist=get('history',[]).filter(x=>x.id===report.id);if(hist.length){const details=el('details');details.append(el('summary','Previous weeks (recorded lower bounds)'));for(const h of hist)details.append(el('p',h.cutoff.slice(0,10)+' | Gym '+(h.gym??'Pending')+' | Nerve '+(h.nerve??'Pending')));detailsBox.append(details);}const ev=ocEvidence(report.ocObservations||[],Date.parse(report.previousWeek.start),Date.parse(report.previousWeek.cutoff));detailsBox.append(el('p','Activity log retrieval: '+report.coverage.pages+' pages | '+report.coverage.pagination+' | Log-derived totals are lower bounds until older coverage is complete.'));detailsBox.append(el('p','Last completed week OC samples: '+ev.enrolled+' enrolled / '+ev.notEnrolled+' not enrolled; historical compliance Pending independent verification.'));detailsBox.append(el('p','Playtime this week: '+playLabel(currentPlaytime(report.playtime,Date.parse(report.start)/1000))),el('p','Playtime last completed week: '+playLabel(report.playtime?.previous)),el('p','Explicit non-gym energy this week: '+(report.week?.outsideExplicit??'Pending')+' E (partial; attacks may be missing)'),el('p','OC enrollment evidence this week: '+ocHours(report.ocBackfill?.current)),el('p','OC enrollment evidence last week: '+ocHours(report.ocBackfill?.previous)),el('p','Total E, historical OC, event score and final score: Pending verification'));for(const [label,a,b] of [['This week',report.week,report.attackEvidence?.current],['Last completed week',report.previousWeek?.aggregates,report.attackEvidence?.previous]]){const d=el('details');d.append(el('summary',label+' - energy breakdown'));for(const line of energyEvidenceText(a,b))d.append(el('p',line));for(const c of b?.chainEvidence??[])d.append(el('p','Chain #'+c.id+' ('+c.length+' hits total): your '+c.hits+' hits / '+c.energy+' E; '+c.warOverlap+' E also ranked war.'));detailsBox.append(d);}const scores=el('details');scores.append(el('summary','Performance points breakdown'));for(const [label,a,donor] of [['This week',report.week,report.donator],['Last completed week',report.previousWeek?.aggregates,null]]){scores.append(el('p',label));for(const line of previewLines(reportPreview(report,label==='Last completed week')))scores.append(el('p',line));}detailsBox.append(scores);const exp=el('button','Export report (includes last completed week)');exp.onclick=()=>{if(!report||reportKey!==get('key','')||report.status.startsWith('Cached')){showProgress('Refresh report before exporting.');return;}const blob=new Blob([JSON.stringify(exportReport({...report,eventContext:(()=>{const c=get('eventContext',null);return c?.member===report.id?{...c.event,stackingReference:c.note}:null;})()}),null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='RRR-'+report.id+'-'+report.previousWeek.cutoff.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};detailsBox.append(exp);const copy=el('button','Show shareable text');copy.type='button';copy.onclick=()=>openShareableReport(report);detailsBox.append(copy);hqArmory.sync();for(const d of panel.querySelectorAll('details'))if(opened.has(d.querySelector('summary')?.textContent))d.open=true;}
+function render(){if(!panel||desktopDragging||racing.renderSettings.editing?.())return;const stage=setupStage(get('key',''),report,get('hqToken',''),get('hqLast',0));const opened=new Set([...panel.querySelectorAll('details[open] > summary')].map(x=>x.textContent));const wasClosed=panel.querySelector('.rrr-body')?.hidden??(stage==='done'||stage==='ineligible');panel.replaceChildren();const header=el('div');header.className='rrr-header';const heading=el('h2','\u{1F407} RENEGADE HQ');const gear=el('button','\u2699');gear.type='button';gear.setAttribute('aria-label','Settings');gear.hidden=stage==='api'||stage==='hq';gear.setAttribute('aria-expanded',String(settingsVisible));const toggle=el('button',wasClosed?'\u2304':'\u2303');toggle.setAttribute('aria-label','Expand or collapse tracker');toggle.type='button';toggle.setAttribute('aria-expanded',String(!wasClosed));const actions=el('div');actions.className='rrr-actions';actions.append(gear,toggle);const compactScore=el('span',report?previewLabel(reportPreview(report).subtotal)+' / 100':'— / 100');compactScore.className='rrr-compact-score';compactScore.hidden=!wasClosed;compactScore.setAttribute('aria-label','Weekly performance');enableDesktopDrag(heading);header.append(heading,compactScore,actions);panel.append(header);const body=el('div');body.className='rrr-body';body.hidden=wasClosed;toggle.onclick=()=>{body.hidden=!body.hidden;compactScore.hidden=!body.hidden;toggle.textContent=body.hidden?'\u2304':'\u2303';toggle.setAttribute('aria-expanded',String(!body.hidden));};panel.append(body);const settings=el('section');settings.className='rrr-section rrr-settings';settings.hidden=!settingsVisible;gear.onclick=()=>{body.hidden=false;compactScore.hidden=true;toggle.textContent='\u2303';toggle.setAttribute('aria-expanded','true');settingsVisible=!settingsVisible;gear.setAttribute('aria-expanded',String(settingsVisible));settings.hidden=!settingsVisible;const nav=body.querySelector('.rrr-nav');if(nav)nav.hidden=settingsVisible;for(const p of body.querySelectorAll('.rrr-pane'))p.hidden=settingsVisible||p.dataset.hqTab!==hqTab;};const input=el('input');input.type='password';input.placeholder='Paste Full Access API key';input.autocomplete='off';const save=el('button','Save & verify API key');save.onclick=()=>{if(input.value.trim()&&input.value.trim()!==get('key','')){generation++;closeShareableReport();clearHQ();set('status',null);set('history',[]);set('ocHistory',[]);del('eventContext');del('logCache');del('savedReport');del('stackEvidence');del('scoreHistory');del('memberDrafts');set('lastPoll',null);del('lastFullPoll');report=null;set('key',input.value.trim());input.value='';renderBadge();}refresh(true);};const forget=el('button','Remove key & local data');forget.onclick=()=>{generation++;closeShareableReport();clearHQ();for(const k of ['key','status','ocWar','ocPause','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen'])del(k);report=null;renderBadge();render();};if(stage==='api'){/* setup controls are shown above settings */}else{const advanced=el('details');advanced.append(el('summary','Change or remove API key'),input,save,forget);settings.append(advanced);}settings.append(el('p','Owner build | '+VERSION+' | Placement: '+(panel.dataset.placement||'waiting')),el('p','Auto-save: every minute while Torn is active. '+(report?.coverage?.asOf?'Data through '+new Date(report.coverage.asOf).toISOString().slice(11,16)+' TCT.':'')),Object.assign(el('p',progress),{id:'rrr-progress'}));const setup=el('div');setup.className='rrr-overview';if(stage==='api'){setup.append(el('h3','Step 1 of 2 — Connect Torn API'),el('p','Enter your Full Access API key.'),input,save,el('small','Step 2: Connect to HQ after verification.'),Object.assign(el('p',progress),{id:'rrr-setup-progress'}));body.append(setup);}else if(stage==='hq'){const consent=get('hqConsent',false)||Boolean(get('hqToken',''));const connect=el('button',consent?'Retry HQ connection':'Connect to HQ');connect.disabled=hqBusy;connect.onclick=()=>{if(hqBusy||!get('key',''))return;set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');hqStatus('Connecting HQ...');if(report)void syncHQ(report);refresh(true);render();};setup.append(el('h3','Step 2 of 2 — Connect to HQ'),el('p','✓ Torn API verified'),el('p','Your key is sent over HTTPS to HQ to verify identity and faction membership with Torn, initially and periodically while connected. HQ does not store the key. Your player ID, weekly activity totals and timestamps are shared with authorized leadership. Disconnect stops future uploads; existing history remains.'),connect,Object.assign(el('p',get('hqStatus','')),{id:'rrr-setup-hq-status'}));body.append(setup);}renderDesktopSettings(settings);body.append(settings);if(stage==='api'||stage==='hq'){settingsVisible=false;settings.hidden=true;}else if(get('hqToken','')&&!get('hqVerifyConsent',false)){const verify=el('button','Enable automatic HQ verification');verify.onclick=()=>{set('hqConsent',true);set('hqVerifyConsent',true);del('hqAttempt');del('hqLast');refresh(true);render();};setup.append(el('p','To keep HQ connected, allow periodic Torn identity and faction checks. Your key is not stored by HQ.'),verify);body.append(setup);}if(get('key','')){const refreshButton=el('button','Refresh report');refreshButton.onclick=()=>refresh(true);try{renderReminderPrefs(settings);}catch(e){console.warn('RRR reminder settings unavailable');}try{racing.renderSettings(settings);}catch{}settings.append(refreshButton);renderHQ(settings);}if(!report)return;const {performance,member,leadership,events}=hqNavigation(body,isHQLeader(report.id));const overview=el('div');overview.className='rrr-overview';overview.append(el('p',report.name+' | '+(Date.parse(report.start)<windowFor(Date.now()).start?'Previous week · updating':report.status.startsWith('Cached')?'Saved report - updating':'Current week')),(()=>{const p=el('p','Weekly performance');p.append(infoButton('These bars represent faction minimums. Aim for 100+ by the end of Saturday (00:00 Sunday TCT). Play your way: falling short in a category can be offset by exceeding another. Going beyond your 1% share of designated wars or chains is one way to earn extra points. Missing data is not scored as zero. Scores include available categories; playtime uses matching synced snapshots.'));return p;})(),Object.assign(el('strong',previewLabel(reportPreview(report).subtotal)+' / 100'),{className:'rrr-score'}),el('small',reportPreview(report).resolvedWeight===100?'All categories available':reportPreview(report).resolvedWeight+'/100 category weight available'));const personalPace=scorePace(reportPreview(report).points,Date.parse(report.start)/1000,Date.parse(report.coverage?.asOf)/1000,Date.now()/1000);const paceText=el('small');paceText.append(paceMark(personalPace),document.createTextNode(' '+personalPace.label),infoButton(PACE_HELP));overview.append(paceText);performance.append(overview,hqMetric('Gym energy today',report.today?.gym,targetFor(windowFor(Date.now()).day,windowFor(Date.now()).day+DAY)),hqMetric('Gym energy this week',report.week?.gym,targetFor(Date.parse(report.start),Date.parse(report.cutoff))),hqMetric('Crime nerve today',report.today?.nerve,report.dailyNerveTarget));const note=el('p','Score uses available categories and full-week targets.');note.className='rrr-muted';const oc=Object.assign(el('span',(report.status.startsWith('Cached')?'Last known OC: ':'Current OC: ')+report.oc),{id:'rrr-current-oc'});oc.className='rrr-status';oc.dataset.state=report.oc;const donor=el('span',(report.status.startsWith('Cached')?'Last known donator: ':'Donator: ')+report.donator);donor.className='rrr-status';donor.dataset.state=report.donator;const statuses=el('div');statuses.className='rrr-statuses';statuses.append(oc,donor);performance.append(statuses);const credit=stackCredit(Date.parse(report.start),Date.parse(report.cutoff),stackRecords(report.id));if(credit>0)performance.append(el('small','Recorded stacking allowance: '+Math.floor(credit)+' E'));renderScoreCard(performance,report);renderMemberMenu(member,report);if(events){try{hqCalendar.mount(events)}catch{renderMemberStackEvents(events)}try{racing.renderSettings.eventSetup(events);racing.renderPlanner(events);}catch(e){console.warn('RRR racing planner unavailable');}}if(isHQLeader(report.id)){{renderLeadership(leadership);const leader=leadership.lastElementChild;leader.dataset.member=String(report.id);leader.dataset.generation=String(generation);}}const detailsBox=el('details');detailsBox.append(el('summary','Reports and details'));settings.append(detailsBox);const pp=weeklyPace(report.week?.gym,Date.parse(report.coverage.asOf),Date.parse(report.start),Date.parse(report.cutoff));if(pp)detailsBox.append(el('p','Public full-week gym target: '+pp.target+' E | '+pp.remainingHours+' hours to Sunday 00:00 TCT'),el('p','Recorded gym pace: '+(pp.recordedAverage??'Pending')+' E/day | elapsed-time reference: '+pp.elapsedTarget+' E'),el('p','Gym E still needed: at most '+(pp.maximumRemaining??'Pending')+' E (lower-bound tracking; full-week illustration, tenure unverified).'));const hist=get('history',[]).filter(x=>x.id===report.id);if(hist.length){const details=el('details');details.append(el('summary','Previous weeks (recorded lower bounds)'));for(const h of hist)details.append(el('p',h.cutoff.slice(0,10)+' | Gym '+(h.gym??'Pending')+' | Nerve '+(h.nerve??'Pending')));detailsBox.append(details);}const ev=ocEvidence(report.ocObservations||[],Date.parse(report.previousWeek.start),Date.parse(report.previousWeek.cutoff));detailsBox.append(el('p','Activity log retrieval: '+report.coverage.pages+' pages | '+report.coverage.pagination+' | Log-derived totals are lower bounds until older coverage is complete.'));detailsBox.append(el('p','Last completed week OC samples: '+ev.enrolled+' enrolled / '+ev.notEnrolled+' not enrolled; historical compliance Pending independent verification.'));detailsBox.append(el('p','Playtime this week: '+playLabel(currentPlaytime(report.playtime,Date.parse(report.start)/1000))),el('p','Playtime last completed week: '+playLabel(report.playtime?.previous)),el('p','Explicit non-gym energy this week: '+(report.week?.outsideExplicit??'Pending')+' E (partial; attacks may be missing)'),el('p','OC enrollment evidence this week: '+ocHours(report.ocBackfill?.current)),el('p','OC enrollment evidence last week: '+ocHours(report.ocBackfill?.previous)),el('p','Total E, historical OC, event score and final score: Pending verification'));for(const [label,a,b] of [['This week',report.week,report.attackEvidence?.current],['Last completed week',report.previousWeek?.aggregates,report.attackEvidence?.previous]]){const d=el('details');d.append(el('summary',label+' - energy breakdown'));for(const line of energyEvidenceText(a,b))d.append(el('p',line));for(const c of b?.chainEvidence??[])d.append(el('p','Chain #'+c.id+' ('+c.length+' hits total): your '+c.hits+' hits / '+c.energy+' E; '+c.warOverlap+' E also ranked war.'));detailsBox.append(d);}const scores=el('details');scores.append(el('summary','Performance points breakdown'));for(const [label,a,donor] of [['This week',report.week,report.donator],['Last completed week',report.previousWeek?.aggregates,null]]){scores.append(el('p',label));for(const line of previewLines(reportPreview(report,label==='Last completed week')))scores.append(el('p',line));}detailsBox.append(scores);const exp=el('button','Export report (includes last completed week)');exp.onclick=()=>{if(!report||reportKey!==get('key','')||report.status.startsWith('Cached')){showProgress('Refresh report before exporting.');return;}const blob=new Blob([JSON.stringify(exportReport({...report,eventContext:(()=>{const c=get('eventContext',null);return c?.member===report.id?{...c.event,stackingReference:c.note}:null;})()}),null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='RRR-'+report.id+'-'+report.previousWeek.cutoff.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};detailsBox.append(exp);const copy=el('button','Show shareable text');copy.type='button';copy.onclick=()=>openShareableReport(report);detailsBox.append(copy);hqArmory.sync();for(const d of panel.querySelectorAll('details'))if(opened.has(d.querySelector('summary')?.textContent))d.open=true;}
 function cacheRows(rows,start,end){const map=new Map();for(const x of rows||[]){if(!x||(typeof x.id!=='string'&&!Number.isSafeInteger(x.id))||!Number.isFinite(x.timestamp)||x.timestamp<start||x.timestamp>end)continue;const t=x.details?.title??x.title??'';if(typeof t!=='string')continue;const gym=/^gym train/i.test(t),crime=/^crime\b/i.test(t),od=/^(?:drug overdose|overdose on |overdosed on |stack overdose)/i.test(t);const explicit=number(x.data?.energy_used);const other=!gym&&!crime&&explicit!==null&&explicit>0; if(!gym&&!crime&&!other&&!od)continue;const category=/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';map.set(x.id,{id:x.id,timestamp:x.timestamp,details:{title:od?'Stack overdose':gym?'Gym train':other?'Other energy: '+category:'Crime'},data:od?{}:gym?{energy_used:number(x.data?.energy_used)??number(x.data?.energy)}:other?{energy_used:explicit,attack_id:positiveId(x.data?.attack_id)??positiveId(x.data?.log),defender_id:positiveId(x.data?.defender_id)??positiveId(x.data?.defender?.id)??positiveId(x.data?.defender),attack_code:attackCode(x.data?.attack_code)??attackCode(x.data?.log)}:{nerve:number(x.data?.nerve)}});}return [...map.values()];}
 // Schema 5 stores normalized rows. Normalize only newly fetched overlap; never
 // evict older observations merely because this fetch covers a shorter window.
@@ -3736,7 +4144,7 @@ function mergeCache(c,id,rows,start,end){
  return result;
 }
 function cachePlan(c,id,start,now){return c?.schema===5&&c.id===id&&c.start<=start&&Number.isFinite(c.until)&&c.until>=start&&c.until<=now&&Array.isArray(c.rows)?Math.max(start,c.until-3600):start;}
-async function refresh(manual=false,ocOnly=false){if(busy){if(manual)showProgress(progress+' (already running)');return;}const key=get('key','');if(!key)return;if(ocOnly&&!canPoll(get('lastPoll',null),Date.now(),manual))return;set('lastPoll',Date.now());if(!ocOnly)set('lastFullPoll',Date.now());busy=true;const epoch=generation;if(!ocOnly)showProgress('Checking profile...');try{const p=await api('/user/?selections=profile',key);if(epoch!==generation||key!==get('key',''))return;const faction=Number(p.faction?.faction_id);if(!Number.isSafeInteger(p.player_id)||p.player_id<=0||typeof p.name!=='string'||!p.name.trim()||!Number.isFinite(faction)){showProgress('Profile incomplete; saved report retained.');return;}racing.noteRacingProfile(p.player_id,faction);if(faction!==FACTION){set('status',null);del('sharedHQ');report=null;showProgress('Profile did not match RRR or was incomplete.');renderBadge();if(ocOnly)render();return;}if(report&&(report.id!==p.player_id||reportKey!==key)){del('sharedHQ');report=null;render();}if(!ocOnly)showProgress('Checking organized crime...');let oc='pending';try{oc=ocStatus(await api('/v2/user/organizedcrime',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const observedAt=Date.now();set('status',{faction,oc,available:typeof p.status?.state==='string'&&p.status.state.trim().toLowerCase()==='okay',at:observedAt});set('ocHistory',rememberOC(get('ocHistory',[]),{id:p.player_id,oc,at:observedAt}));renderBadge();if(report&&report.id===p.player_id&&Date.parse(report.start)===windowFor(observedAt).start){report={...currentObservation(report,oc,observedAt),ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id)};set('savedReport',report);archiveScores(report);if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();}if(ocOnly)return;let dailyNerveTarget=null;try{dailyNerveTarget=nerveTarget(await api('/user/?selections=bars',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const asOf=Date.now(),w=windowFor(asOf),prev=priorWindow(asOf);const startSec=Math.floor(prev.start/1000),endSec=Math.floor(asOf/1000),cached=get('logCache',null),scanStart=cachePlan(cached,p.player_id,startSec,endSec),incremental=scanStart>startSec;let logs=[];let pages=0,diagnostic={entries:0,oldest:null,newest:null,gymTitles:0,gymEnergyFields:0,crimeTitles:0,hasPrev:false,gymShapes:[],direction:null},pagination='page limit';try{let next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+Math.floor(asOf/1000);const visited=new Set();let oldestPage=Infinity;diagnostic.direction='timestamp';while(next&&pages<40){showProgress('Reading activity page '+(pages+1)+' of up to 40...');const u=new URL(next,'https://api.torn.com');if(visited.has(u.href)){pagination='timestamp repeated';break;}visited.add(u.href);if(pages)await new Promise(r=>setTimeout(r,1500));if(epoch!==generation||key!==get('key',''))return;const j=await api(u.href,key);if(epoch!==generation||key!==get('key',''))return;if(!Array.isArray(j.log))throw Error('Unknown log response');const timestamps=j.log.map(x=>x?.timestamp).filter(Number.isFinite);const pageOldest=timestamps.length?Math.min(...timestamps):Infinity;if(j.log.length&&timestamps.length!==j.log.length){pagination='missing timestamps';break;}if(pages&&j.log.length&&pageOldest>=oldestPage){pagination='timestamp did not advance';break;}oldestPage=pageOldest;logs.push(...j.log);pages++;diagnostic.hasPrev=Boolean(j._metadata?.links?.prev);if(!j.log.length){pagination='empty older page';break;}if(pageOldest<=scanStart){pagination='requested start reached';break;}if(j.log.length<100&&!diagnostic.hasPrev){pagination='short page; older coverage unconfirmed';break;}next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+pageOldest;}}catch(e){pagination='API or response error';diagnostic.error=/^Torn API error [0-9]+$/.test(e?.message||'')?e.message:['API unavailable','Connection failed','Connection timed out','Unknown log response','Unapproved API endpoint','Unapproved API parameter'].includes(e?.message)?e.message:'Other error';if(!pages)logs=null;}if(epoch!==generation||key!==get('key',''))return;const terminal=['requested start reached','empty older page','short page; older coverage unconfirmed'].includes(pagination);if(!terminal){showProgress('Update incomplete; previous saved report retained. '+pagination);return;}if(logs){diagnostic.energyShapes=[];for(const x of logs){const t=x.details?.title??x.title??'';if(typeof t!=='string'||!(/attack|fight|reviv|hunt|bust/i.test(t)||number(x.data?.energy_used)!==null))continue;const cat=/^gym train/i.test(t)?'gym':/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';const shape={category:cat,type:Number.isInteger(x.log)?x.log:null,fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(diagnostic.energyShapes.length<30&&!diagnostic.energyShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape)))diagnostic.energyShapes.push(shape);}}if(logs&&terminal){const rows=mergeCache(cached,p.player_id,logs,startSec,endSec);set('logCache',{schema:5,id:p.player_id,start:startSec,until:endSec,rows});diagnostic.retainedRows=rows.length;logs=rows.filter(x=>x.timestamp>=startSec);}diagnostic.incremental=incremental;diagnostic.cachedRows=logs?.length??0;diagnostic.outsideEnergy={};for(const x of logs||[]){const t=x.details?.title??'';if(/^Other energy: (attack|revive|hunt|bust|other)$/.test(t)){const k=t.slice(14);const b=diagnostic.outsideEnergy[k]??={count:0,energy:0};b.count++;b.energy+=number(x.data?.energy_used)??0;}}if(logs){diagnostic.entries=logs.length;for(const x of logs){if(Number.isFinite(x?.timestamp)){diagnostic.oldest=diagnostic.oldest===null?x.timestamp:Math.min(diagnostic.oldest,x.timestamp);diagnostic.newest=diagnostic.newest===null?x.timestamp:Math.max(diagnostic.newest,x.timestamp);}const title=x?.details?.title??x?.title??'';if(typeof title==='string'&&/gym|train/i.test(title)){diagnostic.gymTitles++;if((number(x.data?.energy_used)??number(x.data?.energy))!==null)diagnostic.gymEnergyFields++;const shape={type:Number.isInteger(x.log)?x.log:null,trainingTitle:/^gym train/i.test(title),fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(!diagnostic.gymShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape))&&diagnostic.gymShapes.length<12)diagnostic.gymShapes.push(shape);}if(typeof title==='string'&&/^crime\b/i.test(title))diagnostic.crimeTitles++;}}const saved=get('savedReport',null),sameWeek=saved?.id===p.player_id&&saved.start===new Date(w.start).toISOString();let playtime=savedPlay(p.player_id,w.start,saved?.id===p.player_id?mergePlayWindows({},saved,p.player_id,w.start):null),ocBackfill=sameWeek?saved.ocBackfill??null:null,attackEvidence=sameWeek?saved.attackEvidence??null:null,verifiedEvents=sameWeek?saved.verifiedEvents??null:retainEventScores({},saved,p.player_id,w.start),reconciledAt=sameWeek?saved.reconciledAt??null:null;if(saved?.id===p.player_id&&saved.start!==new Date(w.start).toISOString()){archiveScores(saved);del('hqLast');}if(dailyNerveTarget===null&&sameWeek)dailyNerveTarget=saved.dailyNerveTarget??null;reportKey=key;report={playtime,ocBackfill,attackEvidence,verifiedEvents,reconciledAt,schema:'RRR-report-0.18',scoringVersion:7,version:VERSION,source:'member-generated; not independently verified',id:p.player_id,name:p.name,faction,generated:new Date().toISOString(),cutoff:new Date(w.end).toISOString(),start:new Date(w.start).toISOString(),status:'Recorded activity; incomplete log coverage',today:logs?summarize(logs,w.day,asOf):null,week:logs?summarize(logs,w.start,asOf):null,oc,donator:p.donator===1?'active':p.donator===0?'inactive':'pending',score:null,dailyNerveTarget,previousWeek:{start:new Date(prev.start).toISOString(),cutoff:new Date(prev.end).toISOString(),aggregates:logs?summarize(logs,prev.start,prev.end):null},coverage:{pages,maxPages:40,complete:false,pagination,diagnostic,asOf:new Date(asOf).toISOString()},ocObservedAt:new Date(observedAt).toISOString(),eligibleDays:null,ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id&&x.at>=prev.start&&x.at<=asOf),eventIdentifiers:[],pending:['total energy','nerve target','eligible days','event participation','playtime','historical OC compliance','final score']};set('history',remember(get('history',[]),report));if(terminal){set('savedReport',report);archiveScores(report);if(native)await nativeQueue;if(epoch!==generation||key!==get('key',''))return;if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();if(needsReconciliation(saved,p.player_id,w.start,asOf,manual)){void refreshPlaytime(manual);showProgress('Checking organized crime history...');ocBackfill=retainOCBackfill(await readOCHistory(p.player_id,prev,w,key),ocBackfill,w.start);if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill};set('savedReport',report);archiveScores(report);render();showProgress('Checking attack energy evidence...');attackEvidence=await readAttackEvidence(logs,p.player_id,prev,w,key);if(epoch!==generation||key!==get('key',''))return;showProgress('Checking faction event hit coverage...');verifiedEvents=retainEventScores(await readVerifiedEvents(p.player_id,prev,w,key,attackEvidence?.chainList,saved?.id===p.player_id?saved.verifiedEvents:null),saved,p.player_id,w.start);if(epoch!==generation||key!==get('key',''))return;reconciledAt=asOf;}if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill,attackEvidence,verifiedEvents,reconciledAt};set('savedReport',report);set('history',remember(get('history',[]),report));archiveScores(report);void syncHQ(report);}showProgress('Report loaded: '+pages+' pages. '+pagination+(diagnostic.error?' - '+diagnostic.error:''));}catch(e){if(!ocOnly)showProgress('Refresh failed: '+safeError(e));if(epoch===generation&&key===get('key','')){set('status',null);if(ocOnly&&report)report=currentObservation(report,'pending',Date.now());else if(!report||reportKey!==key)report=null;}}finally{busy=false;renderBadge();if(!ocOnly){if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();}else{const line=document.getElementById('rrr-current-oc');if(line){line.textContent='Current OC: '+(report?.oc??'pending');line.dataset.state=report?.oc??'pending';}}if(queued){queued=false;refresh(true);}}}
+async function refresh(manual=false,ocOnly=false){if(busy){if(manual)showProgress(progress+' (already running)');return;}const key=get('key','');if(!key)return;if(ocOnly&&!canPoll(get('lastPoll',null),Date.now(),manual))return;set('lastPoll',Date.now());if(!ocOnly)set('lastFullPoll',Date.now());busy=true;const epoch=generation;if(!ocOnly)showProgress('Checking profile...');try{const p=await api('/user/?selections=profile',key);if(epoch!==generation||key!==get('key',''))return;const faction=Number(p.faction?.faction_id);if(!Number.isSafeInteger(p.player_id)||p.player_id<=0||typeof p.name!=='string'||!p.name.trim()||!Number.isFinite(faction)){showProgress('Profile incomplete; saved report retained.');return;}racing.noteRacingProfile(p.player_id,faction);if(faction!==FACTION){set('status',null);del('sharedHQ');report=null;showProgress('Profile did not match RRR or was incomplete.');renderBadge();if(ocOnly)render();return;}if(report&&(report.id!==p.player_id||reportKey!==key)){del('sharedHQ');report=null;render();}if(!ocOnly)showProgress('Checking organized crime...');let oc='pending';try{oc=ocStatus(await api('/v2/user/organizedcrime',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const observedAt=Date.now();set('status',{id:p.player_id,faction,oc,available:typeof p.status?.state==='string'&&p.status.state.trim().toLowerCase()==='okay',at:observedAt});set('ocHistory',rememberOC(get('ocHistory',[]),{id:p.player_id,oc,at:observedAt}));renderBadge();if(report&&report.id===p.player_id&&Date.parse(report.start)===windowFor(observedAt).start){report={...currentObservation(report,oc,observedAt),ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id)};set('savedReport',report);archiveScores(report);if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();}if(ocOnly)return;let dailyNerveTarget=null;try{dailyNerveTarget=nerveTarget(await api('/user/?selections=bars',key));}catch{}if(epoch!==generation||key!==get('key',''))return;const asOf=Date.now(),w=windowFor(asOf),prev=priorWindow(asOf);const startSec=Math.floor(prev.start/1000),endSec=Math.floor(asOf/1000),cached=get('logCache',null),scanStart=cachePlan(cached,p.player_id,startSec,endSec),incremental=scanStart>startSec;let logs=[];let pages=0,diagnostic={entries:0,oldest:null,newest:null,gymTitles:0,gymEnergyFields:0,crimeTitles:0,hasPrev:false,gymShapes:[],direction:null},pagination='page limit';try{let next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+Math.floor(asOf/1000);const visited=new Set();let oldestPage=Infinity;diagnostic.direction='timestamp';while(next&&pages<40){showProgress('Reading activity page '+(pages+1)+' of up to 40...');const u=new URL(next,'https://api.torn.com');if(visited.has(u.href)){pagination='timestamp repeated';break;}visited.add(u.href);if(pages)await new Promise(r=>setTimeout(r,1500));if(epoch!==generation||key!==get('key',''))return;const j=await api(u.href,key);if(epoch!==generation||key!==get('key',''))return;if(!Array.isArray(j.log))throw Error('Unknown log response');const timestamps=j.log.map(x=>x?.timestamp).filter(Number.isFinite);const pageOldest=timestamps.length?Math.min(...timestamps):Infinity;if(j.log.length&&timestamps.length!==j.log.length){pagination='missing timestamps';break;}if(pages&&j.log.length&&pageOldest>=oldestPage){pagination='timestamp did not advance';break;}oldestPage=pageOldest;logs.push(...j.log);pages++;diagnostic.hasPrev=Boolean(j._metadata?.links?.prev);if(!j.log.length){pagination='empty older page';break;}if(pageOldest<=scanStart){pagination='requested start reached';break;}if(j.log.length<100&&!diagnostic.hasPrev){pagination='short page; older coverage unconfirmed';break;}next='/v2/user/log?limit=100&sort=DESC&from='+scanStart+'&to='+pageOldest;}}catch(e){pagination='API or response error';diagnostic.error=/^Torn API error [0-9]+$/.test(e?.message||'')?e.message:['API unavailable','Connection failed','Connection timed out','Unknown log response','Unapproved API endpoint','Unapproved API parameter'].includes(e?.message)?e.message:'Other error';if(!pages)logs=null;}if(epoch!==generation||key!==get('key',''))return;const terminal=['requested start reached','empty older page','short page; older coverage unconfirmed'].includes(pagination);if(!terminal){showProgress('Update incomplete; previous saved report retained. '+pagination);return;}if(logs){diagnostic.energyShapes=[];for(const x of logs){const t=x.details?.title??x.title??'';if(typeof t!=='string'||!(/attack|fight|reviv|hunt|bust/i.test(t)||number(x.data?.energy_used)!==null))continue;const cat=/^gym train/i.test(t)?'gym':/attack|fight/i.test(t)?'attack':/reviv/i.test(t)?'revive':/hunt/i.test(t)?'hunt':/bust/i.test(t)?'bust':'other';const shape={category:cat,type:Number.isInteger(x.log)?x.log:null,fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(diagnostic.energyShapes.length<30&&!diagnostic.energyShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape)))diagnostic.energyShapes.push(shape);}}if(logs&&terminal){const rows=mergeCache(cached,p.player_id,logs,startSec,endSec);set('logCache',{schema:5,id:p.player_id,start:startSec,until:endSec,rows});diagnostic.retainedRows=rows.length;logs=rows.filter(x=>x.timestamp>=startSec);}diagnostic.incremental=incremental;diagnostic.cachedRows=logs?.length??0;diagnostic.outsideEnergy={};for(const x of logs||[]){const t=x.details?.title??'';if(/^Other energy: (attack|revive|hunt|bust|other)$/.test(t)){const k=t.slice(14);const b=diagnostic.outsideEnergy[k]??={count:0,energy:0};b.count++;b.energy+=number(x.data?.energy_used)??0;}}if(logs){diagnostic.entries=logs.length;for(const x of logs){if(Number.isFinite(x?.timestamp)){diagnostic.oldest=diagnostic.oldest===null?x.timestamp:Math.min(diagnostic.oldest,x.timestamp);diagnostic.newest=diagnostic.newest===null?x.timestamp:Math.max(diagnostic.newest,x.timestamp);}const title=x?.details?.title??x?.title??'';if(typeof title==='string'&&/gym|train/i.test(title)){diagnostic.gymTitles++;if((number(x.data?.energy_used)??number(x.data?.energy))!==null)diagnostic.gymEnergyFields++;const shape={type:Number.isInteger(x.log)?x.log:null,trainingTitle:/^gym train/i.test(title),fields:Object.keys(x.data||{}).filter(k=>/^[a-z_]{1,40}$/i.test(k)).sort()};if(!diagnostic.gymShapes.some(y=>JSON.stringify(y)===JSON.stringify(shape))&&diagnostic.gymShapes.length<12)diagnostic.gymShapes.push(shape);}if(typeof title==='string'&&/^crime\b/i.test(title))diagnostic.crimeTitles++;}}const saved=get('savedReport',null),sameWeek=saved?.id===p.player_id&&saved.start===new Date(w.start).toISOString();let playtime=savedPlay(p.player_id,w.start,saved?.id===p.player_id?mergePlayWindows({},saved,p.player_id,w.start):null),ocBackfill=sameWeek?saved.ocBackfill??null:null,attackEvidence=sameWeek?saved.attackEvidence??null:null,verifiedEvents=sameWeek?saved.verifiedEvents??null:retainEventScores({},saved,p.player_id,w.start),reconciledAt=sameWeek?saved.reconciledAt??null:null;if(saved?.id===p.player_id&&saved.start!==new Date(w.start).toISOString()){archiveScores(saved);del('hqLast');}if(dailyNerveTarget===null&&sameWeek)dailyNerveTarget=saved.dailyNerveTarget??null;reportKey=key;report={playtime,ocBackfill,attackEvidence,verifiedEvents,reconciledAt,schema:'RRR-report-0.18',scoringVersion:7,version:VERSION,source:'member-generated; not independently verified',id:p.player_id,name:p.name,faction,generated:new Date().toISOString(),cutoff:new Date(w.end).toISOString(),start:new Date(w.start).toISOString(),status:'Recorded activity; incomplete log coverage',today:logs?summarize(logs,w.day,asOf):null,week:logs?summarize(logs,w.start,asOf):null,oc,donator:p.donator===1?'active':p.donator===0?'inactive':'pending',score:null,dailyNerveTarget,previousWeek:{start:new Date(prev.start).toISOString(),cutoff:new Date(prev.end).toISOString(),aggregates:logs?summarize(logs,prev.start,prev.end):null},coverage:{pages,maxPages:40,complete:false,pagination,diagnostic,asOf:new Date(asOf).toISOString()},ocObservedAt:new Date(observedAt).toISOString(),eligibleDays:null,ocObservations:get('ocHistory',[]).filter(x=>x.id===p.player_id&&x.at>=prev.start&&x.at<=asOf),eventIdentifiers:[],pending:['total energy','nerve target','eligible days','event participation','playtime','historical OC compliance','final score']};set('history',remember(get('history',[]),report));if(terminal){set('savedReport',report);archiveScores(report);if(native)await nativeQueue;if(epoch!==generation||key!==get('key',''))return;if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();if(needsReconciliation(saved,p.player_id,w.start,asOf,manual)){void refreshPlaytime(manual);showProgress('Checking organized crime history...');ocBackfill=retainOCBackfill(await readOCHistory(p.player_id,prev,w,key),ocBackfill,w.start);if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill};set('savedReport',report);archiveScores(report);render();showProgress('Checking attack energy evidence...');attackEvidence=await readAttackEvidence(logs,p.player_id,prev,w,key);if(epoch!==generation||key!==get('key',''))return;showProgress('Checking faction event hit coverage...');verifiedEvents=retainEventScores(await readVerifiedEvents(p.player_id,prev,w,key,attackEvidence?.chainList,saved?.id===p.player_id?saved.verifiedEvents:null),saved,p.player_id,w.start);if(epoch!==generation||key!==get('key',''))return;reconciledAt=asOf;}if(epoch!==generation||key!==get('key',''))return;report={...report,playtime:savedPlay(p.player_id,w.start,playtime),ocBackfill,attackEvidence,verifiedEvents,reconciledAt};set('savedReport',report);set('history',remember(get('history',[]),report));archiveScores(report);void syncHQ(report);}showProgress('Report loaded: '+pages+' pages. '+pagination+(diagnostic.error?' - '+diagnostic.error:''));}catch(e){if(!ocOnly)showProgress('Refresh failed: '+safeError(e));if(epoch===generation&&key===get('key','')){set('status',null);if(ocOnly&&report)report=currentObservation(report,'pending',Date.now());else if(!report||reportKey!==key)report=null;}}finally{busy=false;renderBadge();if(!ocOnly){if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))render();}else{const line=document.getElementById('rrr-current-oc');if(line){line.textContent='Current OC: '+(report?.oc??'pending');line.dataset.state=report?.oc??'pending';}}if(queued){queued=false;refresh(true);}}}
 function isHQFactionPage(path,search,doc){
 if(!/\/factions\.php$/i.test(path))return false;
 const q=new URLSearchParams(search),step=q.get('step'),id=q.get('ID')||q.get('id');
@@ -4235,24 +4643,27 @@ function mark(e,id){set('racingSeen',{id,start:e.start,name:e.name});}
 function seen(e,id){const d=get('racingSeen',null);return d?.id===id&&d.start===e.start&&d.name===e.name;}
 function raceCapacity(e){const v=e.maxDrivers??100,m=e.minDrivers??2;return Number.isInteger(v)&&v>=2&&v<=100&&Number.isInteger(m)&&m>=1&&m<=6&&m<=v;}
 function raceFee(e){const v=e.fee??0;return Number.isInteger(v)&&v>=0&&v<=100000000;}
+function raceTitle(value){
+ return typeof value==='string'?value.replace(/[\u200B\uFEFF]/g,'').replace(/\s+/g,' ').trim():'';
+}
 function raceRecord(x){const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 if(!x||typeof x.title!=='string'||!x.title.trim()||!int(x.id,1,999999999999)||!int(x.track_id,1,999999)||!int(x.creator_id,1,999999999999)||!['open','in_progress','finished'].includes(x.status)||!int(x.laps,1,100)||typeof x.is_official!=='boolean')return null;
 const p=x.participants,q=x.schedule,r=x.requirements;
 if(!p||!q||!r||!int(p.minimum,1,100)||!int(p.maximum,p.minimum,100)||!int(p.current,0,p.maximum)||!int(q.start,1,9999999999)||!int(q.join_until,1,9999999999)||!(r.car_item_id===null||int(r.car_item_id,1,999999))||typeof r.requires_stock_car!=='boolean'||typeof r.requires_password!=='boolean'||!int(r.join_fee,0,100000000))return null;
-return {id:x.id,title:x.title,track:x.track_id,creator:x.creator_id,status:x.status,laps:x.laps,official:x.is_official,min:p.minimum,max:p.maximum,count:p.current,start:q.start,joinUntil:q.join_until,car:r.car_item_id,stock:r.requires_stock_car,password:r.requires_password,fee:r.join_fee,driverClass:r.driver_class??null,carClass:r.car_class??null};
+return {id:x.id,title:raceTitle(x.title),track:x.track_id,creator:x.creator_id,status:x.status,laps:x.laps,official:x.is_official,min:p.minimum,max:p.maximum,count:p.current,start:q.start,joinUntil:q.join_until,car:r.car_item_id,stock:r.requires_stock_car,password:r.requires_password,fee:r.join_fee,driverClass:r.driver_class??null,carClass:r.car_class??null};
 }
 function raceCatalog(t,c){const build=(a,id,name)=>{if(!Array.isArray(a))throw Error('Catalog unavailable');const m={};for(const x of a)if(Number.isSafeInteger(x?.[id])&&x[id]>0&&typeof x[name]==='string')m[x[name].trim().toLowerCase()]=x[id];return m;};const tracks=build(t?.tracks,'id','title'),cars=build(c?.cars,'car_item_id','car_item_name');if(!Object.keys(tracks).length||!Object.keys(cars).length)throw Error('Catalog unavailable');return {tracks,cars};}
 function raceCompare(e,r,c,trackedStarted=false){const stock=e.car.startsWith('Stock '),carName=e.car.replace(/^Stock /,'').trim().toLowerCase(),track=c?.tracks?.[e.track.trim().toLowerCase()],car=c?.cars?.[carName];const errors=[];
 if(!track||!car)return ['track/car catalog unknown'];
 if(r.official)errors.push('official race');if(r.track!==track)errors.push('track');if(r.car!==car||r.stock!==stock)errors.push('vehicle/stock');if(r.laps!==e.laps)errors.push('laps');if(r.max!==(e.maxDrivers??100)||r.min!==(e.minDrivers??2))errors.push('driver limits');if(r.fee!==(e.fee??0))errors.push('entry fee');if(r.password!==(e.passwordRequired??Boolean(e.password)))errors.push('password required');if(r.start-e.start< -60||r.start-e.start>(trackedStarted&&['in_progress','finished'].includes(r.status)?300:60))errors.push('start time');return errors;}
-function raceDiscovery(e,rows,c,now,partial=false){const candidates=rows.filter(x=>x.title===e.name&&!x.official);if(candidates.length===0)return {state:'unknown',notFound:!partial,note:partial?'Race not found on checked page; more races may exist.':'No joinable match found; absence is not proof no race exists.'};if(candidates.length!==1)return {state:'ambiguous',note:'Multiple races use this title. Verify manually.'};const r=candidates[0],diff=raceCompare(e,r,c);if(diff.length)return {state:'mismatch',note:'Race settings differ: '+diff.join(', '),race:r};if(r.status!=='open'||r.count>=r.max||now>=r.joinUntil)return {state:'unavailable',note:r.count>=r.max?'Matching race is full.':r.status!=='open'?'Matching race has already started or finished.':'Race joining window has closed.',race:r};if(partial)return {state:'partial',note:'Settings match on checked page; uniqueness not confirmed. Verify manually.',race:r};return {state:'matched',note:'Settings match; verify password and join manually.',race:r};}
+function raceDiscovery(e,rows,c,now,partial=false){const candidates=rows.filter(x=>x.title===raceTitle(e.name)&&!x.official);if(candidates.length===0)return {state:'unknown',notFound:!partial,note:partial?'Race not found on checked page; more races may exist.':'No joinable match found; absence is not proof no race exists.'};if(candidates.length!==1)return {state:'ambiguous',note:'Multiple races use this title. Verify manually.'};const r=candidates[0],diff=raceCompare(e,r,c);if(diff.length)return {state:'mismatch',note:'Race settings differ: '+diff.join(', '),race:r};if(r.status!=='open'||r.count>=r.max||now>=r.joinUntil)return {state:'unavailable',note:r.count>=r.max?'Matching race is full.':r.status!=='open'?'Matching race has already started or finished.':'Race joining window has closed.',race:r};if(partial)return {state:'partial',note:'Settings match on checked page; uniqueness not confirmed. Verify manually.',race:r};return {state:'matched',note:'Settings match; verify password and join manually.',race:r};}
 function raceResult(x,rules){const r=raceRecord(x);if(!r||r.official||r.status!=='finished'||!validRules(rules)||!Array.isArray(x.results)||x.results.length===0||x.results.length>r.max)return null;
 const ids=new Set(),places=new Set(),rows=[];const starters=x.results.length;for(const v of x.results){if(!Number.isSafeInteger(v?.driver_id)||v.driver_id<=0||ids.has(v.driver_id))return null;ids.add(v.driver_id);const place=v.position,finish=Number.isSafeInteger(place)&&place>=1&&place<=starters&&v.has_crashed===false&&Number.isFinite(v.race_time)&&v.race_time>0,crash=v.has_crashed===true;if(!finish&&!crash)return null;if(finish&&places.has(place))return null;if(finish)places.add(place);const pts=scoreRace(rules,finish?'finish':'crash',finish?place:null,starters);if(!Number.isFinite(pts))return null;rows.push({id:v.driver_id,place:finish?place:null,points:pts,crash});}
 if(starters!==r.count)return null;return {id:r.id,title:r.title,start:r.start,at:Date.now(),rules:{...rules},rows};}
 function raceStandings(records,month){const m=new Map(),seen=new Set();for(const r of records){if(!r||seen.has(r.id)||!Array.isArray(r.rows)||new Date(r.start*1000).toISOString().slice(0,7)!==month)continue;seen.add(r.id);for(const x of r.rows){const a=m.get(x.id)||{id:x.id,points:0,races:0,places:[0,0,0,0,0]};a.points+=x.points;a.races++;if(x.place>=1&&x.place<=5)a.places[x.place-1]++;m.set(x.id,a);}}const cmp=(a,b)=>b.points-a.points||a.places.reduce((d,n,i)=>d||b.places[i]-n,0);const list=[...m.values()].sort((a,b)=>cmp(a,b)||a.id-b.id);let rank=0;return list.map((a,i)=>{if(i===0||cmp(a,list[i-1])!==0)rank=i+1;return {...a,rank};});}
 function raceStore(id){const saved=get('racingResults',null);return saved?.id===id&&Array.isArray(saved.records)?saved.records:[];}
 // Owner-only local result queue. Dates/settings are revalidated against the saved schedule.
-const raceWatchDelay=300000,raceWatchLifetime=48*3600000;
+const raceWatchDelay=300000,raceWatchLifetime=7*86400000;
 let raceWatchBusy=false,watchDraft=null;
 function raceData(id){const v=get('racingResults',null);return v?.id===id?{...v,records:Array.isArray(v.records)?v.records:[],watches:Array.isArray(v.watches)?v.watches:[]}:{id,records:[],watches:[]};}
 function raceWatches(id){return raceData(id).watches;}
@@ -4267,7 +4678,16 @@ function trackRaceResult(id,e,rid){
  if(data.records.some(r=>r.title===e.name&&r.id!==rid))return 'A different result already exists for this title. Review manually.';
  const existing=data.watches.find(x=>x.start===w.start&&x.name===w.name);
  if(existing){
-  if(existing.raceId===rid&&existing.fingerprint===w.fingerprint)return 'Result already tracked.';
+  if(existing.raceId===rid&&existing.fingerprint===w.fingerprint){
+   if(w.autoRules&&!existing.autoRules&&existing.state==='scheduled'){
+    existing.autoRules=w.autoRules;set('racingResults',data);
+   }
+   return 'Result already tracked.';
+  }
+  if(existing.fingerprint===w.fingerprint&&['pending','scheduled'].includes(existing.state)){
+   existing.checkHistory=true;set('racingResults',data);
+   return 'Multiple lobbies tracked for this event. HQ will check for a finished result.';
+  }
   if(existing.state!=='review'){data.watches=data.watches.map(x=>x===existing?{...x,state:'review',note:'Race ID or schedule changed. Review replacement manually.'}:x);set('racingResults',data);}
   return 'Conflicting race ID or schedule. Review manually.';
  }
@@ -4292,7 +4712,7 @@ function evaluateWatchedRace(w,e,response,c,rules){
  const meta=raceRecord(response);
  if(!meta||meta.id!==w.raceId)return {state:'pending',note:'Race details unavailable.'};
  // Torn can report the actual start after a short delay. Only a tracked race ID uses the bounded late-start allowance.
- const differences=raceCompare(e,meta,c,true);if(meta.title!==e.name)differences.unshift('title');
+ const differences=raceCompare(e,meta,c,true);if(meta.title!==raceTitle(e.name))differences.unshift('title');
  if(differences.length){const details=differences.map(k=>{
   if(k==='title')return 'title: expected '+e.name+'; returned '+meta.title;
   if(k==='track')return 'track ID: expected '+c?.tracks?.[e.track.trim().toLowerCase()]+'; returned '+meta.track;
@@ -4304,10 +4724,11 @@ function evaluateWatchedRace(w,e,response,c,rules){
   if(k==='start time')return 'start time: expected '+new Date(e.start*1000).toISOString()+'; returned '+new Date(meta.start*1000).toISOString();
   return k;
  });return {state:'review',note:'Settings differ: '+details.join(' | ')+'. No result imported.'};}
+ if(meta.count<meta.min)return {state:'pending',note:'Too few drivers. Checking for a finished league lobby.'};
  if(meta.status!=='finished')return {state:'pending',note:'Race has not finished.'};
  const record=raceResult(response,rules);
  // Anchor league results to the verified scheduled event for scoring/month matching; preserve actual Torn start separately.
- return record?{record:{...record,actualStart:record.start,start:e.start}}:{state:'pending',note:'Finished race result is not complete yet.'};
+ return record?{record:{...record,title:e.name,actualStart:record.start,start:e.start}}:{state:'pending',note:'Finished race result is not complete yet.'};
 }
 // Only new watches tied to a published league schedule may write to shared standings.
 function autoRaceMatch(snap,w,r){
@@ -4317,14 +4738,20 @@ function autoRaceMatch(snap,w,r){
  const x=hits[0];
  return hits.length===1&&x.id===r.id&&x.eventKey===key&&x.title===w.name&&x.start===w.start&&JSON.stringify(x.rules)===w.autoRules&&historyRowsMatch(x.rows,r.rows)?'same':'conflict';
 }
+function writeVerifiedRace(id,month,w,r,revision){
+ return sharedWrite(id,month,{action:'publishResult',eventKey:w.start+'|'+w.name,raceId:r.id,
+    start:r.start,title:r.title,rows:r.rows.map(({id,place,crash})=>({id,place,crash})),names:knownRaceNames(id,[r])},revision);
+}
 async function publishWatchedRace(id,w,r,active,token){
  const month=sharedMonthAt(w.start),review=note=>patchRaceWatch(id,w,{state:'review',note});
  const stillQueued=()=>active()&&id===HQ_OWNER&&localRaceIdentity()===id&&token&&get('hqToken','')===token&&
   raceWatches(id).some(x=>x.state==='pending'&&x.raceId===w.raceId&&x.fingerprint===w.fingerprint&&x.autoRules===w.autoRules);
+ let stage='Reading shared standings';
  try{
-  if(!stillQueued()||document.hidden||!isRacePage())return;
+  if(!stillQueued()||document.hidden||(!prefs(id).enabled&&!isRacePage()))return;
   const snap=await sharedRead(id,month,true);
-  if(!stillQueued()||document.hidden||!isRacePage())return;
+  if(!stillQueued()||document.hidden||(!prefs(id).enabled&&!isRacePage()))return;
+  stage='Verifying schedule and points';
   const events=snap.events.filter(e=>e.name===w.name&&e.kind==='league'),e=events[0];
   if(snap.scope!=='leader'||!snap.revision||events.length!==1||raceFingerprint(e)!==w.fingerprint||
      JSON.stringify(e.rules)!==w.autoRules||JSON.stringify(r.rules)!==w.autoRules||
@@ -4335,57 +4762,230 @@ async function publishWatchedRace(id,w,r,active,token){
   const match=autoRaceMatch(snap,w,r);
   if(match==='conflict')return review('Conflicting shared result. Check standings manually.');
   if(match==='missing'){
-   const saved=await sharedWrite(id,month,{action:'publishResult',eventKey:w.start+'|'+w.name,raceId:r.id,
-    start:r.start,title:r.title,rows:r.rows.map(({id,place,crash})=>({id,place,crash})),names:knownRaceNames(id,[r])},snap.revision);
+   stage='Publishing result';
+   const saved=await writeVerifiedRace(id,month,w,r,snap.revision);
    if(!stillQueued())return;
+   stage='Verifying published standings';
    if(autoRaceMatch(saved,w,r)!=='same')return review('Could not verify published points. Check standings.');
   }
   patchRaceWatch(id,w,{},r);
  }catch(err){
   if(!stillQueued())return;
-  if(/HTTP (400|401|403|409)/.test(err.message||''))return review('Sharing blocked. Check schedule and standings.');
-  patchRaceWatch(id,w,{state:'pending',note:'Sharing unconfirmed. Will check standings before retrying.'});
+  if(/HTTP (400|401|403|409)/.test(err.message||''))return review(raceStepFailure(stage,err)+' Review the shared standings.');
+  patchRaceWatch(id,w,{state:'pending',note:raceStepFailure(stage,err)+' HQ will recheck standings before retrying.'});
  }
+}
+// A shared schedule retains the scoring revision assigned before the start.
+// Look up one missing slot at a time, then verify the ID via the normal watcher.
+let recoveryAt=0;
+// Recheck a saved single race against Torn before sharing it. Never replace local history.
+function localRaceCandidate(data,e,snap){
+ const matches=data.records.filter(r=>r.title===e.name||r.start===e.start);
+ if(!matches.length)return {};
+ const r=matches[0];
+ if(matches.length!==1||r.title!==e.name||!Number.isSafeInteger(r.id)||r.id<=0||r.id>999999999999||
+    !Number.isSafeInteger(r.start)||r.start<e.start-60||r.start>e.start+300||r.historicalBackfill||r.sourceRaceIds||
+    data.records.some(x=>x!==r&&x.id===r.id)||data.watches.some(x=>x.raceId===r.id)||
+    snap.results.some(x=>x.id===r.id||x.sourceRaceIds?.includes(r.id)))
+  return {error:'Local race identity conflict. Check by ID.'};
+ if(!validRules(r.rules)||!Object.keys(defaultRules()).every(k=>e.rules?.[k]===r.rules[k])||
+    !Array.isArray(r.rows)||r.rows.length<e.minDrivers||r.rows.length>e.maxDrivers)
+  return {error:'Check local scoring rules and driver count.'};
+ return {local:r};
+}
+async function publishLocalRace(id,gap,c,key,active,defer){
+ const {e,local:r,snap}=gap,stamp=JSON.stringify(r);
+ const w={raceId:r.id,start:e.start,name:e.name,fingerprint:raceFingerprint(e),autoRules:JSON.stringify(e.rules)};
+ const unchanged=()=>active()&&JSON.stringify(raceGaps(id,snap.month).find(x=>x.e.start===e.start&&x.canCheck)?.local)===stamp;
+ const detail=await api('/v2/racing/'+r.id+'/race',key);
+ if(!unchanged())return;
+ const verified=evaluateWatchedRace(w,e,detail.race,c,e.rules);
+ if(!verified.record)return defer(verified.note,verified.state==='pending'?raceWatchDelay:1800000);
+ const result=verified.record;
+ if(!historyRowsMatch(result.rows,r.rows)||(r.start!==e.start&&r.start!==result.actualStart)||
+    (r.actualStart!=null&&r.actualStart!==result.actualStart))
+  return defer('Local results differ from Torn. Check the race by ID.');
+ const fresh=await sharedRead(id,snap.month,true);
+ if(!unchanged()||!fresh||fresh.scope!=='leader'||!fresh.revision)return;
+ const matched=watchEvent(id,w);
+ if(!matched?.shared||matched.rulesRevision!==e.rulesRevision||JSON.stringify(matched.rules)!==w.autoRules||
+    fresh.events.filter(x=>x.name===e.name).length!==1||autoRaceMatch(fresh,w,result)!=='missing')
+  return defer('Schedule or scoring changed. Check manually.');
+ // Reserve the retry before the write. A lost response must trigger another shared read first.
+ defer('Sharing unconfirmed. Will recheck standings.',raceWatchDelay);
+ const saved=await writeVerifiedRace(id,snap.month,w,result,fresh.revision);
+ if(!active())return;
+ const data=raceData(id),attempt=data.recovery?.[e.start];
+ if(!attempt||attempt.paused)return;
+ if(autoRaceMatch(saved,w,result)==='same')delete data.recovery[e.start];
+ else data.recovery[e.start]={...attempt,note:'Shared points unconfirmed. Check standings.'};
+ set('racingResults',data);
+}
+function raceGaps(id,month){
+ if(id!==HQ_OWNER||!isHQLeader(id))return [];
+ const now=Date.now(),data=raceData(id),out=[];
+ for(const e of scheduledEvents(id)){
+  const m=sharedMonthAt(e.start),snap=sharedFresh(id,m)?.data;
+  if(!e.shared||e.kind!=='league'||(month&&m!==month)||snap?.scope!=='leader'||!snap.revision||
+     e.start*1000+raceWatchDelay>now||now-e.start*1000>raceWatchLifetime||
+     snap.results.some(r=>r.title===e.name||r.start===e.start||r.eventKey===e.start+'|'+e.name))continue;
+  const w=data.watches.find(x=>x.name===e.name||x.start===e.start),prior=data.recovery?.[e.start];
+  const {local,error}=localRaceCandidate(data,e,snap);
+  const blocked=w?raceWatchNote(w,now):error?error:
+    prior?.paused?'Tracking removed. Check by ID.':!positiveId(e.rulesRevision)||e.rulesRevision>snap.revision||!validRules(e.rules)?'Scoring revision unavailable. Check by ID.':'';
+  out.push({e,snap,local,canCheck:!blocked&&!(prior?.nextAt>now),note:blocked||prior?.note||(local?'Local result awaiting automatic verification.':'Waiting for history check.')});
+ }
+ return out.sort((a,b)=>a.e.start-b.e.start);
+}
+function showRaceGaps(body,id,month){
+ const cache=sharedFresh(id,month||sharedMonthAt(Math.floor(Date.now()/1000)));
+ if(!cache||cache.data.scope!=='leader')body.append(el('small','Waiting for verified shared schedule.'));
+ else if(!cache.data.events.some(e=>e.kind==='league'))body.append(el('small','No shared league schedule for this month. Check results by ID.'));
+ const gaps=raceGaps(id,month);if(!gaps.length)return;
+ const box=el('details');box.append(el('summary',gaps.length+' recent scheduled race'+(gaps.length===1?'':'s')+' without shared results'));
+ for(const {e,note} of gaps)box.append(el('p',e.name+' · '+e.track+' · '+note));
+ body.append(box);
+}
+// Confirmed from the two Torn race logs. Only the 15-driver lobby completed.
+function uptownResult(e){
+ return e.name==='R3 league 26-12-25'&&e.track==='Uptown'&&e.start===Date.UTC(2026,11,25,1)/1000?22128739:null;
+}
+async function finishedHistoryId(e,c,key){
+ const from=Math.floor(e.start/86400)*86400-1;
+ const res=await api('/v2/user/races?limit=100&from='+from+'&to='+(from+86400),key);
+ if(!Array.isArray(res.races)||res.races.length>=100||res._metadata?.links?.next||res._metadata?.links?.prev)
+  return {note:'Incomplete race history. Will recheck.'};
+ const ids=new Set();
+ for(const row of res.races){
+  if(raceTitle(row?.title)!==raceTitle(e.name))continue;
+  const meta=raceRecord(row);
+  if(!meta)return {note:'Incomplete details for a matching lobby. Will recheck.'};
+  if(meta.status==='finished'&&meta.count>=meta.min&&!raceCompare(e,meta,c,true).length)ids.add(meta.id);
+ }
+ if(ids.size===1)return {id:[...ids][0]};
+ return {note:ids.size?'Multiple eligible finishes. Review the heats before scoring.':'No eligible finish in race history yet.',ambiguous:ids.size>1};
+}
+async function recoverRace(id){
+ const now=Date.now(),token=get('hqToken',''),epoch=generation,key=get('key','');
+ const active=()=>id===HQ_OWNER&&identity()===id&&localRaceIdentity()===id&&isHQLeader(id)&&!document.hidden&&(prefs(id).enabled||isRacePage())&&
+  epoch===generation&&token&&get('hqToken','')===token&&key&&key===get('key','');
+ if(!active()||raceWatchBusy||queryBusy||now<recoveryAt)return;
+ const gap=raceGaps(id).find(x=>x.canCheck);if(!gap)return;
+ const {e,snap}=gap;
+ const current=()=>active()&&(gap.local||sharedFresh(id,snap.month)?.data===snap)&&raceGaps(id).some(x=>x.e.start===e.start&&x.canCheck&&JSON.stringify(x.local)===JSON.stringify(gap.local));
+ function defer(note,delay=1800000){
+  if(!current())return;
+  const data=raceData(id);
+  data.recovery=Object.fromEntries(Object.entries(data.recovery||{}).filter(([t])=>Number(t)*1000>=now-raceWatchLifetime));
+  data.recovery[e.start]={note,nextAt:now+delay};set('racingResults',data);
+ }
+ raceWatchBusy=true;recoveryAt=now+15000;
+ try{
+  let c=get('racingCatalog',null);
+  if(c?.id!==id||!c.tracks||!c.cars||!(now-c.at<7*DAY)){
+   const tracks=await api('/v2/racing/tracks',key);if(!current())return;
+   const cars=await api('/v2/racing/cars',key);if(!current())return;
+   c={id,at:now,...raceCatalog(tracks,cars)};set('racingCatalog',c);
+  }
+  if(gap.local)return await publishLocalRace(id,gap,c,key,active,defer);
+  const candidate=uptownResult(e)?{id:uptownResult(e)}:await finishedHistoryId(e,c,key);
+  if(!current())return;
+  if(!candidate.id)return defer(candidate.note);
+  const rid=candidate.id,data=raceData(id);
+  if(!Number.isSafeInteger(rid)||rid<=0||rid>999999999999||data.watches.some(w=>w.raceId===rid)||data.records.some(r=>r.id===rid)||snap.results.some(r=>r.id===rid||r.sourceRaceIds?.includes(rid)))
+   return defer('Race ID unavailable or already used. Check manually.');
+  const resDetail=await api('/v2/racing/'+rid+'/race',key);if(!current())return;
+  const w={raceId:rid,start:e.start,name:e.name,fingerprint:raceFingerprint(e),autoRules:JSON.stringify(e.rules),state:'pending',nextAt:now+1800000};
+  const outcome=evaluateWatchedRace(w,e,resDetail.race,c,e.rules);
+  if(!outcome.record)return defer(outcome.note,outcome.state==='pending'?raceWatchDelay:1800000);
+  if(!outcome.record.rows.some(x=>x.id===id)||!watchEvent(id,w))return defer('Owner participation or schedule unverified. Check by ID.');
+  const latest=raceData(id);
+  if(latest.watches.length>=60||latest.watches.some(x=>x.raceId===rid)||latest.records.some(x=>x.id===rid))return defer('Check queue and local results.');
+  latest.watches.push(w);set('racingResults',latest);
+  await publishWatchedRace(id,w,outcome.record,active,token);
+ }catch{defer('History check unavailable. Will retry.',raceWatchDelay);}
+ finally{raceWatchBusy=false;panelStamp='';if(active()&&isRacePage())renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}
+}
+function raceStepFailure(stage,error){
+ const reason=String(error?.message||'');
+ const safe=reason.match(/^(?:HTTP \d{3}|Torn API error \d+|Connection timed out|Network error|API unavailable)$/i);
+ return stage+' failed'+(safe?' ('+safe[0]+')':'')+'.';
 }
 async function pollRaceWatch(id,retryId=null){
- if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage())return;
- const now=Date.now(),w=retryId===null?nextRaceWatch(id,now):raceWatches(id).find(x=>x.raceId===retryId&&['scheduled','pending'].includes(x.state)&&x.start*1000+raceWatchDelay<=now&&x.start*1000+raceWatchLifetime>=now),event=w?watchEvent(id,w):null,rules=event?.rules||league(id).rules,c=get('racingCatalog',null);
- // On page load the shared month may still be in flight. Never substitute a local draft.
- if(w?.autoRules&&!retryId&&(!event?.shared||!sharedFresh(id,sharedMonthAt(w.start)))){
-  const m=sharedMonthAt(w.start);
-  if(!sharedFresh(id,m)){
-   if(!sharedRaceAccess(id))return;
-   raceWatchBusy=true;
-   let loaded;
-   try{loaded=await sharedRead(id,m);}catch{return;}finally{raceWatchBusy=false;}
-   if(loaded&&sharedFresh(id,m))return pollRaceWatch(id);
-   return;
-  }
-  patchRaceWatch(id,w,{state:'review',note:'Shared race changed. Check manually.'});panelStamp='';return;
+ if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||document.hidden)return;
+ // Wake the previously queued empty Uptown lobby once on upgrade, including old review states.
+ const saved=raceData(id);
+ const stale=saved.watches.find(x=>x.raceId===22140767&&x.name==='R3 league 26-12-25'&&
+  x.start===Date.UTC(2026,11,25,1)/1000&&x.uptownRepair!==158);
+ if(stale){
+  Object.assign(stale,{uptownRepair:158,state:'pending',nextAt:0});
+  set('racingResults',saved);
  }
- if(!w||!validRules(rules)||c?.id!==id||!c.tracks||!c.cars)return;
- const e=watchEvent(id,w);if(!e){patchRaceWatch(id,w,{state:'review',note:'Saved schedule changed. Review manually.'});panelStamp='';return;}
- const key=get('key',''),epoch=generation,watchToken=get('hqToken',''),ruleStamp=JSON.stringify(rules),active=()=>identity()===id&&get('key','')===key&&generation===epoch&&isHQLeader(id)&&(prefs(id).enabled||isRacePage());
- raceWatchBusy=true;patchRaceWatch(id,w,{state:'pending',nextAt:now+(now-w.start*1000>7200000?1800000:raceWatchDelay),note:'Waiting for complete result.'});
+ const now=Date.now(),w=retryId===null?nextRaceWatch(id,now):raceWatches(id).find(x=>x.raceId===retryId);
+ if(!w)return retryId===null?recoverRace(id):undefined;
+ if(!['scheduled','pending'].includes(w.state)||now<w.start*1000+raceWatchDelay||now>w.start*1000+raceWatchLifetime)return;
+ const key=get('key',''),epoch=generation,token=get('hqToken','');
+ const active=()=>identity()===id&&get('key','')===key&&generation===epoch&&isHQLeader(id)&&(prefs(id).enabled||isRacePage());
+ let stage='Reading shared schedule';
+ raceWatchBusy=true;
  try{
-  const res=await api('/v2/racing/'+w.raceId+'/race',key);
+  patchRaceWatch(id,w,{state:'pending',nextAt:now+(now-w.start*1000>7200000?1800000:raceWatchDelay),note:'Checking race #'+w.raceId+'.'});
+  const month=sharedMonthAt(w.start);
+  if((w.autoRules||w.uptownRepair)&&!sharedFresh(id,month)){
+   if(!sharedRaceAccess(id)||!await sharedRead(id,month)||!sharedFresh(id,month))throw Error();
+   if(!active())return;
+  }
+  const event=watchEvent(id,w),rules=event?.rules||league(id).rules;
+  if(!event||w.autoRules&&(!event.shared||JSON.stringify(rules)!==w.autoRules))
+   return patchRaceWatch(id,w,{state:'review',note:'Schedule verification failed. Check the shared event and its scoring rules.'});
+  const catalog=get('racingCatalog',null);
+  if(!validRules(rules)||catalog?.id!==id||!catalog.tracks||!catalog.cars)
+   return patchRaceWatch(id,w,{state:'pending',note:'Comparison setup incomplete. Check saved rules and load the race catalog.'});
+  const confirmed=uptownResult(event);
+  let rid=confirmed||w.raceId;
+  if(!confirmed&&w.checkHistory){
+   stage='Checking finished race history';
+   const candidate=await finishedHistoryId(event,catalog,key);
+   if(!active())return;
+   if(candidate.ambiguous)return patchRaceWatch(id,w,{state:'review',note:candidate.note});
+   rid=candidate.id||w.raceId;
+  }
+  stage='Fetching Torn race #'+rid;
+  const res=await api('/v2/racing/'+rid+'/race',key);
   if(!active())return;
-  const current=watchEvent(id,w);if(!current){patchRaceWatch(id,w,{state:'review',note:'Saved schedule changed. Review manually.'});return;}
-  if(JSON.stringify(current.rules||league(id).rules)!==ruleStamp)return;
-  const outcome=evaluateWatchedRace(w,current,res.race,c,rules);
-  if(outcome.record&&w.autoRules&&retryId===null){
-   await publishWatchedRace(id,w,outcome.record,active,watchToken);return;
+  stage='Checking race details and scoring';
+  const current=watchEvent(id,w);
+  if(!current||JSON.stringify(current.rules||league(id).rules)!==JSON.stringify(rules))
+   return patchRaceWatch(id,w,{state:'review',note:'Schedule or scoring changed during the check. Review the event.'});
+  const checked={...w,raceId:rid};
+  const outcome=evaluateWatchedRace(checked,current,res.race,catalog,rules);
+  if(outcome.record&&rid!==w.raceId){
+   const data=raceData(id),index=data.watches.findIndex(x=>x.raceId===w.raceId&&x.fingerprint===w.fingerprint&&x.state==='pending');
+   if(index<0)return;
+   if(data.watches.some(x=>x.raceId===rid)||data.records.some(x=>x.title===w.name||x.id===rid))
+    return patchRaceWatch(id,w,{state:'review',note:'Finished result already tracked or imported. Check standings.'});
+   if(confirmed&&current.shared&&validRules(current.rules))checked.autoRules=JSON.stringify(current.rules);
+   checked.state='pending';checked.nextAt=data.watches[index].nextAt;checked.checkHistory=false;
+   data.watches[index]=checked;set('racingResults',data);
+   if(checked.autoRules)return await publishWatchedRace(id,checked,outcome.record,active,token);
+   return patchRaceWatch(id,checked,{state:'ready',record:outcome.record,note:'Finished replacement verified. Review points before importing.'});
+  }
+  if(outcome.state==='pending')outcome.checkHistory=true;
+  if(outcome.record&&w.autoRules){
+   await publishWatchedRace(id,w,outcome.record,active,token);return;
   }
   patchRaceWatch(id,w,outcome.record?{state:'ready',note:'Complete result collected. Review eligibility and points before importing.',record:outcome.record}:outcome);
- }catch{if(active())patchRaceWatch(id,w,{state:'pending',note:'Result request unavailable. Will retry.'});}
+ }catch(error){if(active())patchRaceWatch(id,w,{state:'pending',checkHistory:w.checkHistory||error?.message==='Torn API error 20',note:raceStepFailure(stage,error)+' Will retry.'});}
  finally{raceWatchBusy=false;if(active()&&isRacePage()&&!document.hidden){panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}}
 }
-function retryRaceWatch(id,raceId){ 
- if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage())return false;
- const data=raceData(id),w=data.watches.find(x=>x.raceId===raceId&&x.state==='review'),now=Date.now(),c=get('racingCatalog',null);
- if(!w||!positiveId(w.raceId)||w.start*1000+raceWatchDelay>now||w.start*1000+raceWatchLifetime<now||data.records.some(r=>r.id===raceId))return false;
- const e=watchEvent(id,w);if(!e||!validRules(e.rules||league(id).rules)||c?.id!==id||!c.tracks||!c.cars)return false;
- data.watches=data.watches.map(x=>x===w?{...x,state:'scheduled',autoRules:null,nextAt:now,note:'Rechecking verified race settings.'}:x);set('racingResults',data);
+function retryRaceWatch(id,raceId){
+ if(raceWatchBusy||queryBusy||id!==HQ_OWNER||identity()!==id||!isHQLeader(id)||document.hidden||!isRacePage())return false;
+ const data=raceData(id),w=data.watches.find(x=>x.raceId===raceId),now=Date.now();
+ if(!w||!['pending','scheduled','review'].includes(w.state)||!positiveId(raceId)||w.start*1000+raceWatchDelay>now||w.start*1000+raceWatchLifetime<now||data.records.some(r=>r.id===raceId))return false;
+ if(w.state==='review'){
+  data.watches=data.watches.map(x=>x===w?{...x,state:'scheduled',nextAt:now}:x);
+  set('racingResults',data);
+ }
  void pollRaceWatch(id,raceId);return true;
 }
 function knownRaceNames(id,records){const known=raceNames(id);return Object.fromEntries([...new Set(records.flatMap(r=>r.rows.map(x=>x.id)))].filter(x=>known.has(x)).map(x=>[x,known.get(x)]));}
@@ -4544,30 +5144,24 @@ function findRaceButton(id,e,s){const b=el('button','Find exact race'),status=el
 const FILL_INTENT='rrr.leagueFill.v1';let fillFloat=null,fillTimer=null;
 function endFloat(){fillFloat?.remove();fillFloat=null;clearTimeout(fillTimer);fillTimer=null;try{sessionStorage.removeItem(FILL_INTENT);}catch{}}
 function armFloat(id,e,s){if(!leagueEvent(e))return;endFloat();try{sessionStorage.setItem(FILL_INTENT,JSON.stringify({id,key:s.key,fingerprint:s.fingerprint,at:s.at,state:'unknown',notFound:true}));}catch{}}
-function fillRoute(){
- const q=new URLSearchParams(location.search);
- return isRacePage()&&(!q.has('tab')||q.get('tab')==='customrace')&&(!q.has('section')||q.get('section')==='createCustomRace');
-}
 function checkFloat(){
  let p;try{p=JSON.parse(sessionStorage.getItem(FILL_INTENT)||'null');}catch{return;}
  if(!p){fillFloat?.remove();fillFloat=null;return;}
  const id=identity(),e=id&&upcoming(id,Math.floor(Date.now()/1000)),form=nativeRaceForm();
- if(Date.now()-p.at>=300000||!fillRoute()||(id&&id!==p.id)||(fillFloat&&!form&&!document.hidden)){endFloat();return;}
+ if(Date.now()-p.at>=300000||!isRacePage()||(id&&id!==p.id)){endFloat();return;}
  if(document.hidden||!id||!e||!form){fillFloat?.remove();fillFloat=null;return;}
  if(!leagueEvent(e)||!canPrepareRace(id,e,p,Date.now())||(discovery?.key===p.key&&discovery.at>=p.at&&!canPrepareRace(id,e,discovery,Date.now()))){endFloat();return;}
- if(fillFloat?.isConnected&&fillFloat.boundForm===form)return;
- fillFloat?.remove();
+ if(fillFloat?.isConnected)return;
  const box=el('aside'),fill=el('button','Fill race details'),close=el('button','Dismiss'),note=el('small',e.name);
  box.style.cssText='position:fixed;z-index:9999;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;gap:8px;max-width:86vw;background:#211d20;color:white;border:2px solid #ec405b;border-radius:12px;padding:14px;text-align:center';
  fill.type=close.type='button';fill.style.cssText='min-height:44px;background:#9b223a;color:white;font-weight:bold';close.onclick=endFloat;
  fill.onclick=()=>{const current=identity()===id&&upcoming(id,Math.floor(Date.now()/1000));
- let active=false;try{active=sessionStorage.getItem(FILL_INTENT)===JSON.stringify(p);}catch{}
- if(!active||fillFloat!==box||!box.isConnected||!current||!leagueEvent(current)||document.hidden||!fillRoute()||queryBusy||nativeRaceForm()!==form||!canPrepareRace(id,current,p,Date.now())||(discovery?.key===p.key&&discovery.at>=p.at&&!canPrepareRace(id,current,discovery,Date.now()))){note.textContent='Race or form changed. Recheck the race.';return;}
+ if(document.hidden||!isRacePage()||queryBusy||nativeRaceForm()!==form||!canPrepareRace(id,current,p,Date.now())||(discovery?.key===p.key&&discovery.at>=p.at&&!canPrepareRace(id,current,discovery,Date.now()))){note.textContent='Race or form changed. Recheck the race.';return;}
  try{const basic=fillRaceBasics(form,current),result=basic.startsWith('Basic details filled.')?fillRaceExtras(form,current):basic;
  if(result.startsWith('All race settings filled.'))endFloat();else note.textContent=result;}catch{note.textContent='Review the native fields before retrying.';}};
- box.boundForm=form;box.append(note,fill,close);fillFloat=box;document.body.append(box);
+ box.append(note,fill,close);fillFloat=box;document.body.append(box);
 }
-function watchFloat(){clearTimeout(fillTimer);checkFloat();try{if(sessionStorage.getItem(FILL_INTENT)&&!document.hidden)fillTimer=setTimeout(watchFloat,fillFloat?2000:500);}catch{}}
+function watchFloat(){clearTimeout(fillTimer);checkFloat();try{if(sessionStorage.getItem(FILL_INTENT)&&!fillFloat&&!document.hidden)fillTimer=setTimeout(watchFloat,500);}catch{}}
 function nativeRaceForm(){try{const f=document.getElementById('createCustomRace');return f&&f.isConnected&&f.getClientRects().length?f:null;}catch{return null;}}
 function fillRaceBasics(form,e){
  if(!valid(e)||e.name.length>25||e.password.length>25)return 'Check race name and passcode limits. No fields changed.';
@@ -4649,6 +5243,10 @@ async function sharedWrite(id,m,p,revision){
 function refreshSharedRacing(){
  const id=sharedActor();if(!id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!safeBadgeLocation(location.pathname,location.search)||!sharedRaceAccess(id))return;
  const now=new Date(Date.now()),current=now.toISOString().slice(0,7),next=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)).toISOString().slice(0,7);
+ if(id===HQ_OWNER&&isHQLeader(id)&&isRacePage()&&now.getUTCDate()<=7){
+  const prior=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1)).toISOString().slice(0,7);
+  if(!sharedFresh(id,prior))void sharedRead(id,prior).catch(()=>{});
+ }
  void sharedRead(id,current).then(r=>r?sharedRead(id,next):null).then(()=>{if(racingIdentity()===id&&isRacePage())renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}).catch(()=>{});
 }
 function scheduledEvents(id){
@@ -4903,7 +5501,7 @@ function renderRacePage(id,e){
    if(queryBusy){const busy=raceViewButton('Checking race...',()=>{},true);busy.disabled=true;actions.append(busy);}
    else if(locate){const [find,findStatus]=findRaceButton(id,e,s);find.textContent='Find league race';if(e.kind==='oneOff')find.textContent='Find race';actions.append(find,findStatus);}
    else if(prepare&&nativeForm){const fill=el('button','Fill race details'),status=el('small','Fills scheduled settings. Review every field before starting. No race is created.');fill.type='button';fill.className='rrr-race-primary';fill.onclick=()=>{try{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||nativeRaceForm()!==nativeForm||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){status.textContent='Race check or form changed. Check race again before filling.';return;}const current=upcoming(id,Math.floor(Date.now()/1000)),basic=fillRaceBasics(nativeForm,current);status.textContent=basic.startsWith('Basic details filled.')?fillRaceExtras(nativeForm,current):basic;}catch{status.textContent='Form filling interrupted. Review all fields manually.';}};actions.append(fill,status);}
-   else if(prepare){const create=racingLink();create.textContent='Prepare race';create.href=CREATE_URL;create.className='rrr-race-primary';create.onclick=ev=>{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){ev.preventDefault();panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}else {armFloat(id,e,s);if(fillRoute())watchFloat();}};actions.append(create);}
+   else if(prepare){const create=racingLink();create.textContent='Prepare race';create.href=CREATE_URL;create.className='rrr-race-primary';create.onclick=ev=>{if(identity()!==id||(!prefs(id).enabled&&!isRacePage())||document.hidden||!isRacePage()||queryBusy||discovery!==s||!canPrepareRace(id,upcoming(id,Math.floor(Date.now()/1000)),s,Date.now())){ev.preventDefault();panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}else {armFloat(id,e,s);watchFloat();}};actions.append(create);}
    else actions.append(raceViewButton('Check race',check,true));
    body.append(actions);
    if(!queryBusy&&(locate||prepare))body.append(compact('Recheck race',check));
@@ -4922,7 +5520,7 @@ function renderRacePage(id,e){
   const header=el('div'),backButton=back();header.className='rrr-race-standings-title';backButton.className='rrr-race-standings-back';header.append(el('strong','League standings'),backButton);body.append(header);
   const monthNav=el('div');monthNav.className='rrr-race-season';const move=delta=>{const d=new Date(month+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+delta);seasonView=d.toISOString().slice(0,7);panelStamp='';renderRacePage(id,e);};const previous=raceViewButton('‹',()=>move(-1)),next=raceViewButton('›',()=>move(1));previous.setAttribute('aria-label','Previous');next.setAttribute('aria-label','Next');previous.disabled=month<=sharedMonthAt(now/1000-366*86400);next.disabled=month>=currentMonth;
   monthNav.append(previous,el('strong',new Date(month+'-01T00:00:00Z').toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})),next);body.append(monthNav);if(sharedRaceAccess(id)&&!sharedFresh(id,month))void sharedRead(id,month).then(r=>{if(r&&racingView==='standings'&&identity()===id){panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));}}).catch(()=>{});
-  const snapshot=sharedCurrent(id,month),shown=snapshot?.data.revision?snapshot.data.results:localRecords,rows=raceStandings(shown,month),names=raceNames(id);const imported=shown.filter(x=>new Date(x.start*1000).toISOString().slice(0,7)===month).length,summary=el('small',imported+(imported===1?' race':' races')+(snapshot?.data.revision?(sharedFresh(id,month)?' shared':' shared · Last saved view'):' imported · Local only'));summary.className='rrr-race-standings-status';body.append(summary);
+  const snapshot=sharedCurrent(id,month),shown=snapshot?.data.revision?snapshot.data.results:localRecords,rows=raceStandings(shown,month),names=raceNames(id);const imported=shown.filter(x=>new Date(x.start*1000).toISOString().slice(0,7)===month).length,summary=el('small',imported+(imported===1?' race':' races')+(snapshot?.data.revision?(sharedFresh(id,month)?' shared':' shared · Last saved view'):' imported · Local only'));summary.className='rrr-race-standings-status';body.append(summary);if(owner)showRaceGaps(body,id,month);
   if(rows.length){const table=el('div');table.className='rrr-race-standings';table.setAttribute('role','table');table.setAttribute('aria-label','League standings');const head=el('div');head.className='rrr-race-rankrow rrr-race-rankhead';head.setAttribute('role','row');for(const [i,t] of ['#','Driver','Races','Wins','Pts'].entries()){const cell=el('span',t);cell.setAttribute('role','columnheader');if(i===0)cell.setAttribute('aria-label','Rank');head.append(cell);}table.append(head);for(const a of rows){const row=el('div');row.className='rrr-race-rankrow';row.setAttribute('role','row');if(a.id===id)row.classList.add('rrr-race-own');if(a.rank<=3)row.dataset.podium=String(a.rank);for(const [i,v] of [a.rank,names.get(a.id)||('#'+a.id),a.races,a.places[0],a.points].entries()){const cell=el('span',String(v));cell.className='rrr-race-cell';cell.setAttribute('role','cell');if(i===1)cell.classList.add('rrr-race-driver');if(i===4)cell.classList.add('rrr-race-points');row.append(cell);}table.append(row);}body.append(table);const copy=el('button','Copy standings');copy.type='button';copy.onclick=()=>{const text=['Renegade Racing League '+month+(snapshot?.data.revision?' (shared)':' (local pilot)'),...rows.map(x=>x.rank+'. '+(names.get(x.id)||'#'+x.id)+' — '+x.points+' pts')].join('\n');if(navigator.clipboard?.writeText)navigator.clipboard.writeText(text).then(()=>{copy.textContent='Copied';}).catch(()=>{copy.textContent='Copy unavailable';});};body.append(copy);}else body.append(el('p','No finished races imported for this season.'));
 return;
  }
@@ -4932,13 +5530,20 @@ return;
   const drivers=raceNames(id);for(const v of w.record.rows)body.append(el('small',(drivers.get(v.id)||'#'+v.id)+' | '+(v.crash?'Crash':'Place '+v.place)+' | '+v.points+' pts'));
   const accept=raceViewButton('Add reviewed result',()=>{},true);accept.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!watchEvent(id,w))return;const latest=raceWatches(id).find(x=>x.raceId===w.raceId&&x.state==='ready'&&x.fingerprint===w.fingerprint);if(!latest||!latest.record)return;if(!confirm('Add '+w.name+' ('+latest.record.rows.length+' drivers) using the captured scoring rules? Confirm driver eligibility before importing.'))return;patchRaceWatch(id,latest,{},latest.record);racingView='manage';reviewRaceId=null;panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));};body.append(accept);return;
  }
- body.id='rrr-race-manage';body.append(back(),el('strong','Manage results'),el('small','Open Racing after the finish. Verified shared league races publish automatically. Exceptions need review.'));renderPublishResults(body,id,localRecords);
+ body.id='rrr-race-manage';body.append(back(),el('strong','Manage results'),el('small','With Racing enabled, HQ checks finished races while Torn is open. Verified league results share automatically.'));renderPublishResults(body,id,localRecords);
  if(!ruleReady)body.append(el('small','Scoring rules not saved. Save them in Events.'));if(!catalogReady)body.append(el('small','Check race once to load the catalog.'));
- if(!watch.length)body.append(el('small','No results tracked.'));
+ showRaceGaps(body,id);if(!watch.length)body.append(el('small','No results in the tracking queue.'));
  for(const w of watch){
-  const line=el('div'),remove=raceViewButton('Remove from queue',()=>{});line.className='rrr-race-manage-row';line.append(el('p',w.name+' | #'+w.raceId),el('small',raceWatchNote(w,now)),remove);remove.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!confirm('Remove this race from the queue? A later matching race check can track it again. Imported standings are unchanged.'))return;const data=raceData(id);data.watches=data.watches.filter(x=>x.raceId!==w.raceId);set('racingResults',data);panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));};
+  const line=el('div'),remove=raceViewButton('Remove from queue',()=>{});line.className='rrr-race-manage-row';line.append(el('p',w.name+' | #'+w.raceId),el('small',raceWatchNote(w,now)),remove);remove.onclick=()=>{if(identity()!==id||!isHQLeader(id)||!confirm('Remove this race from the queue? A later matching race check can track it again. Imported standings are unchanged.'))return;const data=raceData(id);data.recovery={...data.recovery,[w.start]:{paused:true}};data.watches=data.watches.filter(x=>x.raceId!==w.raceId);set('racingResults',data);panelStamp='';renderRacePage(id,upcoming(id,Math.floor(Date.now()/1000)));};
   if(w.state==='ready'&&w.record)line.append(raceViewButton('Review result',()=>openView('review',w.raceId),true));
-  if(w.state==='review'&&now<=w.start*1000+raceWatchLifetime){const retry=raceViewButton('Recheck tracked race',()=>{},true),note=el('small','');retry.onclick=()=>{retry.disabled=true;if(!retryRaceWatch(id,w.raceId)){note.textContent='Recheck unavailable: confirm saved schedule, scoring rules and race catalog. Queue retained.';retry.disabled=false;}else note.textContent='Checking the same race ID; no automatic import.';};line.append(retry,note);}
+  if(['pending','review','scheduled'].includes(w.state)&&now>=w.start*1000+raceWatchDelay&&now<=w.start*1000+raceWatchLifetime){
+   const retry=raceViewButton('Retry now',()=>{},true),note=el('small','');
+   retry.onclick=()=>{
+    if(retryRaceWatch(id,w.raceId)){retry.disabled=true;note.textContent='Checking race #'+w.raceId+'...';}
+    else note.textContent='Another check may be running. Try again shortly.';
+   };
+   line.append(retry,note);
+  }
   body.append(line);
  }
  if(leagueEvent(e)&&!watch.some(w=>w.start===e.start&&w.name===e.name)){const label=el('label','Track scheduled race by ID'),input=el('input'),track=el('button','Track result'),status=el('small','');input.type='text';input.inputMode='numeric';input.placeholder='Race ID';const draftKey=id+':'+e.start+':'+e.name;input.value=watchDraft?.key===draftKey?watchDraft.value:s?.state==='matched'?String(s.race.id):'';input.oninput=()=>{watchDraft={key:draftKey,value:input.value};};label.append(input);track.type='button';track.onclick=()=>{const raw=input.value.trim();if(!/^[1-9]\d{0,11}$/.test(raw)){status.textContent='Enter the actual league race ID.';return;}status.textContent=trackRaceResult(id,e,Number(raw));if(status.textContent.startsWith('Result tracked')){panelStamp='';renderRacePage(id,e);}};body.append(label,el('small',e.name),track,status);}
@@ -4954,6 +5559,7 @@ if(!isRacePage()&&racePanel){forgetRaceFindIntent();clearHighlight();racePanel.r
 if(!force&&Date.now()-tickAt<15000)return;tickAt=Date.now();
 const now=Math.floor(Date.now()/1000),e=upcoming(id,now);
 if(isRacePage()){if(card)clearReminder();if(highlight&&(!highlight.isConnected||!(canLocateRace(id,e,discovery,Date.now())))){clearHighlight();}const seeking=resumeRaceFind(id,e);renderRacePage(id,e);if(!seeking&&!historyDraft?.busy&&(prefs(id).enabled||id===HQ_OWNER)&&due(e,now,prefs(id).lead))void scanRace(id,e);if(!seeking&&!historyDraft?.busy)void pollRaceWatch(id);return;}
+if(id===HQ_OWNER&&!historyDraft?.busy)void pollRaceWatch(id);
 if(!due(e,now,prefs(id).lead)){clearReminder();return;}
 void scanRace(id,e);clearHighlight();
 if(seen(e,id)||document.getElementById('rrr-stack-preview')||document.querySelector('.rrr-oc')){if(card){card.remove();card=null;cardKey='';}return;}
@@ -5237,9 +5843,9 @@ renderSettings.calView=(id,m)=>{
 return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan,noteRacingProfile};
 })();
 
-function autoRefresh(){if(document.hidden||!get('key',''))return;void refreshStacking();
+function autoRefresh(){if(document.hidden||!get('key',''))return;void captureSunday().catch(()=>{});void refreshStacking();
 if(report&&!hqBusy&&get('hqConsent',false)&&get('hqVerifyConsent',false)&&verificationDue(Date.now()))void syncHQ(report);
-if(!hqBusy)void refreshShared();void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);return refresh(false,!canFullPoll(get('lastFullPoll',null),Date.now()));}
+if(!hqBusy){void refreshShared();}void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);return refresh(false,!canFullPoll(get('lastFullPoll',null),Date.now()));}
 async function loadPdaKeys(bridge,keys,target){
  // Bound bridge concurrency; commit a batch only after all reads succeed.
  for(let i=0;i<keys.length;i+=4){
@@ -5283,7 +5889,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['armoryReturnLedger154','armoryReturnReceipts153','armoryMissionLoans','armorySpares144','armoryPersonal140','armoryCheck140','armoryRetry140','armoryWorker140','armoryUpgradeList138','key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryOwnerRoster','armoryAvailableOnly','armoryShared118'];
+const keys=['armoryReturnLedger154','armoryReturnReceipts153','armoryMissionLoans','armorySpares144','armoryPersonal140','armoryCheck140','armoryRetry140','armoryWorker140','armoryUpgradeList138','key','status','ocWar','ocPause','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryOwnerRoster','armoryAvailableOnly','armoryShared118'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
@@ -5340,7 +5946,7 @@ startBackgroundChecks([
  {name:'activity',interval:30000,run:autoRefresh},
  {name:'shared-armory',interval:10000,run:warmSharedArmory},
  {name:'personal-armory',interval:30000,shared:true,run:warmPersonalArmory}
-]);document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();try{racing.tick()}catch{}}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();try{racing.tick()}catch{}});setInterval(()=>{ensureHQPanel();renderBadge();try{racing.tick()}catch{}},15000);}
+]);document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();try{racing.tick()}catch{}}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('popstate',renderBadge);window.addEventListener('pageshow',renderBadge);window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();try{racing.tick()}catch{}});setInterval(()=>{ensureHQPanel();renderBadge();try{racing.tick()}catch{}},15000);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
 
