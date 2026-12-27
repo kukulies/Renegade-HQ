@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.160
+// @version      1.0.161
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.160', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.161', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1355,7 +1355,7 @@ function memberStock103(stock,log,now,mission,ownerId){
     alert.style.color='#ffb3bc';node.append(alert);appendCustody(node,custodyLabel(x,custody));continue;
    }
    if(!match)continue;
-   const status=el('strong',(!live?'Last seen · ':'')+(r.request?(live?'Return requested':'Restricted'):policies[r.policy]));
+   const status=el('strong',(!live?'Last seen · ':'')+(r.request?(live?(custodyLabel(x,custody)==='In armory'?'Confirming return':'Return requested'):'Restricted'):policies[r.policy]));
    status.style.color=!live?'#bbb':r.request||!r.policy?'#ffaabb':r.policy===1?'#ffd087':'#76e3aa';
    const own=el('small',r.owner==='Faction'?' · Faction owned':r.owner===readerId?' · Yours':' · Player #'+r.owner);
    own.style.color=r.owner==='Faction'?'#ccc':'#d1c5ee';node.append(status,own);appendCustody(node,custodyLabel(x,custody));
@@ -1973,8 +1973,9 @@ function memberStock103(stock,log,now,mission,ownerId){
     let extra=extras104.get(row);
     if(!extra){extra=el('div');extra.dataset.rhq104='row';extra.addEventListener('click',e=>e.stopPropagation());row.append(extra);extras104.set(row,extra)}
     const own=r?.owner==='Faction'?'Faction owned':names.get(r?.owner)||('#'+r?.owner);
-    const title=(up?'↑ Upgrade · ':'')+(r?.owner?(r.request?'Return requested':policies[r.policy])+' · '+own:r?'Disputed':leads.has(x.name.toLowerCase())?'HQ · Deposits':'HQ');
-    const locationLabel=custodyLabel(x,custody);
+    const locationText=custodyLabel(x,custody);
+    const title=(up?'↑ Upgrade · ':'')+(r?.owner?(r.request?(locationText==='In armory'?'Confirming return':'Return requested'):policies[r.policy])+' · '+own:r?'Disputed':leads.has(x.name.toLowerCase())?'HQ · Deposits':'HQ');
+    const locationLabel=locationText;
     const selected=picks104.has(uid),signature=JSON.stringify([locationLabel,uid,x.base,x.name,title,manage104,selected,x.state,x.who,can,news104.size,selected&&!manage104?[newsVersion,newsStatus]:0]);
     if(!force&&extra.dataset.key===signature)continue;
     extra.replaceChildren();extra.dataset.key=signature;
@@ -2833,6 +2834,17 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(rows.size===1){
     const row=[...rows][0],old=row.style.outline;
     row.style.outline='3px solid #ff5275';row.scrollIntoView({block:'center'});
+    // PDA can finish laying out the category and sticky controls after the first scroll.
+    const centerAgain=()=>{
+     if(!row.isConnected||!box.isConnected)return;
+     const rect=row.getBoundingClientRect(),viewport=window.visualViewport;
+     const top=viewport?.offsetTop||0,height=viewport?.height||window.innerHeight;
+     if(rect.top<top+height*0.18||rect.bottom>top+height*0.82)row.scrollIntoView({block:'center',behavior:'instant'});
+    };
+    const settle=setTimeout(centerAgain,650);
+    const cancel=()=>clearTimeout(settle);
+    window.addEventListener('touchstart',cancel,{once:true,passive:true});
+    setTimeout(()=>window.removeEventListener('touchstart',cancel),700);
     note.textContent=target.name+' found. Open the highlighted item and tap Return to Faction.';
     stop();setTimeout(()=>{if(row.style.outline==='3px solid rgb(255, 82, 117)'||row.style.outline==='3px solid #ff5275')row.style.outline=old;box.remove()},15000);return;
    }
