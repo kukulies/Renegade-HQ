@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.153
+// @version      1.0.154
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.153', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.154', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -993,6 +993,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(reader.children[0].textContent!==caption)reader.children[0].textContent=caption;
   reader.children[1].hidden=!!readerData&&fresh(readerData,5)&&!readerMsg;
   if(readerMsg)b.append(el('small',readerMsg));
+  if(!readerData&&Object.keys(returnLedger().items).length)readerData={at:0,mine:[],labels:[],borrowed:[],available:[],all:[],claims:[]};
   if(!readerData){if(!readerMsg)b.append(el('small','Loading shared gear…'));return}
   if(diagnostic)b.append(el('small','Comparison paused. Refresh and try again.'));
   if(readerData.claims?.length&&!readerData.leader)b.append(el('small',readerData.claims.length===1?'Checking 1 deposit':readerData.claims.length+' deposits being checked'));
@@ -1005,16 +1006,74 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(previewTab111==='Borrowed'){borrowedGear135(b,readerData.borrowed,readerId,memberOwnerNames(),false,false);return}
    if(previewTab111==='Upgrades')previousUpgrades(b);
    if(previewTab111==='My Gear')spareSuggestion(b);
-   for(const x of readerData.mine){
+   for(const x of returnedCards(readerData.mine)){
     const card=gearCard114(b,x,x.cat,false,'mine');
     compact120(card,x,false,x);
    }
   }
   else board111(b,readerData,readerId,false);
  }
+ function returnLedger(){
+  const actor=report.id;
+  try{
+   const value=JSON.parse(localStorage.getItem('rhq.returns.'+FACTION+'.'+actor));
+   if(value?.actor===actor)return value;
+  }catch{}
+  const value=get('armoryReturnLedger154',null);
+  return value?.actor===actor?value:{actor,rev:-1,items:{},seen:{}};
+ }
+ function saveReturnLedger(value){
+  try{localStorage.setItem('rhq.returns.'+FACTION+'.'+value.actor,JSON.stringify(value))}catch{}
+  set('armoryReturnLedger154',value);
+ }
+ function showConfirmedReturns(data){
+  if(!backgroundAccount()||!Number.isSafeInteger(data.rev)||(!Array.isArray(data.ownedReturns)&&(!data.stock||!data.marks)))return false;
+  const ledger=returnLedger();
+  if(data.rev<ledger.rev)return false;
+  const oldReceipts=get('armoryReturnReceipts153',null);
+  let dirty=false;const names=[];
+  const entries=Array.isArray(data.ownedReturns)?data.ownedReturns:
+   categories.flatMap(cat=>(data.stock[cat]||[]).map(row=>({...row,cat,mark:data.marks[row.uid]})));
+  const present=new Set();
+  for(const row of entries){
+   const {cat,mark:m}=row,old=ledger.items[row.uid];
+   present.add(String(row.uid));
+   if(m?.owner!==report.id||m.base!==row.base||!m.returnedAt||m.request||row.holder!=='In armory'||row.at<m.returnedAt){
+    if(old){delete ledger.items[row.uid];dirty=true}
+    continue;
+   }
+   if(!old||old.at!==row.at||old.version!==m.version||old.base!==row.base){
+    ledger.items[row.uid]={uid:row.uid,base:row.base,cat,at:row.at,name:row.name,detail:row.detail,version:m.version,policy:m.policy,returnedAt:m.returnedAt};
+    dirty=true;
+   }
+   if(document.hidden||ocCombatPage()||m.returnedAt<stamp()-DAY)continue;
+   const seen=Math.max(ledger.seen[row.uid]||0,oldReceipts?.actor===report.id?oldReceipts.items?.[row.uid]||0:0);
+   if(seen>=m.returnedAt)continue;
+   ledger.seen[row.uid]=m.returnedAt;names.push(row.name);dirty=true;
+  }
+  for(const uid of Object.keys(ledger.items))if(!present.has(uid)){delete ledger.items[uid];dirty=true}
+  if(dirty||ledger.rev!==data.rev){ledger.rev=data.rev;saveReturnLedger(ledger)}
+  if(names.length){
+   const box=el('section'),dismiss=el('button','Dismiss');
+   box.setAttribute('role','alert');box.style.cssText='position:fixed;top:12px;right:12px;z-index:100000;background:#242127;color:white;border:2px solid #55cf88;padding:12px';
+   box.append(el('strong','Returned to faction: '+names.join(', ')),dismiss);dismiss.onclick=()=>box.remove();document.body.append(box);
+  }
+  return dirty;
+ }
+ function returnedCards(rows){
+  const current=new Map(rows.map(r=>[r.uid,r]));
+  for(const item of Object.values(returnLedger().items)){
+   const old=current.get(item.uid);
+   if(old&&(old.base!==item.base||old.version>item.version||old.at>item.at&&old.holder!=='In armory'))continue;
+   current.set(item.uid,{...old,...item,detail:item.detail||old?.detail,owner:report.id,request:false,holder:'In armory',confirmedReturn:true});
+  }
+  return [...current.values()];
+ }
  function applySharedGear(data){
   if(readerData?.rev>data.rev)return;
+  const changed=showConfirmedReturns(data);
   observeMissionLoans(data);
+  if(changed&&readerData&&canRead())showReader111();
   if(reader?.isConnected&&canRead()&&!readerBusy&&(readerData?.rev!==data.rev||readerData?.at!==data.at))
    return load111(undefined,true);
  }
@@ -1052,7 +1111,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(!valid())return;
    if(!['available','mine','borrowed','labels','claims'].every(k=>Array.isArray(data[k]))||data.leader&&!Array.isArray(data.all)||
       !Number.isSafeInteger(data.rev))throw Error('Invalid shared gear');
-   readerData=data;readerMsg='';observeMissionLoans(data);if(fresh(data,5))setTimeout(findMissionTarget,0);
+   showConfirmedReturns(data);readerData=data;readerMsg='';observeMissionLoans(data);if(fresh(data,5))setTimeout(findMissionTarget,0);
    if(fresh(data,5)){
     try{set('armoryShared118',{actor,faction:FACTION,at:data.at,bonuses:data.bonuses||[],mine:data.mine,borrowed:data.borrowed,labels:data.labels||[]})}catch{}
    }else{
@@ -2201,9 +2260,9 @@ function view111(stock,marks,actor,mission,now,leader=false){
   a.className='rhq-mine';
   const holder=item?.holder,known=holder&&holder!=='Unknown',inside=holder==='In armory';
   const text=!known?'Location unknown':inside?(available?'Available':'In armory'):'With '+holder.replace(/\s+\[\d+\]$/,'');
-  const line=el('span',(known&&!current?'Last seen · ':'')+text+(requested?' · Return requested':''));
+  const line=el('span',item?.confirmedReturn?'Available in armory':(known&&!current?'Last seen · ':'')+text+(requested?' · Return requested':''));
   line.className='rhq-holder';if(line.dataset)line.dataset.location=line.textContent;
-  if(available&&inside)line.className+=' rhq-available';
+  if((available||item?.confirmedReturn)&&inside)line.className+=' rhq-available';
   const head=a.firstElementChild;
   if(head.tagName==='BUTTON')head.lastElementChild.before(line);else head.append(line);
  }
@@ -2409,7 +2468,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  function board111(p,data,who,preview){
   const names=preview?roster104():memberOwnerNames(),title=x=>ownerLabel134(x.owner,who,names,preview);
-  const tabs={Upgrades:data.available,'My Gear':data.mine,'Borrowed':data.borrowed};
+  const tabs={Upgrades:data.available,'My Gear':preview?data.mine:returnedCards(data.mine),'Borrowed':data.borrowed};
   if(data.leader)tabs['Manage']=data.all;
   if(!tabs[previewTab111])previewTab111='Upgrades';
   const redraw=()=>preview?draw():showReader111();
@@ -2451,13 +2510,13 @@ function view111(stock,marks,actor,mission,now,leader=false){
     const item=data.labels?.find(r=>r.uid===x.uid&&r.base===x.base);
     card(p,item?.name||'Item #'+x.uid).append(el('small','Checking deposit · '+policies[x.policy]));
    }
-   if(!claims.length&&!data.mine.length)p.append(el('small','No personal gear in this snapshot.'));
+   if(!claims.length&&!tabs['My Gear'].length)p.append(el('small','No personal gear in this snapshot.'));
   }
   function show(limit=15){
    list.replaceChildren();let n=0;
    if(previewTab111==='Manage'&&!previewFilter111.trim())return;
    for(const x of tabs[previewTab111]){
-    if(!fresh(x,5)||!label(x).toLowerCase().includes(previewFilter111.trim().toLowerCase()))continue;
+    if(!x.confirmedReturn&&!fresh(x,5)||!label(x).toLowerCase().includes(previewFilter111.trim().toLowerCase()))continue;
     if(++n>limit)break;
     const a=previewTab111==='My Gear'?gearCard114(list,x,x.cat,preview):card(list,label(x));
     if(previewTab111==='My Gear')compact120(a,x,true,x);
@@ -5175,7 +5234,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['armoryMissionLoans','armorySpares144','armoryPersonal140','armoryCheck140','armoryRetry140','armoryWorker140','armoryUpgradeList138','key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryOwnerRoster','armoryAvailableOnly','armoryShared118'];
+const keys=['armoryReturnLedger154','armoryReturnReceipts153','armoryMissionLoans','armorySpares144','armoryPersonal140','armoryCheck140','armoryRetry140','armoryWorker140','armoryUpgradeList138','key','status','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','calLast','calPrefs','calTorn','calSeen','raceDriverNames','armoryOwnerRoster','armoryAvailableOnly','armoryShared118'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
