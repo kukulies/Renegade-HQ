@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.159
+// @version      1.0.160
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.159', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.160', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2804,17 +2804,31 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const box=el('section'),note=el('span','Finding '+target.name+' in your Items…'),close=el('button','Dismiss');
   box.style.cssText='position:fixed;top:12px;left:12px;right:12px;z-index:100000;background:#242127;color:white;padding:12px;border:2px solid #ef536a';
   box.setAttribute('role','status');box.append(note,close);document.body.append(box);
-  let timer,attempts=0,opened=false;
+  let timer,attempts=0;
+  const tried=new Set(),expanded=new WeakSet();
   const stop=()=>{clearInterval(timer);findingPersonal=false;sessionStorage.removeItem(missionTargetKey)};
   close.onclick=()=>{stop();box.remove()};
+  const base=Number(target.key.split('/')[1]);
+  const saved=get('armoryPersonal140',null);
+  const belongs=r=>r.uid===Number(uid)&&r.base===base;
+  const storedSlot=saved?.actor===target.actor&&saved.faction===FACTION&&slots.find(s=>saved.slots?.[s]?.rows?.some(belongs));
+  const normalize=v=>String(v||'').trim().toLowerCase().replace(/ weapons?$/,'');
+  const preferred=normalize(storedSlot||target.slot);
+  const labels=cat==='armor'?['armor','armour','defensive']:['primary','secondary','melee'];
+  if(labels.includes(preferred))labels.unshift(...labels.splice(labels.indexOf(preferred),1));
+  const attrs=['data-armoryid','data-armouryid','data-uid','data-item-uid','data-itemuid','data-weaponid','data-armorid','data-armourid','data-instance-id','data-armory-uid','data-item-unique-id','data-itemuniqueid','data-unique-id'];
+  const inventory='ul.items-list,ul.items,.items-cont,.items-wrap,#inventory-container,#mainContainer .items-list,ul[id$="-items"]';
+  const itemRows='li[data-item],li[data-itemid],li[data-group="child"],.items-list > li,ul.items > li,ul[id$="-items"] > li,.items-cont > li';
+  function visible(node){return !!node?.getClientRects().length}
   function seek(){
    if(!backgroundAccount()||location.pathname!=='/item.php'){close.onclick();return}
-   const attrs=['data-armoryid','data-armouryid','data-uid','data-item-uid','data-itemuid','data-weaponid','data-armorid','data-armourid','data-instance-id','data-reactid'];
-   const nodes=document.querySelectorAll(attrs.map(a=>'['+a+'="'+uid+'"]').join(',')+',li[data-item],li[data-itemid],.items-list > li,.items-cont > li');
    const rows=new Set();
-   for(const n of nodes){
-    const row=n.closest('li')||n.closest('tr');
-    if(row?.getClientRects().length&&(attrs.some(a=>n.getAttribute(a)===uid)||row.textContent.includes('['+uid+']')))rows.add(row);
+   const selector=attrs.map(a=>'['+a+'="'+uid+'"]').concat('[data-reactid$="$'+uid+'"]',itemRows).join(',');
+   for(const node of document.querySelectorAll(selector)){
+    const row=node.closest('li,tr,[role="row"]');
+    if(!visible(row)||row.closest('.rrr-panel,[data-rhq104]')||row.matches('[data-group="parent"]'))continue;
+    const exact=attrs.some(a=>node.getAttribute(a)===uid)||node.getAttribute('data-reactid')?.endsWith('$'+uid);
+    if(exact||(!row.querySelector('li,tr')&&row.textContent.includes('['+uid+']')))rows.add(row);
    }
    if(rows.size===1){
     const row=[...rows][0],old=row.style.outline;
@@ -2822,14 +2836,32 @@ function view111(stock,marks,actor,mission,now,leader=false){
     note.textContent=target.name+' found. Open the highlighted item and tap Return to Faction.';
     stop();setTimeout(()=>{if(row.style.outline==='3px solid rgb(255, 82, 117)'||row.style.outline==='3px solid #ff5275')row.style.outline=old;box.remove()},15000);return;
    }
-   if(!opened&&attempts>=2){
-    const labels=cat==='armor'?['Armor','Armour','Defensive','All items','All']:[target.slot,'All items','All'].filter(Boolean);
-    for(const label of labels){
-     const tab=document.querySelector('[role="tab"][aria-label="'+label+'"],a[title="'+label+'"],button[title="'+label+'"],.items-categories [title="'+label+'"]');
-     if(tab?.getClientRects().length){tab.click();opened=true;break}
+   // Expand only the inventory group for this model when Torn hides individual copies.
+   for(const group of document.querySelectorAll('li[data-group="parent"]')){
+    if(!visible(group)||expanded.has(group)||!group.closest(inventory))continue;
+    if(Number(group.dataset.item||group.dataset.itemid)!==base&&!group.querySelector('img[src*="/items/'+base+'/"]'))continue;
+    const toggle=group.querySelector('[aria-expanded="false"],.title-wrap');
+    if(visible(toggle)&&!group.querySelector('[aria-expanded="true"]')){
+     expanded.add(group);toggle.click();break;
     }
    }
-   if(++attempts>=60){stop();note.textContent='HQ could not locate '+target.name+' ['+uid+']. Open its category in Items and use Return to Faction.'}
+   if(++attempts>=100){stop();note.textContent='HQ could not find the exact '+target.name+' ['+uid+'] in Items. Open its category and check the item ID.';return}
+   if(attempts<2||(attempts-2)%10!==0)return;
+   const tabs=document.querySelectorAll('[role="tab"],#category-wrap li,#category-wrap a,#category-wrap button,#tab-menu li,.items-categories li,.items-categories a,.items-categories button,[data-category],a[title],button[title]');
+   for(const label of [...labels,'all items','all']){
+    if(tried.has(label))continue;
+    for(const tab of tabs){
+     if(!visible(tab)||tab.closest('li[data-item],li[data-group],.rrr-panel,[data-rhq104]'))continue;
+     const nodes=[tab,...tab.querySelectorAll('[title],[aria-label],[data-category],[alt],a[href^="#"]')];
+     const matches=nodes.some(n=>['title','aria-label','data-category','alt','data-tooltip','data-title','href'].some(a=>normalize(n.getAttribute(a)?.replace(/^#\/?(?:tab=)?/,''))===label))||normalize(tab.textContent)===label;
+     if(!matches)continue;
+     tried.add(label);
+     if(tab.getAttribute('aria-selected')!=='true'){
+      (tab.matches('li')?tab.querySelector('a,button,[role="tab"]')||tab:tab).click();
+     }
+     note.textContent='Looking for '+target.name+' in '+label+'…';return;
+    }
+   }
   }
   timer=setInterval(seek,400);seek();
  }
