@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.152
+// @version      1.0.153
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.152', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.153', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1805,7 +1805,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(head.children.length>1)head.lastElementChild.style.cssText='color:#ffd087;font-size:.9em';
    const arrow=el('span','›');arrow.style.cssText='margin-left:auto;color:#ffadbc;font-size:1.4em';
    head.append(arrow);
-   head.onclick=()=>{if(head.isConnected)locate114(x,cat,head,mode)};
+   if(mode==='borrowed'||mode==='return')head.setAttribute('aria-label','Find '+head.textContent+' in your Items');
+   head.onclick=()=>{if(head.isConnected){if(mode==='borrowed'||mode==='return')openPersonalReturn({...x,cat});else locate114(x,cat,head,mode)}};
   }
   a.append(head);p.append(a);return a;
  }
@@ -2294,7 +2295,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   }
   const state={actor,at:data.at,rev:data.rev,loans,requests};
   if(JSON.stringify(saved)!==JSON.stringify(state))set(missionClockKey,state);
-  if(hasInbox&&sessionStorage.getItem(missionTargetKey))setTimeout(findMissionTarget,0);
+  if(sessionStorage.getItem(missionTargetKey))setTimeout(findMissionTarget,0);
   const previous=document.getElementById('rhq-mission-return');
   const overdue=rows.find(row=>{
    const loan=loans[row.cat+'/'+row.base+'/'+row.uid];
@@ -2314,7 +2315,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(testing)box.dataset.previewLoan=previewId;
   box.setAttribute('role','dialog');box.setAttribute('aria-label','Gear return reminder');
   box.style.cssText='position:fixed;z-index:100000;left:12px;right:12px;top:12px;margin:auto;max-width:380px;background:#242127;color:white;border:1px solid #ef536a;border-radius:10px;padding:12px;box-shadow:0 4px 16px #0009';
-  box.append(el('strong',(requested?'Return requested for ':testing?'Test reminder for ':'Time to return your ')+due.name),el('p',requested?'The owner requested this piece back. Tap Find to locate it in the armory.':testing?'Tap Find to locate this exact mission item. Your normal reminder is still scheduled.':'You have had this missions-only item for at least 24 hours. Please return it to the faction armory.'),find,dismiss);
+  box.append(el('strong',(requested?'Return requested for ':testing?'Test reminder for ':'Time to return your ')+due.name),el('p',requested?'The owner requested this piece back. Tap Find to open it in your Items and use Return to Faction.':testing?'Tap Find to locate this exact mission item. Your normal reminder is still scheduled.':'You have had this missions-only item for at least 24 hours. Please return it to the faction armory.'),find,dismiss);
   find.type=dismiss.type='button';
   function acknowledge(){
    const latest=get(missionClockKey,null);
@@ -2331,35 +2332,57 @@ function view111(stock,marks,actor,mission,now,leader=false){
   dismiss.onclick=acknowledge;
   find.onclick=()=>{
    if(!acknowledge())return;
-   sessionStorage.setItem(missionTargetKey,JSON.stringify({actor,key,since,requested:!!requested,at:stamp()}));
-   if(canRead()&&fresh(readerData,5)){findMissionTarget();return}
-   location.href='/factions.php?step=your#/tab=armoury&start=0&sub='+(due.cat==='armor'?'armour':'weapons');
+   openPersonalReturn(due);
   };
   document.body.append(box);
  }
+ function openPersonalReturn(item){
+  if(!backgroundAccount()||!id(item.uid)||!id(item.base)||!categories.includes(item.cat))return;
+  const target={actor:report.id,key:[item.cat,item.base,item.uid].join('/'),name:item.name,slot:item.slot,at:stamp()};
+  sessionStorage.setItem(missionTargetKey,JSON.stringify(target));
+  if(location.pathname==='/item.php')findMissionTarget();else location.href='/item.php';
+ }
+ let findingPersonal=false;
  function findMissionTarget(){
-  if(!(canRead()&&readerId===report.id&&reader)||memberPreview||demo)return;
+  if(findingPersonal||location.pathname!=='/item.php'||!backgroundAccount())return;
   let target;
   try{target=JSON.parse(sessionStorage.getItem(missionTargetKey))}catch{return}
   if(!target)return;
-  if(target.requested&&returnInbox?.actor===report.id&&fresh(returnInbox,1)){
-   sessionStorage.removeItem(missionTargetKey);
-   if(target.actor!==report.id||!fresh(target,10))return;
-   const item=returnInbox.rows.find(x=>[x.cat,x.base,x.uid].join('/')===target.key&&x.version===target.since);
-   if(item){
-    const marker=el('button');marker.append(el('span'));
-    locate114(item,item.cat,marker,'inbox');
+  if(target.actor!==report.id||!fresh(target,10)){sessionStorage.removeItem(missionTargetKey);return}
+  const [cat,,uid]=target.key.split('/');
+  if(!/^[1-9]\d*$/.test(uid))return;
+  findingPersonal=true;
+  const box=el('section'),note=el('span','Finding '+target.name+' in your Items…'),close=el('button','Dismiss');
+  box.style.cssText='position:fixed;top:12px;left:12px;right:12px;z-index:100000;background:#242127;color:white;padding:12px;border:2px solid #ef536a';
+  box.setAttribute('role','status');box.append(note,close);document.body.append(box);
+  let timer,attempts=0,opened=false;
+  const stop=()=>{clearInterval(timer);findingPersonal=false;sessionStorage.removeItem(missionTargetKey)};
+  close.onclick=()=>{stop();box.remove()};
+  function seek(){
+   if(!backgroundAccount()||location.pathname!=='/item.php'){close.onclick();return}
+   const attrs=['data-armoryid','data-armouryid','data-uid','data-item-uid','data-itemuid','data-weaponid','data-armorid','data-armourid','data-instance-id','data-reactid'];
+   const nodes=document.querySelectorAll(attrs.map(a=>'['+a+'="'+uid+'"]').join(',')+',li[data-item],li[data-itemid],.items-list > li,.items-cont > li');
+   const rows=new Set();
+   for(const n of nodes){
+    const row=n.closest('li')||n.closest('tr');
+    if(row?.getClientRects().length&&(attrs.some(a=>n.getAttribute(a)===uid)||row.textContent.includes('['+uid+']')))rows.add(row);
    }
-   return;
+   if(rows.size===1){
+    const row=[...rows][0],old=row.style.outline;
+    row.style.outline='3px solid #ff5275';row.scrollIntoView({block:'center'});
+    note.textContent=target.name+' found. Open the highlighted item and tap Return to Faction.';
+    stop();setTimeout(()=>{if(row.style.outline==='3px solid rgb(255, 82, 117)'||row.style.outline==='3px solid #ff5275')row.style.outline=old;box.remove()},15000);return;
+   }
+   if(!opened&&attempts>=2){
+    const labels=cat==='armor'?['Armor','Armour','Defensive','All items','All']:[target.slot,'All items','All'].filter(Boolean);
+    for(const label of labels){
+     const tab=document.querySelector('[role="tab"][aria-label="'+label+'"],a[title="'+label+'"],button[title="'+label+'"],.items-categories [title="'+label+'"]');
+     if(tab?.getClientRects().length){tab.click();opened=true;break}
+    }
+   }
+   if(++attempts>=60){stop();note.textContent='HQ could not locate '+target.name+' ['+uid+']. Open its category in Items and use Return to Faction.'}
   }
-  if(!fresh(readerData,5))return;
-  sessionStorage.removeItem(missionTargetKey);
-  if(target.actor!==readerId||!fresh(target,10))return;
-  const row=readerData.borrowed.find(x=>x.cat+'/'+x.base+'/'+x.uid===target.key&&(target.requested?x.request&&x.version===target.since:x.missionSince===target.since&&x.policy===1)&&fresh(x,5));
-  previewTab111='Borrowed';reader.open=true;showReader111();
-  const head=row&&reader.querySelector('[data-borrowed-copy="'+row.uid+'"]');
-  if(head&&(target.requested||get(missionClockKey,null)?.loans?.[target.key]?.since===target.since)){head.click();return}
-  readerMsg='HQ could not confirm this loan. Check your Borrowed list.';showReader111();
+  timer=setInterval(seek,400);seek();
  }
  function borrowedGear135(p,items,who,names,preview,live){
   const rows=live?items.filter(x=>fresh(x,5)):items;
@@ -3304,6 +3327,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   p.append(settings);
  }
  function sync(){
+  if(location.pathname==='/item.php'&&sessionStorage.getItem(missionTargetKey))findMissionTarget();
   warmPersonal();
   syncReader();
   if(report?.id!==pilotPlayerId){detach108();return}
