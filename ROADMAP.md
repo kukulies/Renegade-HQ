@@ -2,6 +2,8 @@
 
 ## December 27, 2026 — tonight’s non-chain tester release
 
+v1.0.159 adds borrower labels keyed to the exact armory item on all three feeds. Verified beta commit `5c529d987d1bfabeefbf39b44a18fed5a2123c3e` (userscript blob `8c36d3fc8d093646e7c5576909a260e050e772c0`). The two-USP regression passed on all three builds. On-device confirmation from Kuk97 is pending.
+
 Published v1.0.158 on owner main, Kuk97 pilot and tester beta. Beta commit `d1045eda6cb7d4d4c4b5652f26fdc495f8816a21` (userscript blob `9b12adfad1d747f405f9f2dc2563ab11c1cf9c16`) supersedes the v1.0.92 tester candidate. Pilot commit `e86872d9a623f26ef62089f39d753b6e99d1b255`. All feeds share the main racing module, including title normalization, duplicate result selection, background standings checks and Retry now. Member builds include gym energy, Sunday playtime, leadership sync, Join OC and member Armory. Preserve existing chain scope and owner controls. Confirm fresh non-pilot member Armory access and on-device standings after tonight’s race.
 
 Last reviewed: 2026-12-17 (TCT). Canonical planning document on `main`. This is a living backlog, not authorization to implement experimental features. Preserve previous requirements and update this document after owner feedback; move completed items between sections rather than deleting them. Record disputes, decisions, test evidence and regressions. Owner: Kukulies / Rabbit River Renegades.
