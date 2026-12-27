@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.154
+// @version      1.0.155
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.154', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.155', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2573,32 +2573,45 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(head.tagName==='BUTTON')head.lastElementChild.before(line);else head.append(line);
  }
  const sendingReturns=new Set(),returnStatus=new Map();
- async function requestOwnerReturn(record,item,borrower){
-  if(!allowed()||demo||memberPreview||view!==1||sendingReturns.has(item.uid)||!window.confirm('Request return of '+item.name+'?'))return;
-  const actor=report.id,token=get('hqToken',''),g=generation,url=HQ_URL.replace('/beta/report','/owner/armory');
-  const valid=()=>generation===g&&report?.id===actor&&token===get('hqToken','')&&allowed();
-  sendingReturns.add(item.uid);returnStatus.set(item.uid,'Sending return request…');draw();
+ function myReturnControl(host,record,item,actor,send){
+  const borrower=Number(item?.holder?.match(/\[(\d+)\]$/)?.[1]);
+  if(record.owner!==actor||record.request||item?.confirmedReturn||!id(borrower)||borrower===actor)return;
+  const button=el('button','Request return');
+  button.type='button';button.disabled=sendingReturns.has(record.uid);
+  button.onclick=()=>{if(button.isConnected&&!button.disabled)send(record,item,borrower)};
+  host.append(button);
+  if(returnStatus.has(record.uid))host.append(el('small',returnStatus.get(record.uid)));
+ }
+ async function sendMyReturn(record,item,borrower,url,valid,redraw,accept){
+  if(!valid()||sendingReturns.has(item.uid)||!window.confirm('Request return of '+item.name+'?'))return;
+  const token=get('hqToken','');
+  sendingReturns.add(item.uid);returnStatus.set(item.uid,'Sending return request...');redraw();
   try{
    for(let attempt=0;attempt<2;attempt++){
     const latest=await hqRequest('GET',token,undefined,url);
     if(!valid())return;
-    const mark=latest.marks?.[item.uid];
-    if(mark?.owner!==actor||mark.base!==item.base||mark.version!==record.version&&!mark.request)
-     throw Error('changed');
-    const payload={op:'requestReturn',uid:item.uid,base:item.base,cat:item.cat,version:mark.version,borrower,rev:latest.rev};
+    if(!Number.isSafeInteger(latest.rev)||!Number.isSafeInteger(record.version))throw Error('unconfirmed');
+    const payload={op:'requestReturn',uid:item.uid,base:item.base,cat:item.cat,version:record.version,borrower,rev:latest.rev};
     try{
      const result=await hqRequest('POST',token,payload,url);
      if(!valid())return;
-     if(!result.marks?.[item.uid]?.request)throw Error('unconfirmed');
-     sharedGearRevision++;del('armoryWorker140');
-     returnStatus.delete(item.uid);
-     const book=localBook();
-     if(same111(book[item.uid]||{},record))set(localKey,{owner:actor,items:{...book,[item.uid]:{...result.marks[item.uid],synced:true}}});
-     await applySharedGear(result);return;
+     if(result.rev!==latest.rev+1)throw Error('unconfirmed');
+     sharedGearRevision++;del('armoryWorker140');returnStatus.delete(item.uid);
+     await accept(result);return;
     }catch(error){if(error.message!=='HTTP 409'||attempt)throw error}
    }
-  }catch(error){if(valid())returnStatus.set(item.uid,error.message==='changed'||error.message==='HTTP 409'?'Loan details changed. Check the holder before retrying.':'HQ could not confirm the request. Tap Request return to retry.')}
-  finally{sendingReturns.delete(item.uid);if(valid())draw()}
+  }catch(error){if(valid())returnStatus.set(item.uid,error.message==='HTTP 409'?'Loan details changed. Check the current holder.':'HQ could not confirm the request. Tap Request return to retry.')}
+  finally{sendingReturns.delete(item.uid);if(valid())redraw()}
+ }
+ function requestOwnerReturn(record,item,borrower){
+  const session=generation,actor=report.id,token=get('hqToken','');
+  const valid=()=>session===generation&&actor===report?.id&&record.owner===actor&&token===get('hqToken','')&&allowed()&&!demo&&!memberPreview&&view===1;
+  return sendMyReturn(record,item,borrower,HQ_URL.replace('/beta/report','/owner/armory'),valid,draw,async result=>{
+   const book=localBook(),mark=result.marks?.[item.uid];
+   if(!mark?.request||mark.owner!==actor)throw Error('unconfirmed');
+   if(same111(book[item.uid]||{},record))set(localKey,{owner:actor,items:{...book,[item.uid]:{...mark,synced:true}}});
+   await applySharedGear(result);
+  });
  }
  function contributions111(p){
   spareSuggestion(p);
@@ -2643,12 +2656,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     queue111();draw();paint104(true);
    }
    if(!r.request){
-    const borrower=Number(item?.holder?.match(/\[(\d+)\]$/)?.[1]);
-    if(id(borrower)&&borrower!==r.owner&&r.synced&&!conflicts111.includes(r.uid)){
-     const request=el('button','Request return');request.type='button';request.disabled=sendingReturns.has(r.uid);
-     request.onclick=()=>requestOwnerReturn(r,item,borrower);a.append(request);
-    }
-    if(returnStatus.has(r.uid))a.append(el('small',returnStatus.get(r.uid)));
+    if(r.synced&&!conflicts111.includes(r.uid))myReturnControl(a,r,item,HQ_OWNER,requestOwnerReturn);
    }else button(a,'Clear return flag',()=>edit(0));
   }
  }
