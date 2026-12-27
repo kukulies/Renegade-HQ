@@ -2,6 +2,8 @@
 
 ## December 27, 2026 — tonight’s non-chain tester release
 
+v1.0.160 updates Find on all three feeds to select the inventory category and highlight the exact borrowed copy. Beta commit `d00fbaaca9ab82a994b73d06f9912addaa42834c`, userscript blob `2be6002d2edac9be544e9dd933eebda2eaf17164`. Simulator checks passed. PDA confirmation is pending.
+
 v1.0.159 adds borrower labels keyed to the exact armory item on all three feeds. Verified beta commit `5c529d987d1bfabeefbf39b44a18fed5a2123c3e` (userscript blob `8c36d3fc8d093646e7c5576909a260e050e772c0`). The two-USP regression passed on all three builds. On-device confirmation from Kuk97 is pending.
 
 Published v1.0.158 on owner main, Kuk97 pilot and tester beta. Beta commit `d1045eda6cb7d4d4c4b5652f26fdc495f8816a21` (userscript blob `9b12adfad1d747f405f9f2dc2563ab11c1cf9c16`) supersedes the v1.0.92 tester candidate. Pilot commit `e86872d9a623f26ef62089f39d753b6e99d1b255`. All feeds share the main racing module, including title normalization, duplicate result selection, background standings checks and Retry now. Member builds include gym energy, Sunday playtime, leadership sync, Join OC and member Armory. Preserve existing chain scope and owner controls. Confirm fresh non-pilot member Armory access and on-device standings after tonight’s race.
