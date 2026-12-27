@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.162
+// @version      1.0.163
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.162', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.163', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1288,6 +1288,15 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   return row.state==='in'?'In armory':'';
  }
+ function changedLoanRows(native,stock){
+  if(!native)return [];
+  const known=custodyIndex(stock?.[native.cat]||[]);
+  return native.items.filter(row=>{
+   const saved=known.get(row.uid);
+   return row.who&&saved?.base===row.base&&
+    saved.holder.replace(/\s+\[\d+\]$/,'').toLowerCase()!==row.who.toLowerCase();
+  });
+ }
  function appendCustody(host,label){
   if(!label)return;
   const line=el('small',label);
@@ -1511,7 +1520,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   const current=new Map(rows.map(r=>[r.uid,r]));
   for(const item of Object.values(returnLedger().items)){
    const old=current.get(item.uid);
-   if(old&&(old.base!==item.base||old.version>item.version||old.at>item.at&&old.holder!=='In armory'))continue;
+   if(old&&(old.base!==item.base||old.version>item.version||old.at>=item.at&&old.holder!=='In armory'))continue;
    current.set(item.uid,{...old,...item,detail:item.detail||old?.detail,owner:report.id,request:false,holder:'In armory',confirmedReturn:true});
   }
   return [...current.values()];
@@ -1521,7 +1530,8 @@ function memberStock103(stock,log,now,mission,ownerId){
   const changed=showConfirmedReturns(data);
   observeMissionLoans(data);
   if(changed&&readerData&&canRead())showReader111();
-  if(reader?.isConnected&&canRead()&&!readerBusy&&(readerData?.rev!==data.rev||readerData?.at!==data.at))
+  if(reader?.isConnected&&canRead()&&!readerBusy&&(readerData?.rev!==data.rev||readerData?.at!==data.at||
+    ['mine','borrowed'].some(key=>JSON.stringify(readerData?.[key])!==JSON.stringify(data[key]))))
    return load111(undefined,true);
  }
  async function load111(items,useWarm=false){
@@ -2707,14 +2717,24 @@ function view111(stock,marks,actor,mission,now,leader=false){
   }
   return next;
  }
+ let cardNativeRows;
+ function nativeCardRows(){
+  if(cardNativeRows===undefined){
+   cardNativeRows=nativeRows();
+   Promise.resolve().then(()=>{cardNativeRows=undefined});
+  }
+  return cardNativeRows;
+ }
  function compact120(a,item,current,record){
   const requested=record.request,available=current&&!requested&&record.policy===2;
   a.className='rhq-mine';
   const holder=item?.holder,known=holder&&holder!=='Unknown',inside=holder==='In armory';
   const text=!known?'Location unknown':inside?(available?'Available':'In armory'):'With '+holder.replace(/\s+\[\d+\]$/,'');
-  const line=el('span',item?.confirmedReturn?'Available in armory':(known&&!current?'Last seen · ':'')+text+(requested?' · Return requested':''));
+  const native=nativeCardRows();
+  const local=changedLoanRows(native,{[item?.cat]:item?[item]:[]}).find(row=>row.uid===item.uid);
+  const line=el('span',local?'With '+local.who+' · syncing':item?.confirmedReturn?'Available in armory':(known&&!current?'Last seen · ':'')+text+(requested?' · Return requested':''));
   line.className='rhq-holder';if(line.dataset)line.dataset.location=line.textContent;
-  if((available||item?.confirmedReturn)&&inside)line.className+=' rhq-available';
+  if(!local&&(available||item?.confirmedReturn)&&inside)line.className+=' rhq-available';
   const head=a.firstElementChild;
   if(head.tagName==='BUTTON')head.lastElementChild.before(line);else head.append(line);
  }
