@@ -1,5 +1,7 @@
 # Renegade HQ — Master Roadmap
 
+v1.0.163 on main and Kuk97 pilot prioritizes exact-copy re-loans during active Armory use. An owner-side native borrower mismatch can trigger a paced stock verification before the five-minute refresh. The member panel also detects changed loan rows and favors a current borrower in a timestamp tie with a return receipt. Regression checks passed for stale inventory, same-model copies, polling cooldown, receipt persistence and deduplication. Actual cross-device latency on the reported loan remains unverified. Tester beta stays at v1.0.161.
+
 ## December 27 — paired development builds
 
 Keep owner main and Kuk97 pilot on the same version with matching shared member changes. Preserve leadership-only permissions. Wider beta stays frozen at v1.0.161 until Kukulies explicitly approves a specific release. Both private development feeds now run v1.0.162. The owner reports the return retest passed except for the confirmation notice. Confirmed personal return receipts now persist through navigation until dismissed. Simulated member and owner checks passed. Kuk97’s PDA receipt is the remaining live check.
