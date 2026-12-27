@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.154
+// @version      1.0.155
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.154', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.155', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -985,6 +985,52 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
  }
 
+ const sendingReturns=new Set(),returnStatus=new Map();
+ function myReturnControl(host,record,item,actor,send){
+  const borrower=Number(item?.holder?.match(/\[(\d+)\]$/)?.[1]);
+  if(record.owner!==actor||record.request||item?.confirmedReturn||!id(borrower)||borrower===actor)return;
+  const button=el('button','Request return');
+  button.type='button';button.disabled=sendingReturns.has(record.uid);
+  button.onclick=()=>{if(button.isConnected&&!button.disabled)send(record,item,borrower)};
+  host.append(button);
+  if(returnStatus.has(record.uid))host.append(el('small',returnStatus.get(record.uid)));
+ }
+ async function sendMyReturn(record,item,borrower,url,valid,redraw,accept){
+  if(!valid()||sendingReturns.has(item.uid)||!window.confirm('Request return of '+item.name+'?'))return;
+  const token=get('hqToken','');
+  sendingReturns.add(item.uid);returnStatus.set(item.uid,'Sending return request...');redraw();
+  try{
+   for(let attempt=0;attempt<2;attempt++){
+    const latest=await hqRequest('GET',token,undefined,url);
+    if(!valid())return;
+    if(!Number.isSafeInteger(latest.rev)||!Number.isSafeInteger(record.version))throw Error('unconfirmed');
+    const payload={op:'requestReturn',uid:item.uid,base:item.base,cat:item.cat,version:record.version,borrower,rev:latest.rev};
+    try{
+     const result=await hqRequest('POST',token,payload,url);
+     if(!valid())return;
+     if(result.rev!==latest.rev+1)throw Error('unconfirmed');
+     sharedGearRevision++;del('armoryWorker140');returnStatus.delete(item.uid);
+     await accept(result);return;
+    }catch(error){if(error.message!=='HTTP 409'||attempt)throw error}
+   }
+  }catch(error){if(valid())returnStatus.set(item.uid,error.message==='HTTP 409'?'Loan details changed. Check the current holder.':'HQ could not confirm the request. Tap Request return to retry.')}
+  finally{sendingReturns.delete(item.uid);if(valid())redraw()}
+ }
+ function requestMemberReturn(record,item,borrower){
+  const actor=readerId,token=readerToken,session=generation;
+  const valid=()=>canRead()&&session===generation&&actor===report.id&&actor===readerId&&record.owner===actor&&token===get('hqToken','');
+  const url=HQ_URL.replace('/beta/report','/beta/armory-111')+(missionUse?'?mission=1':'');
+  return sendMyReturn(record,item,borrower,url,valid,showReader111,result=>{
+   if(readerData?.rev>result.rev)return;
+   const update=rows=>rows.map(row=>row.uid===record.uid&&row.base===record.base&&row.owner===actor&&row.version===record.version?
+    {...row,request:true,policy:0,version:result.rev}:row);
+   const cache=get('armoryShared118',null);
+   if(cache?.actor===actor&&cache.faction===FACTION&&Array.isArray(cache.mine))set('armoryShared118',{...cache,mine:update(cache.mine)});
+   if(fresh(result,5))readerData=result;
+   else if(readerData)readerData={...readerData,rev:result.rev,mine:update(readerData.mine)};
+   readerMsg='';showConfirmedReturns(result);observeMissionLoans(result);
+  });
+ }
  function showReader111(){
   if(!reader||!canRead()||readerId!==report.id||readerToken!==get('hqToken',''))return;
   paint118();const b=reader.lastElementChild;b.replaceChildren();
@@ -1009,6 +1055,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    for(const x of returnedCards(readerData.mine)){
     const card=gearCard114(b,x,x.cat,false,'mine');
     compact120(card,x,false,x);
+    myReturnControl(card,x,x,readerId,requestMemberReturn);
    }
   }
   else board111(b,readerData,readerId,false);
@@ -1111,6 +1158,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(!valid())return;
    if(!['available','mine','borrowed','labels','claims'].every(k=>Array.isArray(data[k]))||data.leader&&!Array.isArray(data.all)||
       !Number.isSafeInteger(data.rev))throw Error('Invalid shared gear');
+   if(readerData?.rev>data.rev)return;
    showConfirmedReturns(data);readerData=data;readerMsg='';observeMissionLoans(data);if(fresh(data,5))setTimeout(findMissionTarget,0);
    if(fresh(data,5)){
     try{set('armoryShared118',{actor,faction:FACTION,at:data.at,bonuses:data.bonuses||[],mine:data.mine,borrowed:data.borrowed,labels:data.labels||[]})}catch{}
@@ -2516,10 +2564,10 @@ function view111(stock,marks,actor,mission,now,leader=false){
    list.replaceChildren();let n=0;
    if(previewTab111==='Manage'&&!previewFilter111.trim())return;
    for(const x of tabs[previewTab111]){
-    if(!x.confirmedReturn&&!fresh(x,5)||!label(x).toLowerCase().includes(previewFilter111.trim().toLowerCase()))continue;
+    if(previewTab111!=='My Gear'&&!x.confirmedReturn&&!fresh(x,5)||!label(x).toLowerCase().includes(previewFilter111.trim().toLowerCase()))continue;
     if(++n>limit)break;
     const a=previewTab111==='My Gear'?gearCard114(list,x,x.cat,preview):card(list,label(x));
-    if(previewTab111==='My Gear')compact120(a,x,true,x);
+    if(previewTab111==='My Gear')compact120(a,x,fresh(x,5),x);
     else a.append(el('div',(x.request?'Return requested':x.owner?policies[x.policy]:'Unassigned')+' · '+(x.owner?title(x):'Review')+(x.holder?' · '+x.holder:'')));
     if(previewTab111==='My Gear'||previewTab111==='Manage'){
      const edit=(policy,request=false,owner=x.owner)=>{
@@ -2534,7 +2582,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
       }
       if(x.owner){
        if(previewTab111==='Manage')policies.forEach((t,i)=>add(a,t,()=>edit(i),x.policy===i));
-       if(x.holder&&x.holder!=='Unknown'&&x.holder!=='In armory'&&!x.holder.endsWith(' ['+x.owner+']'))add(a,'Request return',()=>edit(0,true));
+       if(!preview&&previewTab111==='My Gear')myReturnControl(a,x,x,who,requestMemberReturn);
+       else if(x.holder&&x.holder!=='Unknown'&&x.holder!=='In armory'&&!x.holder.endsWith(' ['+x.owner+']'))add(a,'Request return',()=>edit(0,true));
       }
      }else add(a,'Clear return flag',()=>edit(0));
     }
