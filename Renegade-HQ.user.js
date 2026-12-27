@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.149
+// @version      1.0.150
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.149', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.150', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2167,7 +2167,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const actor=report.id,seen=new Set(),sub=cat==='armor'?'armour':'weapons';
   const valid=()=>!ocCombatPage()&&report?.id===actor&&!demo&&!memberPreview&&!document.hidden&&categories.includes(cat)&&
    (mode==='upgrade'?!!upgrade104({...x,cat,state:'in'}):
-    mode==='missionLoan'?allowed()&&fresh(ownerLoans,5)&&ownerLoans.borrowed.some(y=>y.uid===x.uid&&y.base===x.base&&y.cat===cat&&y.policy===1&&y.missionSince===x.missionSince&&fresh(y,5)):
+    mode==='borrowed'?allowed()&&ownerLoans?.borrowed.some(y=>y.uid===x.uid&&y.base===x.base&&y.cat===cat):
     mode==='return'?canRead()&&readerId===actor&&fresh(readerData,5)&&readerData.borrowed.some(y=>y.uid===x.uid&&y.base===x.base&&y.request&&fresh(y,5)):
     allowed()?localBook()[x.uid]?.owner===actor&&localBook()[x.uid]?.base===x.base:
     canRead()&&readerId===actor&&readerData?.mine.some(y=>y.uid===x.uid&&y.base===x.base));
@@ -2696,7 +2696,12 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(!rows.length){p.append(el('small',live?'HQ has no confirmed loans to you in this snapshot.':'Waiting for current loan information.'));return}
   for(const x of rows){
    const missionCopy=!preview&&live&&x.policy===1;
-   const a=gearCard114(p,x,x.cat,!missionCopy,'missionLoan');
+   const a=gearCard114(p,x,x.cat,preview,'borrowed');
+   if(!preview){
+    const find=a.firstElementChild;
+    a.style.cursor='pointer';
+    a.onclick=event=>{if(!event.target.closest('button'))find.click()};
+   }
    if(missionCopy){
     a.firstElementChild.dataset.missionCopy=x.uid;
     if(who===HQ_OWNER&&Number.isSafeInteger(x.missionSince)&&x.missionSince>0&&x.missionSince<=stamp()&&stamp()-x.missionSince<DAY){
