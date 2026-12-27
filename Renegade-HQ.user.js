@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.158
+// @version      1.0.159
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/beta/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.158', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.159', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1267,6 +1267,32 @@ function memberStock103(stock,log,now,mission,ownerId){
   for(const line of lines)group.append(el('div',line));
   node.append(group);
  }
+ function custodyIndex(rows){
+  const byUid=new Map();
+  for(const item of rows){
+   if(!item.holder||item.absentAt)continue;
+   if(!byUid.has(item.uid)||byUid.get(item.uid).at<item.at)byUid.set(item.uid,item);
+  }
+  return byUid;
+ }
+ function custodyLabel(row,index){
+  if(row.who)return 'Borrowed by '+row.who;
+  const item=index.get(row.uid);
+  if(item&&item.base===row.base&&(!item.cat||item.cat===row.cat)){
+   const name=/^(.+) \[\d+\]$/.exec(item.holder)?.[1];
+   if(name&&fresh(item,5))return 'Borrowed by '+name;
+   if(row.state!=='in'){
+    if(name)return 'Last seen with '+name;
+    if(item.holder==='In armory')return fresh(item,5)?'In armory':'Last seen in armory';
+   }
+  }
+  return row.state==='in'?'In armory':'';
+ }
+ function appendCustody(host,label){
+  if(!label)return;
+  const line=el('small',label);
+  line.style.display='block';host.append(line);
+ }
  function paint118(){
   const d=nativeRows();
   if(!d||!canRead()||readerId!==report.id){release104();return}
@@ -1294,6 +1320,9 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(item.detail)details.set(item.uid,item.detail);
   }
   for(const detail of readerData?.bonuses||[])details.set(detail.uid,detail);
+  const custody=custodyIndex([...(readerData?.all||[]),...(readerData?.mine||[]),
+   ...(readerData?.available||[]).map(item=>({...item,holder:'In armory'})),
+   ...(readerData?.borrowed||[]).map(item=>({...item,holder:(report.name||'You')+' ['+readerId+']'}))]);
   const labels=new Map((readerData?.labels||[]).map(r=>[r.uid,r]));
   for(const [row,node] of extras104)if(!d.items.some(x=>x.row===row)){
    node.remove();extras104.delete(row);row.classList.remove('rhq104-item','rhq104-hide');
@@ -1309,13 +1338,13 @@ function memberStock103(stock,log,now,mission,ownerId){
    appendNativePerks137(node,nativePerks137(x,details.get(x.uid)||info[x.uid]));
    if(due.has(x.uid+':'+x.base)){
     const alert=el('strong','Return requested · return in Torn');
-    alert.style.color='#ffb3bc';node.append(alert);continue;
+    alert.style.color='#ffb3bc';node.append(alert);appendCustody(node,custodyLabel(x,custody));continue;
    }
    if(!match)continue;
    const status=el('strong',(!live?'Last seen · ':'')+(r.request?(live?'Return requested':'Restricted'):policies[r.policy]));
    status.style.color=!live?'#bbb':r.request||!r.policy?'#ffaabb':r.policy===1?'#ffd087':'#76e3aa';
    const own=el('small',' · '+ownerLabel134(r.owner,readerId,names));
-   own.style.color=r.owner==='Faction'?'#ccc':'#d1c5ee';node.append(status,own);
+   own.style.color=r.owner==='Faction'?'#ccc':'#d1c5ee';node.append(status,own);appendCustody(node,custodyLabel(x,custody));
    const mine=live&&r.owner===readerId&&!r.request&&readerData.mine.find(y=>y.uid===x.uid&&y.base===x.base&&y.owner===readerId&&!y.request&&fresh(y,5));
    if(mine){
     const data=readerData,select=el('select');
@@ -2011,6 +2040,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   const data=nativeRows();
   if(!data){release104();return}
   const {list,items}=data;remember114(data);
+  const custody=custodyIndex(shared?.snapshot?.[data.cat]||[]);
   if(settle108(items,true)){paintBook104=get(localKey,null).items;force=true}
   if(list!==inlineList){
    release104();inlineList=list;
@@ -2056,7 +2086,8 @@ function memberStock103(stock,log,now,mission,ownerId){
     const own=r?.owner==='Faction'?'Faction owned':names.get(r?.owner)||('#'+r?.owner);
     const title=(up?'↑ Upgrade · ':'')+(r?.owner?(r.request?'Return requested':policies[r.policy])+' · '+own:r?'Disputed':leads.has(x.name.toLowerCase())?'HQ · Deposits':'HQ');
     const lines=nativePerks137(x,info[uid]);
-    const selected=picks104.has(uid),signature=JSON.stringify([lines,uid,x.base,x.name,title,manage104,selected,x.state,x.who,can,news104.size,selected&&!manage104?[newsVersion,newsStatus]:0]);
+    const locationLabel=custodyLabel(x,custody);
+    const selected=picks104.has(uid),signature=JSON.stringify([locationLabel,lines,uid,x.base,x.name,title,manage104,selected,x.state,x.who,can,news104.size,selected&&!manage104?[newsVersion,newsStatus]:0]);
     if(!force&&extra.dataset.key===signature)continue;
     extra.replaceChildren();extra.dataset.key=signature;appendNativePerks137(extra,lines);
     const pick=()=>{if(!allowed()||!row.isConnected||!nativeRows()?.items.some(y=>y.row===row&&y.uid===uid&&y.base===x.base))return;if(selected)picks104.delete(uid);else{if(!manage104)picks104.clear();picks104.add(uid)}feedback104='';paint104(true)};
@@ -2070,6 +2101,7 @@ function memberStock103(stock,log,now,mission,ownerId){
      b.append(badge);
     }
     b.setAttribute('aria-label',(id(r?.owner)?b.firstChild.textContent+' · Player owned · '+own:title)+' · '+label(x));
+    appendCustody(extra,locationLabel);
     b.style.color=up?'#66ffa6':!r?'#ffbbc3':r.request||!r.policy?'#ff939e':r.policy===1?'#ffd181':'#7be4ac';
     if(selected&&!manage104){
      extra.append(el('small',label(x)+' · '+(x.who?'Borrowed by '+x.who:x.state==='in'?'In armory':'Check availability')+' · '+(syncText111||'Local')));
