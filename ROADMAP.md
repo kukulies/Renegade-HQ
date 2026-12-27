@@ -2,6 +2,8 @@
 
 ## December 27, 2026 — tonight’s non-chain tester release
 
+v1.0.161 ships across all three feeds. Worker 6307161d shares a targeted Torn inventory check across authorized readers while returns are pending. Live verification: Kuk97's USP returned at 23:11:31 TCT, request cleared (revision 1067). Tester commit `a1fd52620ca67cdbe8245a4f86684b109a0e5ef3`. Mobile scroll centering still needs device confirmation.
+
 v1.0.160 updates Find on all three feeds to select the inventory category and highlight the exact borrowed copy. Beta commit `d00fbaaca9ab82a994b73d06f9912addaa42834c`, userscript blob `2be6002d2edac9be544e9dd933eebda2eaf17164`. Simulator checks passed. PDA confirmation is pending.
 
 v1.0.159 adds borrower labels keyed to the exact armory item on all three feeds. Verified beta commit `5c529d987d1bfabeefbf39b44a18fed5a2123c3e` (userscript blob `8c36d3fc8d093646e7c5576909a260e050e772c0`). The two-USP regression passed on all three builds. On-device confirmation from Kuk97 is pending.
