@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.162
+// @version      1.0.163
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.162', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.163', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1309,6 +1309,15 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   return row.state==='in'?'In armory':'';
  }
+ function changedLoanRows(native,stock){
+  if(!native)return [];
+  const known=custodyIndex(stock?.[native.cat]||[]);
+  return native.items.filter(row=>{
+   const saved=known.get(row.uid);
+   return row.who&&saved?.base===row.base&&
+    saved.holder.replace(/\s+\[\d+\]$/,'').toLowerCase()!==row.who.toLowerCase();
+  });
+ }
  function appendCustody(host,label){
   if(!label)return;
   const line=el('small',label);
@@ -2019,6 +2028,42 @@ function memberStock103(stock,log,now,mission,ownerId){
  }
  const autoOn=()=>get('armoryAuto103',true)===true;
  const active=()=>allowed()&&(root?.open||inlineList)&&!demo&&!document.hidden&&autoOn()&&paused===null&&!!get('hqToken','');
+ let nextLoanCheck=0;
+ async function refreshChangedLoans(data){
+  if(!active()||pending||loading||autoBusy||busy104||readingNews||stamp()<nextLoanCheck)return;
+  const native=nativeRows(),changed=changedLoanRows(native,data.stock);
+  // After a confirmed return, also watch for a quick re-loan while HQ is open.
+  const recent=categories.flatMap(cat=>(data.stock?.[cat]||[]).filter(row=>{
+   const mark=data.marks?.[row.uid];
+   return row.holder==='In armory'&&mark?.base===row.base&&id(mark.owner)&&
+    mark.returnedAt>stamp()-10*minute&&!mark.request;
+  }).map(row=>({...row,cat})));
+  if(!changed.length&&!recent.length)return;
+  const cat=changed.length?native.cat:recent[Math.floor(stamp()/30000)%recent.length].cat;
+  const session=generation,actor=report.id,key=reportKey,token=get('hqToken','');
+  const valid=()=>active()&&session===generation&&actor===report.id&&key===reportKey&&token===get('hqToken','');
+  nextLoanCheck=stamp()+30000;autoBusy=true;
+  try{
+   const first=await apiAt('/v2/faction/inventory?cat='+cat+'&limit=100&offset=0',key,0);
+   const at=first.inventory_timestamp*1000;
+   if(!valid()||!Array.isArray(first.inventory)||!fresh({at},5))return;
+   const targets=changed.filter(x=>data.stock[cat].some(r=>r.uid===x.uid&&at>r.at));
+   const firstRows=custodyIndex(inventory([first],false,cat).rows);
+   for(const row of recent.filter(x=>x.cat===cat&&x.at<at)){
+    const hit=firstRows.get(row.uid);
+    if(hit?.base===row.base&&/ \[\d+\]$/.test(hit.holder))
+     targets.push({...row,who:hit.holder.replace(/ \[\d+\]$/,'')});
+   }
+   if(!targets.length)return;
+   await read(false,true,false,false,false,null,{cat,first});
+   if(!valid()||diagnostic||!factionEvidence())return;
+   const stock=snapshot(),confirmed=custodyIndex(stock[cat]);
+   if(targets.some(x=>{
+    const row=confirmed.get(x.uid);
+    return row?.base===x.base&&data.stock[cat].some(old=>old.uid===x.uid&&row.at>old.at)&&row.holder.replace(/\s+\[\d+\]$/,'').toLowerCase()===x.who.toLowerCase();
+   }))await exchange('stock',{stock});
+  }finally{autoBusy=false}
+ }
  async function maintain(){
   if(!active()||pending||loading||autoBusy||readingNews||stamp()<nextAuto)return;
   const e=epoch,g=generation,k=reportKey;
@@ -2594,14 +2639,24 @@ function view111(stock,marks,actor,mission,now,leader=false){
   }
   return next;
  }
+ let cardNativeRows;
+ function nativeCardRows(){
+  if(cardNativeRows===undefined){
+   cardNativeRows=nativeRows();
+   Promise.resolve().then(()=>{cardNativeRows=undefined});
+  }
+  return cardNativeRows;
+ }
  function compact120(a,item,current,record){
   const requested=record.request,available=current&&!requested&&record.policy===2;
   a.className='rhq-mine';
   const holder=item?.holder,known=holder&&holder!=='Unknown',inside=holder==='In armory';
   const text=!known?'Location unknown':inside?(available?'Available':'In armory'):'With '+holder.replace(/\s+\[\d+\]$/,'');
-  const line=el('span',(known&&!current?'Last seen · ':'')+text+(requested?' · Return requested':''));
+  const native=nativeCardRows();
+  const local=changedLoanRows(native,{[item?.cat]:item?[item]:[]}).find(row=>row.uid===item.uid);
+  const line=el('span',local?'With '+local.who+' · syncing':item?.confirmedReturn?'Available in armory':(known&&!current?'Last seen · ':'')+text+(requested?' · Return requested':''));
   line.className='rhq-holder';if(line.dataset)line.dataset.location=line.textContent;
-  if(available&&inside)line.className+=' rhq-available';
+  if(!local&&available&&inside)line.className+=' rhq-available';
   const head=a.firstElementChild;
   if(head.tagName==='BUTTON')head.lastElementChild.before(line);else head.append(line);
  }
@@ -2661,13 +2716,14 @@ function view111(stock,marks,actor,mission,now,leader=false){
   for(const r of listed){
    const cached=saved[r.uid],receipt=confirmed[r.uid];
    const back=receipt&&receipt.base===r.base&&receipt.version>=(r.version||0)&&
-    (!cached||receipt.at>=cached.at||cached.holder==='In armory')&&(!cached?.absentAt||receipt.at>cached.absentAt);
+    (!cached||receipt.at>cached.at||cached.holder==='In armory')&&(!cached?.absentAt||receipt.at>cached.absentAt);
    const item=back?{...cached,...receipt,holder:'In armory'}:cached;
    const x=loaded[item?.cat]?.rows.find(y=>y.uid===r.uid&&y.base===r.base&&y.at===item.at&&y.holder===item.holder&&fresh(y,5)&&!disputed(y));
    const a=item?gearCard114(p,item,item.cat):card(p,(loading||pending?'Loading gear details…':'No saved details · #'+r.uid));
    if(back){
     compact120(a,item,true,{...r,request:false,policy:receipt.policy});
     const line=a.querySelector('.rhq-holder');
+    if(line.textContent.endsWith(' · syncing'))continue;
     line.textContent='Available in armory';line.dataset.location=line.textContent;
     line.classList.add('rhq-available');continue;
    }
@@ -3223,6 +3279,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   else readOwnerLoans(data);
   if(returnsChanged&&allowed()&&root?.open&&view===1&&!demo&&!memberPreview)draw();
   await checkPendingReturn(data);
+  await refreshChangedLoans(data);
  }
  async function exchange(op,change={},warm=null){
   if(!allowed()||demo||loading||pending)return;
