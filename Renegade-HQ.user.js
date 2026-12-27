@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.148
+// @version      1.0.149
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.148', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.149', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2262,7 +2262,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  const missionClockKey='armoryMissionLoans';
  const missionTargetKey='rhq-mission-return';
- function observeMissionLoans(data){
+ function observeMissionLoans(data,previewCopy=null){
   if(!backgroundAccount()||!fresh(data,5)||!Array.isArray(data.borrowed))return;
   const actor=report.id, now=stamp(), saved=get(missionClockKey,null);
   if(saved?.actor===actor&&saved.at>data.at)return;
@@ -2276,25 +2276,30 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const state={actor,at:data.at,loans};
   if(JSON.stringify(saved)!==JSON.stringify(state))set(missionClockKey,state);
   const previous=document.getElementById('rhq-mission-return');
-  const due=rows.find(row=>{
+  const overdue=rows.find(row=>{
    const loan=loans[row.cat+'/'+row.base+'/'+row.uid];
    return !loan.dismissed&&now-loan.since>=DAY;
   });
+  const previewId=previewCopy||previous?.dataset.previewLoan;
+  const trial=previewId&&actor===pilotPlayerId&&rows.find(row=>[row.cat,row.base,row.uid,row.missionSince].join('/')===previewId);
+  const due=overdue||trial,testing=!!due&&due!==overdue;
   if(!due||document.hidden||ocCombatPage()){previous?.remove();return}
   const key=due.cat+'/'+due.base+'/'+due.uid, since=loans[key].since;
-  const identity=[actor,key,since].join(':');
+  const identity=[actor,key,since,testing].join(':');
   if(previous?.dataset.loan===identity)return;
   previous?.remove();
   const box=el('section'),find=el('button','Find '+due.name),dismiss=el('button','Dismiss');
   box.id='rhq-mission-return';box.dataset.loan=identity;
+  if(testing)box.dataset.previewLoan=previewId;
   box.setAttribute('role','dialog');box.setAttribute('aria-label','Mission gear return reminder');
   box.style.cssText='position:fixed;z-index:100000;left:12px;right:12px;top:12px;margin:auto;max-width:380px;background:#242127;color:white;border:1px solid #ef536a;border-radius:10px;padding:12px;box-shadow:0 4px 16px #0009';
-  box.append(el('strong','Time to return your '+due.name),el('p','You have had this missions-only item for at least 24 hours. Please return it to the faction armory.'),find,dismiss);
+  box.append(el('strong',(testing?'Test reminder for ':'Time to return your ')+due.name),el('p',testing?'Tap Find to locate this exact mission item. Your normal reminder is still scheduled.':'You have had this missions-only item for at least 24 hours. Please return it to the faction armory.'),find,dismiss);
   find.type=dismiss.type='button';
   function acknowledge(){
    const latest=get(missionClockKey,null);
    box.remove();
    if(!backgroundAccount()||actor!==report.id||latest?.actor!==actor||latest.loans?.[key]?.since!==since)return false;
+   if(testing)return true;
    latest.loans[key].dismissed=true;set(missionClockKey,latest);return true;
   }
   dismiss.onclick=acknowledge;
@@ -2325,7 +2330,14 @@ function view111(stock,marks,actor,mission,now,leader=false){
   for(const x of rows){
    const missionCopy=!preview&&live&&x.policy===1;
    const a=gearCard114(p,x,x.cat,!missionCopy,'missionLoan');
-   if(missionCopy)a.firstElementChild.dataset.missionCopy=x.uid;
+   if(missionCopy){
+    a.firstElementChild.dataset.missionCopy=x.uid;
+    if(who===pilotPlayerId&&Number.isSafeInteger(x.missionSince)&&x.missionSince>0&&x.missionSince<=stamp()&&stamp()-x.missionSince<DAY){
+     const test=el('button','Test return reminder');test.type='button';
+     test.onclick=()=>{if(canRead()&&readerId===who&&test.isConnected)observeMissionLoans(readerData,[x.cat,x.base,x.uid,x.missionSince].join('/'))};
+     a.append(test);
+    }
+   }
    const owner=x.owner?ownerLabel134(x.owner,who,names,preview):'Owner unknown';
    a.append(el('small',(live?'':'Last seen · ')+owner+(x.request?' · Return requested':'')));
   }
