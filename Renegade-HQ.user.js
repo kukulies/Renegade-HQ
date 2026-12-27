@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.151
+// @version      1.0.152
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.151', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.152', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -2166,7 +2166,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
   clearMarker();
   const actor=report.id,seen=new Set(),sub=cat==='armor'?'armour':'weapons';
   const valid=()=>!ocCombatPage()&&report?.id===actor&&!demo&&!memberPreview&&!document.hidden&&categories.includes(cat)&&
-   (mode==='upgrade'?!!upgrade104({...x,cat,state:'in'}):
+   (mode==='inbox'?(allowed()&&root)&&returnInbox?.actor===actor&&returnInbox.rows.some(y=>y.uid===x.uid&&y.base===x.base&&y.cat===cat&&y.version===x.version):
+    mode==='upgrade'?!!upgrade104({...x,cat,state:'in'}):
     mode==='borrowed'?allowed()&&ownerLoans?.borrowed.some(y=>y.uid===x.uid&&y.base===x.base&&y.cat===cat):
     mode==='return'?canRead()&&readerId===actor&&fresh(readerData,5)&&readerData.borrowed.some(y=>y.uid===x.uid&&y.base===x.base&&y.request&&fresh(y,5)):
     allowed()?localBook()[x.uid]?.owner===actor&&localBook()[x.uid]?.base===x.base:
@@ -2570,6 +2571,34 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const head=a.firstElementChild;
   if(head.tagName==='BUTTON')head.lastElementChild.before(line);else head.append(line);
  }
+ const sendingReturns=new Set(),returnStatus=new Map();
+ async function requestOwnerReturn(record,item,borrower){
+  if(!allowed()||demo||memberPreview||view!==1||sendingReturns.has(item.uid)||!window.confirm('Request return of '+item.name+'?'))return;
+  const actor=report.id,token=get('hqToken',''),g=generation,url=HQ_URL.replace('/beta/report','/owner/armory');
+  const valid=()=>generation===g&&report?.id===actor&&token===get('hqToken','')&&allowed();
+  sendingReturns.add(item.uid);returnStatus.set(item.uid,'Sending return request…');draw();
+  try{
+   for(let attempt=0;attempt<2;attempt++){
+    const latest=await hqRequest('GET',token,undefined,url);
+    if(!valid())return;
+    const mark=latest.marks?.[item.uid];
+    if(mark?.owner!==actor||mark.base!==item.base||mark.version!==record.version&&!mark.request)
+     throw Error('changed');
+    const payload={op:'requestReturn',uid:item.uid,base:item.base,cat:item.cat,version:mark.version,borrower,rev:latest.rev};
+    try{
+     const result=await hqRequest('POST',token,payload,url);
+     if(!valid())return;
+     if(!result.marks?.[item.uid]?.request)throw Error('unconfirmed');
+     sharedGearRevision++;del('armoryWorker140');
+     returnStatus.delete(item.uid);
+     const book=localBook();
+     if(same111(book[item.uid]||{},record))set(localKey,{owner:actor,items:{...book,[item.uid]:{...result.marks[item.uid],synced:true}}});
+     await applySharedGear(result);return;
+    }catch(error){if(error.message!=='HTTP 409'||attempt)throw error}
+   }
+  }catch(error){if(valid())returnStatus.set(item.uid,error.message==='changed'||error.message==='HTTP 409'?'Loan details changed. Check the holder before retrying.':'HQ could not confirm the request. Tap Request return to retry.')}
+  finally{sendingReturns.delete(item.uid);if(valid())draw()}
+ }
  function contributions111(p){
   spareSuggestion(p);
   const book=localBook(),mine=Object.values(book).filter(r=>r.owner===HQ_OWNER);
@@ -2603,7 +2632,12 @@ function view111(stock,marks,actor,mission,now,leader=false){
     queue111();draw();paint104(true);
    }
    if(!r.request){
-    if(x?.holder&&x.holder!=='In armory'&&x.holder!=='Unknown'&&!x.holder.endsWith(' ['+r.owner+']'))button(a,'Request return',()=>edit(0,true));
+    const borrower=Number(item?.holder?.match(/\[(\d+)\]$/)?.[1]);
+    if(id(borrower)&&borrower!==r.owner&&r.synced&&!conflicts111.includes(r.uid)){
+     const request=el('button','Request return');request.type='button';request.disabled=sendingReturns.has(r.uid);
+     request.onclick=()=>requestOwnerReturn(r,item,borrower);a.append(request);
+    }
+    if(returnStatus.has(r.uid))a.append(el('small',returnStatus.get(r.uid)));
    }else button(a,'Clear return flag',()=>edit(0));
   }
  }
@@ -2634,10 +2668,16 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  const missionClockKey='armoryMissionLoans';
  const missionTargetKey='rhq-mission-return';
+ let returnInbox=null;
  function observeMissionLoans(data,previewCopy=null){
-  if(!backgroundAccount()||!fresh(data,5)||!Array.isArray(data.borrowed))return;
+  if(!backgroundAccount()||!Array.isArray(data?.borrowed))return;
+  const hasInbox=Array.isArray(data.returnInbox)&&Number.isSafeInteger(data.rev);
+  if(hasInbox){
+   if(returnInbox?.actor===report.id&&returnInbox.rev>data.rev)return;
+   returnInbox={actor:report.id,rev:data.rev,rows:data.returnInbox,at:stamp()};
+  }else if(!fresh(data,5))return;
   const actor=report.id, now=stamp(), saved=get(missionClockKey,null);
-  if(saved?.actor===actor&&saved.at>data.at)return;
+  if(saved?.actor===actor&&(hasInbox?saved.rev>data.rev:saved.at>data.at))return;
   const loans={};
   const rows=data.borrowed.filter(x=>id(x.uid)&&id(x.base)&&categories.includes(x.cat)&&x.policy===1&&fresh(x,5)&&Number.isSafeInteger(x.missionSince)&&x.missionSince>0&&x.missionSince<=now);
   for(const row of rows){
@@ -2646,13 +2686,14 @@ function view111(stock,marks,actor,mission,now,leader=false){
    loans[key]={since:row.missionSince,dismissed:old?.since===row.missionSince&&old.dismissed===true};
   }
   const requests={};
-  const requestedRows=data.borrowed.filter(x=>x.request&&id(x.uid)&&id(x.base)&&categories.includes(x.cat)&&fresh(x,5)&&Number.isSafeInteger(x.version));
+  const requestedRows=(hasInbox?data.returnInbox:data.borrowed).filter(x=>x.request&&id(x.uid)&&id(x.base)&&categories.includes(x.cat)&&(hasInbox||fresh(x,5))&&Number.isSafeInteger(x.version));
   for(const row of requestedRows){
    const key=row.cat+'/'+row.base+'/'+row.uid,prior=saved?.actor===actor?saved.requests?.[key]:null;
    requests[key]={version:row.version,dismissed:prior?.version===row.version&&prior.dismissed};
   }
-  const state={actor,at:data.at,loans,requests};
+  const state={actor,at:data.at,rev:data.rev,loans,requests};
   if(JSON.stringify(saved)!==JSON.stringify(state))set(missionClockKey,state);
+  if(hasInbox&&sessionStorage.getItem(missionTargetKey))setTimeout(findMissionTarget,0);
   const previous=document.getElementById('rhq-mission-return');
   const overdue=rows.find(row=>{
    const loan=loans[row.cat+'/'+row.base+'/'+row.uid];
@@ -2696,10 +2737,21 @@ function view111(stock,marks,actor,mission,now,leader=false){
   document.body.append(box);
  }
  function findMissionTarget(){
-  if(!allowed()||!root||!fresh(ownerLoans,5)||memberPreview||demo)return;
+  if(!(allowed()&&root)||memberPreview||demo)return;
   let target;
   try{target=JSON.parse(sessionStorage.getItem(missionTargetKey))}catch{return}
   if(!target)return;
+  if(target.requested&&returnInbox?.actor===report.id&&fresh(returnInbox,1)){
+   sessionStorage.removeItem(missionTargetKey);
+   if(target.actor!==report.id||!fresh(target,10))return;
+   const item=returnInbox.rows.find(x=>[x.cat,x.base,x.uid].join('/')===target.key&&x.version===target.since);
+   if(item){
+    const marker=el('button');marker.append(el('span'));
+    locate114(item,item.cat,marker,'inbox');
+   }
+   return;
+  }
+  if(!fresh(ownerLoans,5))return;
   sessionStorage.removeItem(missionTargetKey);
   if(target.actor!==report.id||!fresh(target,10))return;
   const row=ownerLoans.borrowed.find(x=>x.cat+'/'+x.base+'/'+x.uid===target.key&&(target.requested?x.request&&x.version===target.since:x.missionSince===target.since&&x.policy===1)&&fresh(x,5));
@@ -2741,7 +2793,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    if(clock?.holder===HQ_OWNER&&clock.base===row.base&&clock.cat===row.cat)row.missionSince=clock.since;
   }
   const ownerLoansChanged=ownerLoans?.rev!==result.rev||ownerLoans?.at!==result.at;
-  ownerLoans={rev:result.rev,at:result.at,borrowed};
+  ownerLoans={rev:result.rev,at:result.at,borrowed,returnInbox:result.returnInbox};
   observeMissionLoans(ownerLoans);
   if(allowed()&&root&&!memberPreview&&!demo){
    if(view===3&&root.open&&ownerLoansChanged)draw();
@@ -3194,7 +3246,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){nextReturnProbe=0;ownerLoans=null;clearTimeout(comparisonTimer);comparisonTimer=nextComparison=0;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){returnStatus.clear();returnInbox=null;nextReturnProbe=0;ownerLoans=null;clearTimeout(comparisonTimer);comparisonTimer=nextComparison=0;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
 
  function backgroundAccount(){
@@ -6332,7 +6384,7 @@ if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textCo
 `+'.rrr-panel .rrr-section{min-width:0;box-sizing:border-box}.rrr-panel .rrr-section h3{font-size:14px;margin:10px 0 6px}.rrr-panel [hidden]{display:none!important}.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:block;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:9999;background:#a31627;color:white!important;padding:10px 16px;border:2px solid #ff6a78;border-radius:10px;font:bold 14px system-ui;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px #0009;animation:rrrpulse 1.4s ease-in-out infinite}.rrr-oc.rrr-oc-join{top:50%;transform:translate(-50%,-50%);padding:20px 28px;min-width:180px;max-width:85vw;text-align:center;font:bold 22px system-ui;box-sizing:border-box}@keyframes rrrpulse{50%{background:#f04455;box-shadow:0 0 12px #f04455}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden],.rrr-panel .rrr-compact-score[hidden]{display:none!important}.rrr-panel .rrr-compact-score{font-weight:700;font-size:15px;white-space:nowrap;color:#eee;margin-left:auto}.rrr-panel .rrr-header h2{min-width:0;flex:1}.rrr-panel .rrr-actions{flex-shrink:0}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel label{display:block;margin:6px 0;color:#ddd}.rrr-panel label input,.rrr-panel label textarea{display:block;width:100%;margin:3px 0!important}.rrr-panel summary{cursor:pointer;font-weight:600}.rrr-panel .rrr-row{min-height:26px}.rrr-panel .rrr-draft{padding:8px;border:1px solid #38383c;border-radius:10px;background:#1b1b1d;min-width:0}.rrr-panel .rrr-draft label{font-size:12px;margin:8px 0}.rrr-panel .rrr-draft input,.rrr-panel .rrr-draft textarea{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;background:#252528!important;color:#f5f5f5!important;border:1px solid #45454a!important;border-radius:8px!important;padding:8px!important;font:inherit!important;color-scheme:dark;min-height:36px}.rrr-panel .rrr-draft input[type=date]{appearance:none;-webkit-appearance:none}.rrr-panel .rrr-draft input[type=date]::-webkit-date-and-time-value{text-align:left}.rrr-panel .rrr-draft button:first-of-type{background:#8e2635!important;border-color:#a93646!important}.rrr-panel .rrr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}.rrr-panel .rrr-nav button{margin:0!important;min-height:40px;font-weight:600!important}.rrr-panel .rrr-nav button[aria-pressed=true]{background:#8e2635!important;border-color:#f04455!important;color:#fff!important}.rrr-panel .rrr-pane{min-width:0}.rrr-panel .rrr-overview{background:linear-gradient(135deg,#292024,#1b1b1d);border:1px solid #483139;border-radius:12px;padding:12px!important;margin-bottom:8px}.rrr-panel .rrr-overview small{display:block;margin-top:4px}.rrr-panel .rrr-score{display:block;font-size:32px;color:#fff;letter-spacing:-.03em}.rrr-panel .rrr-pane>details{padding:8px;border:1px solid #38383c;border-radius:10px;background:#19191b}.rrr-panel .rrr-pane>.rrr-row{padding:8px;border-bottom:1px solid #38383c}.rrr-panel{display:flow-root!important;position:relative!important;float:none!important;clear:both!important;isolation:isolate;flex:0 0 auto;align-self:stretch;width:100%;height:auto!important;max-height:none!important;text-align:left!important;text-transform:none!important}.rrr-panel [hidden]{display:none!important}';css.textContent+='.rrr-panel .rrr-pace-dot{display:inline-block;font-size:.85em;line-height:1;vertical-align:baseline;color:#969696;margin-right:2px}.rrr-panel .rrr-pace-dot[data-pace=green]{color:#55d682}.rrr-panel .rrr-pace-dot[data-pace=yellow]{color:#f6c85f}.rrr-panel .rrr-pace-dot[data-pace=red]{color:#ff6676}';css.textContent+="#rrr-racing-panel.rrr-panel{margin:8px 0!important;max-width:100%!important;border:1px solid #6d303a!important;border-left:3px solid #f04455!important;border-radius:10px!important;background:linear-gradient(105deg,#27171b 0%,#19191b 60%,#1c1c1f 100%)!important;padding:0!important;overflow:hidden;box-shadow:0 2px 9px #0003}\n#rrr-racing-panel>.rrr-race-header{display:flex!important;align-items:center;gap:9px;min-height:43px;padding:7px 11px;cursor:pointer;list-style:none;position:relative;isolation:isolate;font:600 15px/1.18 system-ui,sans-serif!important;box-sizing:border-box}\n#rrr-racing-panel>.rrr-race-header::-webkit-details-marker{display:none}\n#rrr-racing-panel>.rrr-race-header::after{content:\"\";position:absolute;inset:0 0 0 auto;width:76px;background:repeating-conic-gradient(#ffffff0f 0% 25%,transparent 0% 50%) 0 0/14px 14px;mask-image:linear-gradient(90deg,transparent,#000);pointer-events:none;z-index:-1}\n#rrr-racing-panel .rrr-race-mark{background:#bd263b;color:white;font:bold italic 15px/1 system-ui,sans-serif;letter-spacing:-.08em;padding:7px 8px;border-radius:5px;flex-shrink:0;box-shadow:inset 0 1px #ffffff38}\n#rrr-racing-panel .rrr-race-title{color:#fff;flex:1;min-width:0;overflow-wrap:anywhere;letter-spacing:.015em}\n#rrr-racing-panel .rrr-race-chevron{width:8px;height:8px;border:solid #ff6676;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 4px 4px 4px;flex-shrink:0}\n#rrr-racing-panel[open] .rrr-race-chevron{transform:rotate(225deg);margin-top:6px}\n#rrr-racing-panel[open]>.rrr-race-header{border-bottom:1px solid #60313a;margin-bottom:7px}\n#rrr-racing-panel[open]{padding-bottom:9px!important}\n#rrr-racing-panel>:not(summary){margin-left:10px!important;margin-right:10px!important}\n#rrr-racing-panel .rrr-race-note,#rrr-racing-panel .rrr-race-discovery{display:block;color:#b8b5ba;font-size:12px;line-height:1.4}\n#rrr-racing-panel .rrr-race-event{font-size:15px;font-weight:700;color:#ffd6db;margin-top:7px}\n#rrr-racing-panel .rrr-race-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;margin-bottom:8px}\n#rrr-racing-panel .rrr-race-actions button,#rrr-racing-panel .rrr-race-actions a{flex:1 1 115px;min-height:36px;box-sizing:border-box;text-align:center;border-radius:7px;margin:0!important;padding:8px;font:600 12px/1.3 system-ui!important;text-decoration:none!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-actions .rrr-race-primary{background:#98283b!important;border-color:#d04456!important}\n#rrr-racing-panel .rrr-race-link{background:#29292e;border:1px solid #555158;display:flex;align-items:center;justify-content:center}\n#rrr-racing-panel .rrr-race-body{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0 10px 10px} #rrr-racing-panel .rrr-race-body small{display:block;overflow-wrap:anywhere} #rrr-racing-panel .rrr-race-body .rrr-race-actions{margin:2px 0;flex-direction:column;align-items:stretch} #rrr-racing-panel .rrr-race-body .rrr-race-actions button,#rrr-racing-panel .rrr-race-body .rrr-race-actions a{flex:0 1 auto;width:100%} #rrr-racing-panel .rrr-race-body .rrr-race-primary{background:#98283b!important;border-color:#d04456!important;color:#fff!important} #rrr-racing-panel .rrr-race-secondary{align-self:flex-start;background:transparent!important;border:0!important;color:#f2d9dd!important;text-decoration:underline!important;padding:4px 0!important;margin:0!important;min-height:30px;text-align:left} #rrr-racing-panel .rrr-race-footer{display:flex;flex-direction:column;gap:4px;border-top:1px solid #38343a;padding-top:5px;margin-top:2px} #rrr-racing-panel .rrr-race-manage-row,#rrr-racing-panel #rrr-race-import{border-top:1px solid #38343a;padding-top:7px;margin-top:5px} #rrr-racing-panel .rrr-race-body input{display:block;width:100%;background:#29292e;color:#fff;border:1px solid #5b565e;border-radius:7px} #rrr-racing-panel .rrr-race-body>small:last-child{color:#b8b5ba;font-size:11px} #rrr-racing-panel .rrr-race-season{display:flex;align-items:center;gap:8px;justify-content:space-between}\n#rrr-racing-panel select{background:#29292e;color:#f5f5f5;border:1px solid #5b565e;border-radius:6px;padding:6px;min-height:32px;font:inherit;color-scheme:dark}\n#rrr-racing-panel .rrr-race-standings-title{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#fff!important;font-size:15px}\n#rrr-racing-panel .rrr-race-standings-back{margin:0!important;padding:4px 10px!important;min-height:30px;font:600 12px/1.3 system-ui!important;width:auto!important}\n#rrr-racing-panel .rrr-race-season{gap:6px;margin:3px 0 0}\n#rrr-racing-panel .rrr-race-season button{flex:0 0 34px;min-width:34px!important;min-height:32px;margin:0!important;padding:0!important;font:600 21px/1 system-ui!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-season button:disabled{opacity:.38}\n#rrr-racing-panel .rrr-race-season strong{font:700 14px/1.3 system-ui!important;color:#fff!important;text-align:center}\n#rrr-racing-panel .rrr-race-standings-status{color:#c2b9c0!important;font:12px/1.35 system-ui!important;margin:2px 0 4px}\n#rrr-racing-panel .rrr-race-standings{display:block;width:100%;min-width:0;box-sizing:border-box;background:#18181d!important;border:1px solid #3c353b;border-radius:8px;overflow:hidden;color:#f5f3f5!important;font:12px/1.3 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow{display:grid!important;grid-template-columns:24px minmax(0,1fr) 34px 28px 34px;column-gap:6px;align-items:center;box-sizing:border-box;min-height:31px;padding:5px 7px;border-top:1px solid #353138;color:#f5f3f5!important;background:#1d1c21!important}\n#rrr-racing-panel .rrr-race-rankrow:nth-child(odd){background:#222126!important}\n#rrr-racing-panel .rrr-race-rankrow>span{display:block;min-width:0;color:#f5f3f5!important;background:transparent!important;font:inherit!important;text-align:right;font-variant-numeric:tabular-nums}\n#rrr-racing-panel .rrr-race-rankrow>span:nth-child(-n+2){text-align:left}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-rankhead{min-height:28px;background:#29242a!important;border-top:0;border-bottom:1px solid #75404a}\n#rrr-racing-panel .rrr-race-rankhead>span{color:#d2c7ce!important;font:600 10px/1.25 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-driver{font-weight:600!important;overflow-wrap:anywhere}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-points{font-weight:800!important;color:#ffcad2!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"1\"]>span:first-child{color:#ffd06e!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"3\"]>span:first-child{color:#f1ae86!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own{background:#263b31!important;box-shadow:inset 3px 0 #4eac77}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own>span{color:#e6ffed!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"1\"]>span:first-child{color:#ffd06e!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"3\"]>span:first-child{color:#f1ae86!important}\n#rrr-racing-panel>.rrr-race-header:focus-visible,#rrr-racing-panel a:focus-visible,#rrr-racing-panel button:focus-visible{outline:2px solid #ff7887;outline-offset:1px}\n@media(max-width:380px){#rrr-racing-panel>.rrr-race-header{font-size:14px!important;gap:7px;padding:6px 8px}#rrr-racing-panel .rrr-race-mark{font-size:13px;padding:6px 7px}}";document.head.append(css);const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY){report=cachedReport(saved);reportKey=get('key','');}ensureHQPanel();renderBadge();try{racing.tick()}catch{}
 startBackgroundChecks([
  {name:'activity',interval:30000,run:autoRefresh},
- {name:'shared-armory',interval:10000,shared:true,run:warmSharedArmory},
+ {name:'shared-armory',interval:10000,run:warmSharedArmory},
  {name:'personal-armory',interval:30000,shared:true,run:warmPersonalArmory}
 ]);document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();try{racing.tick()}catch{}}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('popstate',renderBadge);window.addEventListener('pageshow',renderBadge);window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();try{racing.tick()}catch{}});setInterval(()=>{ensureHQPanel();renderBadge();try{racing.tick()}catch{}},15000);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
