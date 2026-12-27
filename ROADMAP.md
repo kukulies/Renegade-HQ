@@ -1,5 +1,9 @@
 # Renegade HQ — Master Roadmap
 
+## December 27 — paired development builds
+
+Keep owner main and Kuk97 pilot on the same version with matching shared member changes. Preserve leadership-only permissions. Wider beta stays frozen at v1.0.161 until Kukulies explicitly approves a specific release. Both private development feeds now run v1.0.162. The owner reports the return retest passed except for the confirmation notice. Confirmed personal return receipts now persist through navigation until dismissed. Simulated member and owner checks passed. Kuk97’s PDA receipt is the remaining live check.
+
 ## December 27, 2026 — tonight’s non-chain tester release
 
 v1.0.161 ships across all three feeds. Worker 6307161d shares a targeted Torn inventory check across authorized readers while returns are pending. Live verification: Kuk97's USP returned at 23:11:31 TCT, request cleared (revision 1067). Tester commit `a1fd52620ca67cdbe8245a4f86684b109a0e5ef3`. Mobile scroll centering still needs device confirmation.
