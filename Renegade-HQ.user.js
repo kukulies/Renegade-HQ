@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.146
+// @version      1.0.147
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.146', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.147', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -77,8 +77,8 @@ return {target:4200,elapsedTarget:Math.floor(600*elapsed),remainingHours:Math.ce
 }
 function energyEvidence(a,b){
 const gym=number(a?.gym),outside=number(a?.outsideExplicit),war=number(b?.war);
-const total=gym===null||outside===null?null:gym+outside;
-const valid=total!==null&&war!==null&&war<=outside;
+const total=gym===null&&outside===null?null:(gym??0)+(outside??0);
+const valid=gym!==null&&outside!==null&&war!==null&&war<=outside;
 const denominator=valid?total-war:null;
 const chains=Array.isArray(b?.chainEvidence)?b.chainEvidence:null;
 const chainEnergy=chains?chains.reduce((n,c)=>n+c.energy,0):null;
@@ -551,6 +551,13 @@ function partialPlayLabel(p,week,id){
  const a=series[0],b=series.at(-1);
  if(!a||!b||a.at<week||b.at>=week+604800||b.at<a.at)return '';
  const delta=playDelta(a,b),since=new Date(a.at*1000).toISOString().slice(0,16).replace('T',' ')+' TCT';
+ // A first reading shortly after rollover bounds the unobserved opening minutes.
+ const openingGap=a.at-week;
+ if(delta&&openingGap>0&&openingGap<=1800&&!p?.diagnostic?.some(x=>x.at===week)){
+  const minutes=n=>Math.floor(n/60)+'h '+n%60+'m';
+  const low=Math.floor(delta.seconds/60),high=Math.ceil((delta.seconds+openingGap)/60);
+  return 'Estimated since Sunday '+minutes(low)+' to '+minutes(high)+' through '+leaderDate(b.at)+' (first reading '+since+'; weekly baseline pending)';
+ }
  return delta?'At least '+Math.floor(delta.seconds/3600)+'h '+Math.floor(delta.seconds%3600/60)+'m since '+since+' (partial; weekly baseline pending)':'Tracking since '+since+' (weekly baseline pending)';
 }
 function playLabel(v){return v?Math.floor(v.seconds/3600)+'h '+Math.floor(v.seconds%3600/60)+'m (through '+new Date(v.to*1000).toISOString().slice(0,16).replace('T',' ')+' TCT; '+(v.verifiedThrough!=null&&!v.exact?'live estimate':'snapshot estimate')+(v.retained?'; retained after unavailable refresh':'')+')':'Pending';}
