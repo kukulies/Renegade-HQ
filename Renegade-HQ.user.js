@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.171
+// @version      1.0.172
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.171', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.172', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -140,7 +140,7 @@ const elapsedSeconds=Number.isSafeInteger(r.ocBackfill?.asOf)?Math.min(604800,Ma
 const archive=typeof module==='undefined'&&r.id===report?.id?get('scoreHistory',{})?.[r.id]?.[previous?w?.cutoff:r.cutoff]:null;
 const donor=previous?(number(archive?.donator)===5?'active':archive?.donator===0?'inactive':'pending'):r.donator;
 const preview=scorePreview(previous?w?.aggregates:r.week,r.dailyNerveTarget,donor,{energyTarget:targetFor(start,end),playPoints:sharedPlayPoints(r.id,previous?w?.start:r.start),play:previous?r.playtime?.previous:currentPlaytime(r.playtime,start/1000),oc:previous?r.ocBackfill?.previous:r.ocBackfill?.current,completed:previous,nonEnrollment,retainedOC:typeof module==='undefined'&&r.id===report?.id?get('scoreHistory',{})?.[r.id]?.[previous?w?.cutoff:r.cutoff]?.oc:null,observedOC:previous?null:observedOC(samples.filter(x=>x.id===r.id),start,Math.min(end,Date.parse(r.ocObservedAt)||end)),elapsedSeconds,ocUnavailable:!r.ocBackfill||Boolean(r.ocBackfill.error||r.ocBackfill.more),verifiedEvents:previous?r.verifiedEvents?.previous:r.verifiedEvents?.current,noEvent:previous?r.verifiedEvents?.previousNoEvent:r.verifiedEvents?.currentNoEvent});
-return retain?retainPreview(preview,archive&&ownerWindowActive(start/1000)?{...archive,playtime:null}:archive,nonEnrollment):preview;
+return retain?retainPreview(preview,archive&&(ownerWindowActive(start/1000)||receivedPlayWindow(start/1000))?{...archive,playtime:null}:archive,nonEnrollment):preview;
 }
 function previewLabel(x){return x===null?'Pending':x.toFixed(1);}
 function previewLines(p){
@@ -1060,13 +1060,29 @@ function saveSharedPlayCache(cache){
   cache.verifiedWindow=keepPrevious?{...saved,retained:true}:fresh;
  }
  set('sharedHQ',cache);
+ if(typeof document!=='undefined'&&report?.id===HQ_OWNER&&isHQLeader(HQ_OWNER)&&cache.verifiedWindow)void publishPlayWindow(cache.verifiedWindow);
+}
+let publishingWindow=false,lastPublishedWindow='';
+async function publishPlayWindow(group){
+ const token=get('hqToken','');
+ const stamp=JSON.stringify([group.week,group.from,group.to,group.seconds,group.bounded]);
+ if(!token||publishingWindow||stamp===lastPublishedWindow)return;
+ publishingWindow=true;
+ try{const reply=await hqRequest('POST',token,group,HQ_URL+'?window=172');if(reply.accepted)lastPublishedWindow=stamp;}
+ catch{}finally{publishingWindow=false;}
+}
+function receivedPlayWindow(week){
+ if(typeof module!=='undefined'||!report||!get('hqToken',''))return null;
+ const saved=get('hqVerifiedWindow',null);
+ return saved?.actor===report.id&&saved.group?.week===week?saved.group:null;
 }
 function ownerWindowActive(week){
  return typeof module==='undefined'&&report?.id===HQ_OWNER&&isHQLeader(HQ_OWNER)&&week===windowFor(Date.now()).start/1000;
 }
 function windowCaption(week){
- if(!ownerWindowActive(week))return '';
- const group=get('sharedHQ',null)?.verifiedWindow;
+ const owner=ownerWindowActive(week);
+ const group=owner?get('sharedHQ',null)?.verifiedWindow:receivedPlayWindow(week);
+ if(!group&&!owner)return '';
  if(group?.week!==week)return 'Waiting for two members with matching playtime readings.';
  return (group.from===week?'Week to date':'Partial week')+' · '+leaderDate(group.from)+' to '+leaderDate(group.to)+' · '+group.count+' members'+(group.bounded?' · guaranteed seconds counted at unmatched boundaries':'')+(group.retained?' · last verified window':'');
 }
@@ -1078,6 +1094,8 @@ if(ownerWindowActive(week)){
  const group=c?.owner===report.id?c.verifiedWindow:null;
  return group?.week===week&&number(group.seconds[id])!==null?20*group.seconds[id]*group.count/group.total:null;
 }
+const received=receivedPlayWindow(week);
+if(received)return number(received.scores[id]);
 const authorized=c?.owner===report?.id&&isHQLeader(report?.id),personal=own?.id===id&&id===report?.id;
 const liveScores=get('hqLivePlayScores',null);
 if(liveScores?.id===report?.id&&(id===report?.id||authorized)){
@@ -1104,6 +1122,11 @@ try{data=await hqRequest('GET',token);}catch(e){
  return;
 }
 if(!active())return;if(data.id===r.id&&Array.isArray(data.cohorts)){const ownReports=(data.reports||[]).map(x=>x.report).filter(x=>x?.id===r.id);const oldC=get('hqCohorts',null);const incoming=data.cohorts.map(c=>{const own=ownReports.find(x=>x.weekStart===c.weekStart&&x.playFrom===c.from&&x.playTo===c.to);return {...c,ownSeconds:number(own?.playSeconds)};});const cohorts=mergeCohorts(oldC?.id===r.id?oldC.cohorts:[],incoming,windowFor(Date.now()).start/1000);set('hqCohorts',{id:r.id,cohorts,ownReports:mergeLeaderHistory(oldC?.id===r.id?oldC.ownReports??[]:[],ownReports,Date.now())});}if(data.id!==r.id||!['leader','member'].includes(data.role)){del('hqRole');del('sharedHQ');del('hqLivePlayScores');del('hqLiveCapability');render();return;}
+ const group=data.verifiedWindow;
+ if(group?.week===windowFor(Date.now()).start/1000&&group.count>=2&&group.scores){
+  const scores=data.role==='leader'?group.scores:{[r.id]:group.scores[r.id]??null};
+  set('hqVerifiedWindow',{actor:r.id,group:{...group,scores}});
+ }
  if(data.capabilities?.livePlaytimeV1===true)set('hqLiveCapability',r.id);else del('hqLiveCapability');
  if(data.capabilities?.livePlaytimeV1===true&&data.livePlaytime&&Number.isSafeInteger(data.livePlaytime.asOf)){
  const b=data.livePlaytime,raw=b.scores||{},ids=data.role==='leader'?Object.keys(raw):[String(r.id)],scores={};
@@ -4486,7 +4509,7 @@ GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-T
 });}
 let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
-function clearHQ(){document.getElementById('rhq-mission-return')?.remove();del('armoryMissionLoans');sessionStorage.removeItem('rhq-mission-return');hqArmory.reset();del('armorySpares144');del('armoryPersonal140');del('armoryCheck140');del('armoryRetry140');del('armoryWorker140');del("armoryTrace95");del("armoryAuto103");del("armoryMarks104");del("armoryShared118");del("armoryMyGear116");del("armoryDeposit108");del("armoryNews105");hqCalendar.reset();del('calLast');try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
+function clearHQ(){document.getElementById('rhq-mission-return')?.remove();del('armoryMissionLoans');sessionStorage.removeItem('rhq-mission-return');hqArmory.reset();del('armorySpares144');del('armoryPersonal140');del('armoryCheck140');del('armoryRetry140');del('armoryWorker140');del("armoryTrace95");del("armoryAuto103");del("armoryMarks104");del("armoryShared118");del("armoryMyGear116");del("armoryDeposit108");del("armoryNews105");hqCalendar.reset();del('calLast');try{racing.clear();}catch{}stackBadge?.remove();stackBadge=null;del('hqConsent');del('hqVerifyConsent');const d=panel&&[...panel.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent==='Leadership (beta)');if(d){const b=d.querySelector('button');const out=b?.nextElementSibling;if(out)out.replaceChildren(el('p','Reverify leadership to view reports.'));}for(const k of ['hqVerifiedWindow','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','hqRole','hqExpiry','stackEvents','stackAlertState'])del(k);}
 function playUploadStamp(payload){
  if(!payload||!Number.isSafeInteger(payload.weekStart))return null;
  const from=payload.weekStart,valid=(to,seconds)=>Number.isSafeInteger(to)&&to>from&&to<=from+604800&&number(seconds)!==null&&seconds<=to-from;
@@ -4500,7 +4523,7 @@ function hasNewPlayUpload(payload,last){
 }
 function deniedHQ(e){return /^HTTP (401|403)$/.test(e?.message||'');}
 function invalidateHQ(){
- for(const k of ['hqExpiry','hqRole','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','leadEventEvidence'])del(k);
+ for(const k of ['hqVerifiedWindow','hqExpiry','hqRole','sharedHQ','hqCohorts','hqLivePlayScores','hqLiveCapability','leadEventEvidence'])del(k);
 }
 function verificationDue(now){
  const expiry=Number(get('hqExpiry',0));
