@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.167
+// @version      1.0.171
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/pilot/kuk97-armory/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.167', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.171', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -140,7 +140,7 @@ const elapsedSeconds=Number.isSafeInteger(r.ocBackfill?.asOf)?Math.min(604800,Ma
 const archive=typeof module==='undefined'&&r.id===report?.id?get('scoreHistory',{})?.[r.id]?.[previous?w?.cutoff:r.cutoff]:null;
 const donor=previous?(number(archive?.donator)===5?'active':archive?.donator===0?'inactive':'pending'):r.donator;
 const preview=scorePreview(previous?w?.aggregates:r.week,r.dailyNerveTarget,donor,{energyTarget:targetFor(start,end),playPoints:sharedPlayPoints(r.id,previous?w?.start:r.start),play:previous?r.playtime?.previous:currentPlaytime(r.playtime,start/1000),oc:previous?r.ocBackfill?.previous:r.ocBackfill?.current,completed:previous,nonEnrollment,retainedOC:typeof module==='undefined'&&r.id===report?.id?get('scoreHistory',{})?.[r.id]?.[previous?w?.cutoff:r.cutoff]?.oc:null,observedOC:previous?null:observedOC(samples.filter(x=>x.id===r.id),start,Math.min(end,Date.parse(r.ocObservedAt)||end)),elapsedSeconds,ocUnavailable:!r.ocBackfill||Boolean(r.ocBackfill.error||r.ocBackfill.more),verifiedEvents:previous?r.verifiedEvents?.previous:r.verifiedEvents?.current,noEvent:previous?r.verifiedEvents?.previousNoEvent:r.verifiedEvents?.currentNoEvent});
-return retain?retainPreview(preview,archive,nonEnrollment):preview;
+return retain?retainPreview(preview,archive&&ownerWindowActive(start/1000)?{...archive,playtime:null}:archive,nonEnrollment):preview;
 }
 function previewLabel(x){return x===null?'Pending':x.toFixed(1);}
 function previewLines(p){
@@ -598,7 +598,8 @@ async function readPlaytime(id,prev,w,key,cached=null,self=false){
  // Exact-midnight historical queries can keep returning the prior published snapshot.
  // Torn rounds to the nearest date. Keep the alternate probe before noon and trust only the response date.
  if(!samples.some(x=>x.at===start&&!x.recovered)&&checkAt>=start+3600)await fetchDay(start+Math.min(39600,Math.floor((checkAt-start)/3600)*3600));
- if(!samples.some(x=>x.at===start&&!x.recovered)&&day>=start+86400)await fetchDay(start+86400);
+ // After Sunday closes, try its last second even if Monday's sample is already cached.
+ if(!samples.some(x=>x.at===start&&!x.recovered)&&day>=start+86400)await fetchDay(start+86399);
  let daily=dailyPlaySamples(samples,priorStart,day);
  if(!dailyPlayWindow(daily,start,day)&&day>start+86400){await fetchDay(day-86400);daily=dailyPlaySamples(samples,priorStart,day);}
 
@@ -664,7 +665,9 @@ const fresh=await readPlaytime(r.id,priorWindow(now),w,key,savedPlay(r.id,w.star
 if(epoch!==generation||key!==get('key','')||report?.id!==r.id||report.start!==r.start)return;
 const merged=keepPlaytime(fresh,{id:r.id,start:r.start,playtime:savedPlay(r.id,w.start,report.playtime)},r.id,w.start);
 set('playCache',{id:r.id,start:r.start,at:Date.now(),playtime:merged});
-report={...report,playtime:merged};set('savedReport',report);archiveScores(report);
+report={...report,playtime:merged};set('savedReport',report);
+const shared=get('sharedHQ',null);if(shared?.owner===r.id&&r.id===HQ_OWNER&&isHQLeader(r.id))saveSharedPlayCache({...shared});
+archiveScores(report);
 if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();
 if(!busy)void syncHQ(report);
 }finally{playBusy=false;}
@@ -938,6 +941,8 @@ else if(prior?.[f]!=null&&prior[f]!=='pending'&&(prior.fieldAsOf?.[f]??prior.asO
 const valid=p=>p&&p.playFrom===p.weekStart&&Number.isSafeInteger(p.playTo)&&p.playTo>p.playFrom&&p.playTo<=p.weekStart+604800&&number(p.playSeconds)!==null&&p.playSeconds<=p.playTo-p.playFrom;
 const sample=valid(x)&&(!valid(prior)||x.playTo>=prior.playTo)?x:valid(prior)?prior:null;
 for(const f of ['playSeconds','playFrom','playTo']){next[f]=sample?.[f]??null;if(sample)next.fieldAsOf[f]=sample.fieldAsOf?.[f]??sample.asOf;}
+const latestLive=[x,prior].filter(row=>row&&validPlayWindow({from:x.weekStart,to:row.livePlayTo,seconds:row.livePlaySeconds},x.weekStart)).sort((a,b)=>b.livePlayTo-a.livePlayTo)[0];
+if(latestLive){next.livePlayTo=latestLive.livePlayTo;next.livePlaySeconds=latestLive.livePlaySeconds;}
 map.set(k,next);
 }return [...map.values()].sort((a,b)=>b.weekStart-a.weekStart||b.asOf-a.asOf);
 }
@@ -951,7 +956,7 @@ function leaderDate(sec){return new Date(sec*1000).toISOString().slice(0,16).rep
 function leaderDuration(v){return number(v)===null?'Pending':Math.floor(v/3600)+'h '+Math.floor(v%3600/60)+'m';}
 
 const SCORE_BARS=[['energy','Energy usage',40],['nerve','Crime nerve',10],['playtime','Playtime',20],['oc','Organized crimes',10],['donator','Donator',5],['event','War / chain',15]];
-function bars(parent,points){for(const [k,label,target] of SCORE_BARS)parent.append(hqMetric(label,number(points[k])===null?null:Number(points[k].toFixed(1)),target));}
+function bars(parent,points,playStatus){for(const [k,label,target] of SCORE_BARS)parent.append(hqMetric(label,number(points[k])===null?null:Number(points[k].toFixed(1)),target,k==='playtime'?playStatus:undefined));}
 function reportPlayCohort(history,week,ids){const allowed=new Set(ids),groups=new Map();for(const x of history||[]){if(!allowed.has(x.id)||x.weekStart!==week||x.playFrom!==week||!Number.isSafeInteger(x.playTo)||x.playTo<=week||x.playTo>week+604800||number(x.playSeconds)===null||x.playSeconds>x.playTo-week)continue;const values=groups.get(x.playTo)||{};values[x.id]=x.playSeconds;groups.set(x.playTo,values);}const candidates=[...groups].filter(([,v])=>Object.keys(v).length>=2).sort((a,b)=>b[0]-a[0]);if(!candidates.length)return null;const [to,values]=candidates[0];return {from:week,to,values,live:false};}
 function mergeCohorts(old,fresh,week){
 const result=new Map();
@@ -990,10 +995,89 @@ function readLiveScore(bundle,id,week,now){
  const x=bundle.scores?.[id];
  return number(x)!==null&&x<=20*bundle.count?x:null;
 }
+// Derive one cohort from measured endpoints. Lifetime counters and weekly deltas
+// have different origins, so compare pairs only within a single series.
+function verifiedPlayWindow(cache,week,now){
+ const reports=new Map((cache.history||[]).filter(r=>r.weekStart===week).map(r=>[r.id,r]));
+ const members=[],ends=new Set(),starts=new Set();
+ for(const {id} of cache.roster||[]){
+  const own=id===cache.owner&&report?.id===id?report.playtime:null;
+  const row=reports.get(id);
+  if(!row&&!own)continue;
+  const saved=cache.playSamples?.values?.[id];
+  const raw={...saved,...own,diagnostic:dailyPlaySamples([...(saved?.diagnostic||[]),...(own?.diagnostic||[])],week,now)};
+  const counters=localEvidence(raw,week,now).series;
+  const history=cache.comparison?.week===week?cache.comparison.values?.[id]||[]:[];
+  const weekly=new Map([[week,0]]);
+  for(const x of [...history,{at:row?.livePlayTo,value:row?.livePlaySeconds},{at:row?.playFrom===week?row.playTo:null,value:row?.playSeconds}]){
+   if(validCounter(x,week+1,Math.min(now,week+604800))&&x.value<=x.at-week)weekly.set(x.at,x.value);
+  }
+  const offsets=stableCounters([...weekly].sort((a,b)=>a[0]-b[0]).map(([at,value])=>({at,value})));
+  const series=[counters,offsets].filter(s=>s.length>=2);
+  for(const s of series){
+   starts.add(s[0].at);ends.add(s.at(-1).at);
+   for(const x of s)if(x.at%86400===0){starts.add(x.at);ends.add(x.at);}
+  }
+  if(series.length)members.push({id,series});
+ }
+ // A cumulative counter can rise at most one second per elapsed second.
+ // Bracket each boundary; count only seconds guaranteed inside the common interval.
+ function bounds(s,t){
+  let lo=0,hi=s.length-1;
+  while(lo<hi){const mid=(lo+hi)>>1;if(s[mid].at<t)lo=mid+1;else hi=mid;}
+  const b=s[lo];if(b.at===t)return [b.value,b.value];
+  const a=s[lo-1];
+  return [Math.max(a.value,b.value-(b.at-t)),Math.min(b.value,a.value+t-a.at)];
+ }
+ let best=null;
+ for(const from of starts)for(const to of ends){
+  if(to<=from)continue;
+  const g={week,from,to,seconds:{},count:0,total:0,bounded:0};
+  for(const {id,series} of members){
+   let lower=0,upper=to-from,covered=false;
+   for(const s of series){
+    if(s[0].at>from||s.at(-1).at<to)continue;
+    const a=bounds(s,from),b=bounds(s,to);
+    lower=Math.max(lower,b[0]-a[1]);upper=Math.min(upper,b[1]-a[0]);covered=true;
+   }
+   if(!covered||lower>upper||(!lower&&upper>0))continue;
+   g.seconds[id]=lower;g.count++;g.total+=lower;if(lower<upper)g.bounded++;
+  }
+  if(g.count<2||!g.total)continue;
+  const rank=[g.count,Number(g.from===week),g.to-g.from,-g.bounded,g.to];
+  if(!best||rank.some((v,i)=>v>best.rank[i]&&rank.slice(0,i).every((x,j)=>x===best.rank[j])))best={rank,group:g};
+ }
+ return best?.group||null;
+}
+function saveSharedPlayCache(cache){
+ const week=windowFor(Date.now()).start/1000;
+ if(cache.owner===HQ_OWNER){
+  const fresh=verifiedPlayWindow(cache,week,Math.floor(Date.now()/1000));
+  const prior=get('sharedHQ',null);
+  const saved=prior?.owner===cache.owner?prior.verifiedWindow:null;
+  const reusable=saved?.week===week&&Object.keys(saved.seconds).every(id=>cache.roster?.some(m=>m.id===Number(id)));
+  const keepPrevious=reusable&&(!fresh||(fresh.count<saved.count&&fresh.to<=saved.to&&fresh.from>=saved.from));
+  cache.verifiedWindow=keepPrevious?{...saved,retained:true}:fresh;
+ }
+ set('sharedHQ',cache);
+}
+function ownerWindowActive(week){
+ return typeof module==='undefined'&&report?.id===HQ_OWNER&&isHQLeader(HQ_OWNER)&&week===windowFor(Date.now()).start/1000;
+}
+function windowCaption(week){
+ if(!ownerWindowActive(week))return '';
+ const group=get('sharedHQ',null)?.verifiedWindow;
+ if(group?.week!==week)return 'Waiting for two members with matching playtime readings.';
+ return (group.from===week?'Week to date':'Partial week')+' · '+leaderDate(group.from)+' to '+leaderDate(group.to)+' · '+group.count+' members'+(group.bounded?' · guaranteed seconds counted at unmatched boundaries':'')+(group.retained?' · last verified window':'');
+}
 function sharedPlayPoints(id,start){
 if(typeof module!=='undefined'&&module.exports)return null;
 if(!get('hqToken',''))return null;
 const week=Date.parse(start)/1000,c=get('sharedHQ',null),own=get('hqCohorts',null);
+if(ownerWindowActive(week)){
+ const group=c?.owner===report.id?c.verifiedWindow:null;
+ return group?.week===week&&number(group.seconds[id])!==null?20*group.seconds[id]*group.count/group.total:null;
+}
 const authorized=c?.owner===report?.id&&isHQLeader(report?.id),personal=own?.id===id&&id===report?.id;
 const liveScores=get('hqLivePlayScores',null);
 if(liveScores?.id===report?.id&&(id===report?.id||authorized)){
@@ -1048,7 +1132,7 @@ for(const m of enrolled||[])if(positiveId(m.id))expiries[m.id]=m.expiresAt;
 if(enrolled)for(const id in expiries)if(expiries[id]>Date.now()/1000&&!enrolled.some(m=>m.id===+id))delete expiries[id];
 const connected=enrolled?enrolled.filter(x=>positiveId(x.id)&&Number(x.expiresAt)>Date.now()/1000).map(x=>x.id):null;
 const comparison=comparisonCache(old?.owner===r.id?old.comparison:null,history,windowFor(Date.now()).start/1000,roster,Math.floor(Date.now()/1000));
-const priorPlay=old?.owner===r.id?old.play:{};const currentWeek=windowFor(Date.now()).start/1000;const priorScores=retainPlayScores(old?.owner===r.id?old.playScores:null,priorPlay,history,currentWeek);const liveBundle=get('hqLivePlayScores',null);if(liveBundle?.id===r.id&&liveBundle.weekStart===currentWeek){const scores=priorScores[currentWeek]??={};for(const [id,value] of Object.entries(liveBundle.scores||{}))if(number(value)!==null)scores[id]={points:value,to:liveBundle.asOf,count:liveBundle.count,live:true};}const syncedPlay={...priorPlay};for(const k of [windowFor(Date.now()).start/1000,priorWindow(Date.now()).start/1000]){const next=reportPlayCohort(leaderHistory(data,Date.now()),k,roster.map(m=>m.id));if(next&&(!syncedPlay[k]||syncedPlay[k].live||next.to>=syncedPlay[k].to))syncedPlay[k]=next;}set('sharedHQ',{owner:r.id,roster,rosterAt,uploads,expiries,rolesAt,history,comparison,play:syncedPlay,playScores:retainPlayScores(priorScores,syncedPlay,history,windowFor(Date.now()).start/1000),connected,at:Date.now(),playAt:old?.playAt??0,playSamples:old?.owner===r.id?old.playSamples:null});archiveScores(report);render();
+const priorPlay=old?.owner===r.id?old.play:{};const currentWeek=windowFor(Date.now()).start/1000;const priorScores=retainPlayScores(old?.owner===r.id?old.playScores:null,priorPlay,history,currentWeek);const liveBundle=get('hqLivePlayScores',null);if(liveBundle?.id===r.id&&liveBundle.weekStart===currentWeek){const scores=priorScores[currentWeek]??={};for(const [id,value] of Object.entries(liveBundle.scores||{}))if(number(value)!==null)scores[id]={points:value,to:liveBundle.asOf,count:liveBundle.count,live:true};}const syncedPlay={...priorPlay};for(const k of [windowFor(Date.now()).start/1000,priorWindow(Date.now()).start/1000]){const next=reportPlayCohort(leaderHistory(data,Date.now()),k,roster.map(m=>m.id));if(next&&(!syncedPlay[k]||syncedPlay[k].live||next.to>=syncedPlay[k].to))syncedPlay[k]=next;}saveSharedPlayCache({owner:r.id,roster,rosterAt,uploads,expiries,rolesAt,history,comparison,play:syncedPlay,playScores:retainPlayScores(priorScores,syncedPlay,history,windowFor(Date.now()).start/1000),connected,at:Date.now(),playAt:old?.playAt??0,playSamples:old?.owner===r.id?old.playSamples:null});archiveScores(report);render();
 if(Date.now()-(old?.playAt??0)<900000)return;
 const w=windowFor(Date.now()),prev=priorWindow(Date.now()),play={...syncedPlay};
 const ids=[...new Set(history.filter(x=>x.weekStart>=prev.start/1000&&roster.some(m=>m.id===x.id)).map(x=>x.id))];
@@ -1066,7 +1150,7 @@ if(kind==='current'&&(!play[k]||play[k].live)){const live=batch.map(id=>[id,samp
 if(live.length>=2){const to=Math.max(...live.map(([,v])=>v.to)),values={};for(const [id,v] of live)if(to-v.to<=120&&number(v.seconds)!==null&&v.seconds<=v.to-k)values[id]=v.seconds;if(Object.keys(values).length>=2&&(!play[k]||Object.keys(values).length>=Object.keys(play[k].values).length))play[k]={values,from:k,to,live:true};}}
 }
 for(const k of Object.keys(play))if(+k<w.start/1000-53*604800)delete play[k];
-set('sharedHQ',{owner:r.id,roster,rosterAt,uploads,expiries,rolesAt,history,comparison,play,playScores:retainPlayScores(priorScores,play,history,w.start/1000),connected,at:Date.now(),playAt:Date.now(),playSamples:{day,values:samples}});archiveScores(report);render();
+saveSharedPlayCache({owner:r.id,roster,rosterAt,uploads,expiries,rolesAt,history,comparison,play,playScores:retainPlayScores(priorScores,play,history,w.start/1000),connected,at:Date.now(),playAt:Date.now(),playSamples:{day,values:samples}});archiveScores(report);render();
 }catch{ /* Preserve the last successful roster on a temporary Torn failure. */ }finally{sharedBusy=false;}
 }
 function memberPoints(saved){
@@ -1109,7 +1193,12 @@ const mark=el('span','●');mark.className='rrr-pace-dot';mark.dataset.pace=p.st
 }
 function renderLeaderSnapshot(parent,saved){
 const points=memberPoints(saved);
-bars(parent,points);
+const windows=[{from:saved.playFrom,to:saved.playTo,seconds:saved.playSeconds},{from:saved.weekStart,to:saved.livePlayTo,seconds:saved.livePlaySeconds}];
+const measured=windows.filter(v=>validPlayWindow(v,saved.weekStart)).sort((a,b)=>b.to-a.to)[0];
+const caption=windowCaption(saved.weekStart);
+if(caption)parent.append(el('small',caption));
+bars(parent,points,measured?'Awaiting comparison':'Awaiting weekly reading');
+if(points.playtime==null&&measured)parent.append(el('small','Playtime recorded · '+leaderDuration(measured.seconds)+' through '+leaderDate(measured.to)));
 if(saved.fieldAsOf&&Object.values(saved.fieldAsOf).some(t=>t<saved.asOf))parent.append(el('small','Includes retained earlier values'));
 parent.append(el('small','Updated '+leaderDate(saved.asOf)+''));
 }
@@ -1369,6 +1458,12 @@ function memberStock103(stock,log,now,mission,ownerId){
   const line=el('small',label);
   line.style.display='block';host.append(line);
  }
+ function availableOnlyFor(actor){
+  return get('armoryAvailableOnly',null)?.actor===actor;
+ }
+ function saveAvailableOnly(actor,on){
+  set('armoryAvailableOnly',on?{actor}:null);
+ }
  function paint118(){
   const d=nativeRows();
   if(!d||!canRead()||readerId!==report.id){release104();return}
@@ -1378,7 +1473,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   if(bar104.nextElementSibling!==inlineList)inlineList.before(bar104);
   const live=Boolean(fresh(readerData,5));
-  const availableOnly=get('armoryAvailableOnly',null)?.actor===readerId;
+  const availableOnly=availableOnlyFor(readerId);
   const due=new Set(live?readerData.borrowed.filter(r=>r.request&&fresh(r,5)).map(r=>r.uid+':'+r.base):[]);
   bar104.replaceChildren(style118());
   function toggle(title,on,fn){
@@ -1386,7 +1481,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    b.onclick=e=>{e.stopPropagation();if(b.isConnected&&canRead()&&readerId===report.id)fn()};
    bar104.append(b);
   }
-  toggle(availableOnly?'Show all':'Available only',availableOnly,()=>{set('armoryAvailableOnly',availableOnly?null:{actor:readerId});paint118()});
+  toggle(availableOnly?'Show all':'Available only',availableOnly,()=>{saveAvailableOnly(readerId,!availableOnly);paint118()});
   toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
   toggle('Compare gear',false,()=>{previewTab111='Upgrades';reader.open=true;showReader111();reader.scrollIntoView?.({block:'start'})});
   if(!live)bar104.append(el('small','Showing all gear until availability refreshes.'));
@@ -1894,7 +1989,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   return {list,cat,items:items.filter(x=>!bad.has(x.uid))};
  }
- let barKey104='',inlineList=null,bar104=null,observer104=null,queued104=0,manage104=false,hide104=false,feedback104='',busy104=false;
+ let barKey104='',inlineList=null,bar104=null,observer104=null,queued104=0,manage104=false,feedback104='',busy104=false;
  const picks104=new Set(),extras104=new Map();
  function release104(){
   observer104?.disconnect();observer104=null;
@@ -1904,7 +1999,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    extra.remove();row.classList.remove('rhq104-item','rhq104-hide','rhq104-up');
   }
   barKey104='';extras104.clear();bar104?.remove();bar104=inlineList=null;
-  manage104=hide104=busy104=false;feedback104='';picks104.clear();
+  manage104=busy104=false;feedback104='';picks104.clear();
  }
  function schedule104(){
   if(!queued104&&root&&typeof MutationObserver!=='undefined')queued104=setTimeout(()=>{queued104=0;paint104()},100);
@@ -2053,14 +2148,15 @@ function memberStock103(stock,log,now,mission,ownerId){
     extra.remove();row.classList.remove('rhq104-item','rhq104-hide','rhq104-up');extras104.delete(row);
    }
    for(const uid of picks104)if(!items.some(x=>x.uid===uid&&(!manage104||visible107(x))))picks104.delete(uid);
+   const actor=report.id,hide104=!manage104&&availableOnlyFor(actor);
    const names=roster104(),chosen=items.filter(x=>picks104.has(x.uid));
    const key=JSON.stringify([items.map(x=>[x.uid,x.base,x.state,x.who,manage104&&policyFor(x)?.owner]),[...picks104],manage104,hide104,missionUse,feedback104,syncText111,newsStatus,shared?.rev,pending,loading,busy104,autoOn(),[...names]]);
    if(force||barKey104!==key){
     barKey104=key;bar104.replaceChildren();bar104.style.position=manage104?'sticky':'static';bar104.style.top='0';bar104.style.zIndex='5';
     bar104.append(style118());
-    control104(bar104,manage104?'Done ('+chosen.length+')':'Manage gear',()=>{manage104=!manage104;hide104=false;picks104.clear();feedback104='';paint104(true)},manage104);
+    control104(bar104,manage104?'Done ('+chosen.length+')':'Manage gear',()=>{manage104=!manage104;picks104.clear();feedback104='';paint104(true)},manage104);
     if(!manage104){
-     control104(bar104,hide104?'Show all':'Available only',()=>{hide104=!hide104;paint104(true)},hide104);
+     control104(bar104,hide104?'Show all':'Available only',()=>{if(allowed()&&report.id===actor){saveAvailableOnly(actor,!hide104);paint104(true)}},hide104);
      control104(bar104,missionUse?'Missions on':'Missions off',()=>{missionUse=!missionUse;paint104(true)},missionUse);
      control104(bar104,pending||loading||busy104?'Updating…':'Compare gear',compare104);
     }
@@ -2078,7 +2174,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    }
    for(const x of items){
     const {row,uid}=x,r=policyFor(x),up=upgrade104(x),can=x.state==='in'&&openPolicy(r,missionUse);
-    row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',hide104&&!can);
+    row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',hide104&&!can&&!(locatedPilotItem?.uid===uid&&locatedPilotItem.base===x.base));
     row.classList.toggle('rhq104-up',!!up);
     let extra=extras104.get(row);
     if(!extra){extra=el('div');extra.dataset.rhq104='row';extra.addEventListener('click',e=>e.stopPropagation());row.append(extra);extras104.set(row,extra)}
@@ -2318,7 +2414,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     canRead()&&readerId===actor&&readerData?.mine.some(y=>y.uid===x.uid&&y.base===x.base));
   if(!valid())return;
   if(mode==='mine'&&canRead())previewTab111='My Gear';
-  if(canRead()){locatedPilotItem=x;paint118()}else if(hide104){hide104=false;paint104(true)}
+  locatedPilotItem=x;if(canRead())paint118();else paint104(true);
   if(msg?.startsWith('Could not locate this exact item'))msg='';
   const hint=pages114.get(x.uid);
   let switching=false,switched=false,hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
@@ -2333,7 +2429,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const inputs=['pointerdown','touchstart','wheel','keydown'];
   const release=()=>{manual=true;for(const type of inputs)document.removeEventListener(type,release,true)};
   const unmark=()=>{if(marked)marked.style.outline=outline;marked=null};
-  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{};if(locatedPilotItem===x){locatedPilotItem=null;if(canRead())paint118()}};
+  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{};if(locatedPilotItem===x){locatedPilotItem=null;if(canRead())paint118();else if(allowed())paint104(true)}};
   const middle=row=>{const rect=row.getBoundingClientRect();return rect.top+rect.height/2};
   function focusRow(row){
    if(!expires){
@@ -4313,11 +4409,13 @@ function renderBadge(){
  document.body.append(badge);
 }
 
-function hqMetric(label,value,target){const card=el('div');card.className='rrr-metric';const row=el('div');row.className='rrr-row';const caption=el('span',label);try{if(METRIC_TEXT[label])caption.append(infoButton(METRIC_TEXT[label]));}catch{}row.append(caption,el('strong',value==null?'Pending':String(value)+(target===0?' / excused':target?' / '+Math.round(target):'')));card.append(row);if(target){const track=el('div');track.className='rrr-track';const fill=el('div');fill.className='rrr-fill'+(value==null?' unknown':value>=target?' met':'');fill.style.width=value==null?'0%':Math.min(100,Math.max(0,value/target*100))+'%';track.append(fill);card.append(track);}return card;}
-function renderScoreCard(body,r){const d=el('section');d.className='rrr-section';d.append(el('h3','Score breakdown'));const preview=reportPreview(r);bars(d,preview.points);
+function hqMetric(label,value,target,missingLabel='Pending'){const card=el('div');card.className='rrr-metric';const row=el('div');row.className='rrr-row';const caption=el('span',label);try{if(METRIC_TEXT[label])caption.append(infoButton(METRIC_TEXT[label]));}catch{}row.append(caption,el('strong',value==null?missingLabel:String(value)+(target===0?' / excused':target?' / '+Math.round(target):'')));card.append(row);if(target){const track=el('div');track.className='rrr-track';const fill=el('div');fill.className='rrr-fill'+(value==null?' unknown':value>=target?' met':'');fill.style.width=value==null?'0%':Math.min(100,Math.max(0,value/target*100))+'%';track.append(fill);card.append(track);}return card;}
+function renderScoreCard(body,r){const d=el('section');d.className='rrr-section';d.append(el('h3','Score breakdown'));const preview=reportPreview(r);
 const note=text=>{if(!text)return;const row=el('small',text);row.style.display='block';row.style.marginTop='8px';row.style.lineHeight='1.4';d.append(row);};
 const review=playReview(r,preview),week=Date.parse(r.start)/1000;
 const partial=partialPlayLabel(r.playtime,week,r.id);
+bars(d,preview.points,review?.estimate?'Est. '+review.estimate.points.toFixed(1)+' pts':partial?'Tracking · partial week':currentPlaytime(r.playtime,week)?'Awaiting comparison':'Awaiting weekly reading');
+note(windowCaption(week));
 if(partial)note('Playtime · '+partial);
 if(review){
  note(review.estimate?playEstimateText(review.estimate,preview.subtotal):review.message);
