@@ -1,5 +1,13 @@
 # Renegade HQ — Master Roadmap
 
+## Owner Armory polling trial v1.0.167
+
+Owner main commit 23face46f4966af8d55584e4ad48460b8e88d1e4. Pilot and beta read back at v1.0.164. Worker 49dec240 active; production health shows database ready. The new watch is opt-in on the authenticated owner route. It can remain open for 30 seconds and checks the revision every second while waiting. Regular custody scanning continues. Mission reminder clocks tick locally. A timeout or transient connection error selects short reads for one minute.
+
+Three simulated minutes, 40 active PDAs across four page types, three loan/return pairs from confirmed shared revisions. With the previously published mix, 3,580 Armory requests (22 owner); with owner-only v167, 3,568 (10 owner); with all 40 candidates locally enabled, 409 (10 owner). All 240 holder changes and 120 return alerts reached their intended clients in every run. Worst confirmed-to-client timings were 2.0 / 2.0 / 1.2 seconds. Total Worker requests 5,030 / 5,018 / 1,867. Isolated history-inclusive SQL statement counts 11,097 / 11,223 / 8,798. Simulation with all 40 on the prior history candidate: 3,580 Armory and 5,038 total requests. Simulated request-volume savings vary with revision churn. No actual 40-PDA production load was generated.
+
+A separate 220-second run with the real Worker inventory scan and simulated Torn inventory took 19 inventory reads in every configuration. Worst source-to-PDA holder / return times: previous mix 25.0 / 23.2 seconds, owner-only 23.0 / 21.2 seconds, all-candidate 24.0 / 22.2 seconds. Actual PDA network and Torn freshness remain unmeasured. No pilot or beta promotion authorized.
+
 ## Owner history sharing trial v1.0.166
 
 Owner main 426d31cceb94195f1c2833ca382aa3421190da78. Pilot and beta remain v1.0.164. Worker 25ac711f active and production health passed. Signed-in owner trials a one-minute shared cache for faction chain history, ranked wars and individual OC history pages. All readers receive only their own OC slots. Insufficient service-key authority falls back to the existing local read. These history routes do not change the live Chain Watcher or immediate OC status.
