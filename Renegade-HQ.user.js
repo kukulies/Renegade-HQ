@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.166
+// @version      1.0.167
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.166', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.167', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -4079,6 +4079,10 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(root.parentElement!==panel)panel.insertBefore(root,panel.querySelector('.rrr-body'));
  }
  return {sync,reset,inventory,details,compare,example,change,available,applySharedGear,backgroundAccount,backgroundPersonal,
+  refreshLoanClock(data){
+   const loans=report?.id===HQ_OWNER?ownerLoans:data;
+   if(loans?.rev===data.rev&&loans.borrowed?.length)observeMissionLoans(loans);
+  },
   idle:()=>!pending&&!loading&&!demo&&!memberPreview&&!busy104&&!readerBusy&&!autoBusy&&paused===null,
   applyPersonal(){
    if(pending||!backgroundAccount())return;
@@ -4093,6 +4097,7 @@ const hqArmory=armory95();
 // A separate reader keeps scan progress and busy flags out of the interactive panel.
 
 let warmingGear=false,sharedGearRevision=0;
+let shortArmoryReadsUntil=0;
 function cachedArmory(token,url){
  const saved=get('armoryWorker140',null);
  if(hqArmory.backgroundAccount()&&token===get('hqToken','')&&saved?.actor===report.id&&
@@ -4107,15 +4112,26 @@ async function warmSharedArmory(){
  const cached=get('armoryWorker140',null);
  const reusable=cached?.actor===actor&&cached.url===url&&Number.isSafeInteger(cached.data?.rev)&&Date.now()>=cached.checked&&Date.now()-cached.checked<60000;
 
+ const watch=reusable&&Date.now()>=shortArmoryReadsUntil;
+ // Time-based mission reminders still advance locally during an unchanged watch.
+ const clock=watch?setInterval(()=>{
+  if(!document.hidden&&!ocCombatPage()&&revision===sharedGearRevision&&session===generation&&
+     hqArmory.backgroundAccount()&&report.id===actor&&get('hqToken','')===token)
+   hqArmory.refreshLoanClock(cached.data);
+ },2000):null;
  try{
-  const reply=await hqRequest('GET',token,undefined,url+(reusable?'&since='+cached.data.rev+(actor===HQ_OWNER?'&watch=165':''):''));
+  const readUrl=url+(reusable?'&since='+cached.data.rev:'')+(watch?'&watch=167':'');
+  const reply=await hqRequest('GET',token,undefined,readUrl,'Bearer',watch?40000:15000);
   const data=reply.unchanged&&reusable&&reply.rev===cached.data.rev?cached.data:reply;
   if(revision===sharedGearRevision&&session===generation&&hqArmory.backgroundAccount()&&report.id===actor&&get('hqToken','')===token&&Number.isSafeInteger(data?.rev)){
    if(!reply.unchanged)set('armoryWorker140',{actor,url,checked:Date.now(),data});await hqArmory.applySharedGear(data);
   }
  }catch(error){
+  if(watch&&session===generation&&token===get('hqToken','')&&
+     ['timeout','connection failed','HTTP 502','HTTP 503','HTTP 504'].includes(error.message))
+   shortArmoryReadsUntil=Date.now()+60000;
   if(session===generation&&actor===report?.id&&token===get('hqToken','')&&/^HTTP (401|403|404)$/.test(error.message))del('armoryWorker140');
- }
+ }finally{if(clock!==null)clearInterval(clock)}
 }
 async function warmPersonalArmory(){
  if(!hqArmory.backgroundAccount())return;
@@ -4366,9 +4382,9 @@ function livePlayFields(r,week){
  return validPlayWindow(live,week)?{livePlaySeconds:live.seconds,livePlayTo:live.to}:{livePlaySeconds:null,livePlayTo:null};
 }
 function hqError(e){const m=e?.message;return /^(HTTP [1-5][0-9]{2}|timeout|connection failed|invalid response|report not accepted)$/.test(m)?m:'unexpected error';}
-function hqRequest(method,token,payload,url=HQ_URL,scheme='Bearer'){return new Promise((resolve,reject)=>{
-const timer=setTimeout(()=>reject(Error('timeout')),20000);
-GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-Type':'application/json'},...(method==='POST'?{data:JSON.stringify(payload)}:{}),timeout:15000,onload:r=>{clearTimeout(timer);if(r.status<200||r.status>=300){reject(Error('HTTP '+r.status));return;}try{resolve(JSON.parse(r.responseText));}catch{reject(Error('invalid response'));}},onerror:()=>{clearTimeout(timer);reject(Error('connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('timeout'));}});
+function hqRequest(method,token,payload,url=HQ_URL,scheme='Bearer',timeout=15000){return new Promise((resolve,reject)=>{
+const timer=setTimeout(()=>reject(Error('timeout')),timeout+5000);
+GM_xmlhttpRequest({method,url,headers:{Authorization:scheme+' '+token,'Content-Type':'application/json'},...(method==='POST'?{data:JSON.stringify(payload)}:{}),timeout,onload:r=>{clearTimeout(timer);if(r.status<200||r.status>=300){reject(Error('HTTP '+r.status));return;}try{resolve(JSON.parse(r.responseText));}catch{reject(Error('invalid response'));}},onerror:()=>{clearTimeout(timer);reject(Error('connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('timeout'));}});
 });}
 let hqBusy=false;
 function hqStatus(s){set('hqStatus',s);const n=document.getElementById('rrr-hq-status');if(n)n.textContent=s;const setup=document.getElementById('rrr-setup-hq-status');if(setup)setup.textContent=s;}
