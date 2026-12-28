@@ -8,6 +8,10 @@ Prioritize urgent changes. Treat 30 Torn calls per minute as a planning target w
 
 Use one shared source. Start each feature with Kukulies, bring Kuk97 onto the same candidate when directed, fix both together during pilot, and promote the tested revision to the faction on specific approval. Scope the Worker to the same audience. In each HQ post, tell its readers what changes for them, who actually has it, what the evidence shows, and any outstanding live check that matters to them. Use the current release record for versions and keep simulated outcomes clearly labeled.
 
+## Owner Armory filter fix v1.0.168
+
+The owner toolbar now uses the saved per-account Available only preference across pagination, category changes and list rebuilds. Manage gear and Find can temporarily reveal rows without clearing that preference. Run `node tools/test-armory-filter.mjs` for the regression. Automated checks passed; live PDA confirmation pending. Owner main is v1.0.168; Kuk97 and faction feeds are v1.0.167.
+
 ## Faction release v1.0.167
 
 Kukulies approved promotion before Kuk97's live report. Verified main, pilot and beta at v1.0.167 with their respective update URLs. Pilot commit b0d038525373f071d69adef1719b3728b326e24c; beta c0d8c0281926dc34a4a016ab9f1f72599b7f53f6. Worker e94e4151 active with healthy database and reporting. Shared Armory watches, faction histories and verified-account read optimizations are available to eligible members. Chain Watcher remains owner-only. The published configuration passed the 40-client simulation, custody and return, and actor-filtered history checks. Real PDA loan timing is unconfirmed. Participation remains optional. Future promotions still require approval.
