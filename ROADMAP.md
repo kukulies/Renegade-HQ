@@ -1,5 +1,13 @@
 # Renegade HQ — Master Roadmap
 
+## Standing guidance for HQ development and posts
+
+Apply this across Armory, Racing, Calendar, Chain Watcher and future modules. Fetch shared faction information once per freshness window and reuse it for authorized readers. Where work can be split safely, coordinate active clients so they cover different outstanding reads and another can resume if one goes offline. Keep personal data and leader permissions scoped to the signed-in account. A newly opened PDA should show the latest known result and its age.
+
+Prioritize urgent changes. Treat 30 Torn calls per minute as a planning target with room for justified bursts and rate-limit backoff. Track Torn calls, Cloudflare requests and database work separately. For performance changes, compare the same 40-member workload before and after, checking correctness as well as timing. Measure discovery from Torn separately from delivery to an active PDA. Aim for two seconds after confirmation for urgent updates and report live timing when available.
+
+Use one shared source. Start each feature with Kukulies, bring Kuk97 onto the same candidate when directed, fix both together during pilot, and promote the tested revision to the faction on specific approval. Scope the Worker to the same audience. In each HQ post, tell its readers what changes for them, who actually has it, what the evidence shows, and any outstanding live check that matters to them. Use the current release record for versions and keep simulated outcomes clearly labeled.
+
 ## Owner Armory polling trial v1.0.167
 
 Owner main commit 23face46f4966af8d55584e4ad48460b8e88d1e4. Pilot and beta read back at v1.0.164. Worker 49dec240 active; production health shows database ready. The new watch is opt-in on the authenticated owner route. It can remain open for 30 seconds and checks the revision every second while waiting. Regular custody scanning continues. Mission reminder clocks tick locally. A timeout or transient connection error selects short reads for one minute.
