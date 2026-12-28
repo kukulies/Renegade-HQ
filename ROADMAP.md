@@ -1,5 +1,11 @@
 # Renegade HQ — Master Roadmap
 
+## Owner performance trial v1.0.165
+
+Workers Free confirmed in the account dashboard. Owner main commit c81095c62629df091ee09c04ea6cc90399afc9b5. Pilot and beta verified at v1.0.164. Worker dd662327 active, production health returned databaseReady and reportsEnabled. The new bounded eight-second revision wait requires the owner route, authenticated owner and explicit watch=165. Verified owner GETs skip repeated access-table migration work while still checking current membership. All subsequent promotions require the owner's direction.
+
+40 simulated active PDA clients (one owner, 39 members), three minutes, four page types, fixture network and lightweight simulated DOM. The whole client ran; real rendering, mobile network, Torn cache lag and Cloudflare capacity were not measured. Owner Armory requests 91 to 21; total Worker requests 5,077 to 5,007. The shared Armory revision changed once. A separate 40-reader test using the actual Worker with SQLite delivered that change to every simulated reader within two simulated seconds. This times a revision already in HQ, not a loan reaching Torn. No sustained 40-user production test. Real USP confirmation still pending. Simulated mixed reads used four fewer SQL statements apiece on owner report, events, calendar and racing. Forty clients still requested the same faction chain-history endpoint once each. One-per-member personal requests and shared faction requests must be distinguished before reducing the rate. Keep rollout optional.
+
 ## Release workflow
 
 Build every feed from one shared source. Start each new change with Kukulies alone. When Kukulies moves that change into pilot, give Kuk97 the same candidate and apply each subsequent fix to both together. Promote that tested revision to the faction only when Kukulies approves the release. Other owner-only experiments, including Chain Watcher until selected, stay scoped to their own stage. Verify shared behavior across feeds, enforce privileges by signed-in account, and scope backend changes to the same audience as the client.
