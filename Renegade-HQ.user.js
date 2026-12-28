@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.167
+// @version      1.0.168
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.167', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.168', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1369,6 +1369,12 @@ function memberStock103(stock,log,now,mission,ownerId){
   const line=el('small',label);
   line.style.display='block';host.append(line);
  }
+ function availableOnlyFor(actor){
+  return get('armoryAvailableOnly',null)?.actor===actor;
+ }
+ function saveAvailableOnly(actor,on){
+  set('armoryAvailableOnly',on?{actor}:null);
+ }
  function paint118(){
   const d=nativeRows();
   if(!d||!canRead()||readerId!==report.id){release104();return}
@@ -1378,7 +1384,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   if(bar104.nextElementSibling!==inlineList)inlineList.before(bar104);
   const live=Boolean(fresh(readerData,5));
-  const availableOnly=get('armoryAvailableOnly',null)?.actor===readerId;
+  const availableOnly=availableOnlyFor(readerId);
   const due=new Set(live?readerData.borrowed.filter(r=>r.request&&fresh(r,5)).map(r=>r.uid+':'+r.base):[]);
   bar104.replaceChildren(style118());
   function toggle(title,on,fn){
@@ -1386,7 +1392,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    b.onclick=e=>{e.stopPropagation();if(b.isConnected&&canRead()&&readerId===report.id)fn()};
    bar104.append(b);
   }
-  toggle(availableOnly?'Show all':'Available only',availableOnly,()=>{set('armoryAvailableOnly',availableOnly?null:{actor:readerId});paint118()});
+  toggle(availableOnly?'Show all':'Available only',availableOnly,()=>{saveAvailableOnly(readerId,!availableOnly);paint118()});
   toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
   toggle('Compare gear',false,()=>{previewTab111='Upgrades';reader.open=true;showReader111();reader.scrollIntoView?.({block:'start'})});
   if(!live)bar104.append(el('small','Showing all gear until availability refreshes.'));
@@ -1894,7 +1900,7 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   return {list,cat,items:items.filter(x=>!bad.has(x.uid))};
  }
- let barKey104='',inlineList=null,bar104=null,observer104=null,queued104=0,manage104=false,hide104=false,feedback104='',busy104=false;
+ let barKey104='',inlineList=null,bar104=null,observer104=null,queued104=0,manage104=false,feedback104='',busy104=false;
  const picks104=new Set(),extras104=new Map();
  function release104(){
   observer104?.disconnect();observer104=null;
@@ -1904,7 +1910,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    extra.remove();row.classList.remove('rhq104-item','rhq104-hide','rhq104-up');
   }
   barKey104='';extras104.clear();bar104?.remove();bar104=inlineList=null;
-  manage104=hide104=busy104=false;feedback104='';picks104.clear();
+  manage104=busy104=false;feedback104='';picks104.clear();
  }
  function schedule104(){
   if(!queued104&&root&&typeof MutationObserver!=='undefined')queued104=setTimeout(()=>{queued104=0;paint104()},100);
@@ -2053,14 +2059,15 @@ function memberStock103(stock,log,now,mission,ownerId){
     extra.remove();row.classList.remove('rhq104-item','rhq104-hide','rhq104-up');extras104.delete(row);
    }
    for(const uid of picks104)if(!items.some(x=>x.uid===uid&&(!manage104||visible107(x))))picks104.delete(uid);
+   const actor=report.id,hide104=!manage104&&availableOnlyFor(actor);
    const names=roster104(),chosen=items.filter(x=>picks104.has(x.uid));
    const key=JSON.stringify([items.map(x=>[x.uid,x.base,x.state,x.who,manage104&&policyFor(x)?.owner]),[...picks104],manage104,hide104,missionUse,feedback104,syncText111,newsStatus,shared?.rev,pending,loading,busy104,autoOn(),[...names]]);
    if(force||barKey104!==key){
     barKey104=key;bar104.replaceChildren();bar104.style.position=manage104?'sticky':'static';bar104.style.top='0';bar104.style.zIndex='5';
     bar104.append(style118());
-    control104(bar104,manage104?'Done ('+chosen.length+')':'Manage gear',()=>{manage104=!manage104;hide104=false;picks104.clear();feedback104='';paint104(true)},manage104);
+    control104(bar104,manage104?'Done ('+chosen.length+')':'Manage gear',()=>{manage104=!manage104;picks104.clear();feedback104='';paint104(true)},manage104);
     if(!manage104){
-     control104(bar104,hide104?'Show all':'Available only',()=>{hide104=!hide104;paint104(true)},hide104);
+     control104(bar104,hide104?'Show all':'Available only',()=>{if(allowed()&&report.id===actor){saveAvailableOnly(actor,!hide104);paint104(true)}},hide104);
      control104(bar104,missionUse?'Missions on':'Missions off',()=>{missionUse=!missionUse;paint104(true)},missionUse);
      control104(bar104,pending||loading||busy104?'Updating…':'Compare gear',compare104);
     }
@@ -2078,7 +2085,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    }
    for(const x of items){
     const {row,uid}=x,r=policyFor(x),up=upgrade104(x),can=x.state==='in'&&openPolicy(r,missionUse);
-    row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',hide104&&!can);
+    row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',hide104&&!can&&!(locatedPilotItem?.uid===uid&&locatedPilotItem.base===x.base));
     row.classList.toggle('rhq104-up',!!up);
     let extra=extras104.get(row);
     if(!extra){extra=el('div');extra.dataset.rhq104='row';extra.addEventListener('click',e=>e.stopPropagation());row.append(extra);extras104.set(row,extra)}
@@ -2318,7 +2325,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     canRead()&&readerId===actor&&readerData?.mine.some(y=>y.uid===x.uid&&y.base===x.base));
   if(!valid())return;
   if(mode==='mine'&&canRead())previewTab111='My Gear';
-  if(canRead()){locatedPilotItem=x;paint118()}else if(hide104){hide104=false;paint104(true)}
+  locatedPilotItem=x;if(canRead())paint118();else paint104(true);
   if(msg?.startsWith('Could not locate this exact item'))msg='';
   const hint=pages114.get(x.uid);
   let switching=false,switched=false,hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
@@ -2333,7 +2340,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const inputs=['pointerdown','touchstart','wheel','keydown'];
   const release=()=>{manual=true;for(const type of inputs)document.removeEventListener(type,release,true)};
   const unmark=()=>{if(marked)marked.style.outline=outline;marked=null};
-  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{};if(locatedPilotItem===x){locatedPilotItem=null;if(canRead())paint118()}};
+  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{};if(locatedPilotItem===x){locatedPilotItem=null;if(canRead())paint118();else if(allowed())paint104(true)}};
   const middle=row=>{const rect=row.getBoundingClientRect();return rect.top+rect.height/2};
   function focusRow(row){
    if(!expires){
