@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.168
+// @version      1.0.169
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.168', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.169', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -598,7 +598,8 @@ async function readPlaytime(id,prev,w,key,cached=null,self=false){
  // Exact-midnight historical queries can keep returning the prior published snapshot.
  // Torn rounds to the nearest date. Keep the alternate probe before noon and trust only the response date.
  if(!samples.some(x=>x.at===start&&!x.recovered)&&checkAt>=start+3600)await fetchDay(start+Math.min(39600,Math.floor((checkAt-start)/3600)*3600));
- if(!samples.some(x=>x.at===start&&!x.recovered)&&day>=start+86400)await fetchDay(start+86400);
+ // After Sunday closes, try its last second even if Monday's sample is already cached.
+ if(!samples.some(x=>x.at===start&&!x.recovered)&&day>=start+86400)await fetchDay(start+86399);
  let daily=dailyPlaySamples(samples,priorStart,day);
  if(!dailyPlayWindow(daily,start,day)&&day>start+86400){await fetchDay(day-86400);daily=dailyPlaySamples(samples,priorStart,day);}
 
@@ -938,6 +939,8 @@ else if(prior?.[f]!=null&&prior[f]!=='pending'&&(prior.fieldAsOf?.[f]??prior.asO
 const valid=p=>p&&p.playFrom===p.weekStart&&Number.isSafeInteger(p.playTo)&&p.playTo>p.playFrom&&p.playTo<=p.weekStart+604800&&number(p.playSeconds)!==null&&p.playSeconds<=p.playTo-p.playFrom;
 const sample=valid(x)&&(!valid(prior)||x.playTo>=prior.playTo)?x:valid(prior)?prior:null;
 for(const f of ['playSeconds','playFrom','playTo']){next[f]=sample?.[f]??null;if(sample)next.fieldAsOf[f]=sample.fieldAsOf?.[f]??sample.asOf;}
+const latestLive=[x,prior].filter(row=>row&&validPlayWindow({from:x.weekStart,to:row.livePlayTo,seconds:row.livePlaySeconds},x.weekStart)).sort((a,b)=>b.livePlayTo-a.livePlayTo)[0];
+if(latestLive){next.livePlayTo=latestLive.livePlayTo;next.livePlaySeconds=latestLive.livePlaySeconds;}
 map.set(k,next);
 }return [...map.values()].sort((a,b)=>b.weekStart-a.weekStart||b.asOf-a.asOf);
 }
@@ -951,7 +954,7 @@ function leaderDate(sec){return new Date(sec*1000).toISOString().slice(0,16).rep
 function leaderDuration(v){return number(v)===null?'Pending':Math.floor(v/3600)+'h '+Math.floor(v%3600/60)+'m';}
 
 const SCORE_BARS=[['energy','Energy usage',40],['nerve','Crime nerve',10],['playtime','Playtime',20],['oc','Organized crimes',10],['donator','Donator',5],['event','War / chain',15]];
-function bars(parent,points){for(const [k,label,target] of SCORE_BARS)parent.append(hqMetric(label,number(points[k])===null?null:Number(points[k].toFixed(1)),target));}
+function bars(parent,points,playStatus){for(const [k,label,target] of SCORE_BARS)parent.append(hqMetric(label,number(points[k])===null?null:Number(points[k].toFixed(1)),target,k==='playtime'?playStatus:undefined));}
 function reportPlayCohort(history,week,ids){const allowed=new Set(ids),groups=new Map();for(const x of history||[]){if(!allowed.has(x.id)||x.weekStart!==week||x.playFrom!==week||!Number.isSafeInteger(x.playTo)||x.playTo<=week||x.playTo>week+604800||number(x.playSeconds)===null||x.playSeconds>x.playTo-week)continue;const values=groups.get(x.playTo)||{};values[x.id]=x.playSeconds;groups.set(x.playTo,values);}const candidates=[...groups].filter(([,v])=>Object.keys(v).length>=2).sort((a,b)=>b[0]-a[0]);if(!candidates.length)return null;const [to,values]=candidates[0];return {from:week,to,values,live:false};}
 function mergeCohorts(old,fresh,week){
 const result=new Map();
@@ -1109,7 +1112,10 @@ const mark=el('span','●');mark.className='rrr-pace-dot';mark.dataset.pace=p.st
 }
 function renderLeaderSnapshot(parent,saved){
 const points=memberPoints(saved);
-bars(parent,points);
+const windows=[{from:saved.playFrom,to:saved.playTo,seconds:saved.playSeconds},{from:saved.weekStart,to:saved.livePlayTo,seconds:saved.livePlaySeconds}];
+const measured=windows.filter(v=>validPlayWindow(v,saved.weekStart)).sort((a,b)=>b.to-a.to)[0];
+bars(parent,points,measured?'Awaiting comparison':'Awaiting weekly reading');
+if(points.playtime==null&&measured)parent.append(el('small','Playtime recorded · '+leaderDuration(measured.seconds)+' through '+leaderDate(measured.to)));
 if(saved.fieldAsOf&&Object.values(saved.fieldAsOf).some(t=>t<saved.asOf))parent.append(el('small','Includes retained earlier values'));
 parent.append(el('small','Updated '+leaderDate(saved.asOf)+''));
 }
@@ -4320,11 +4326,12 @@ function renderBadge(){
  document.body.append(badge);
 }
 
-function hqMetric(label,value,target){const card=el('div');card.className='rrr-metric';const row=el('div');row.className='rrr-row';const caption=el('span',label);try{if(METRIC_TEXT[label])caption.append(infoButton(METRIC_TEXT[label]));}catch{}row.append(caption,el('strong',value==null?'Pending':String(value)+(target===0?' / excused':target?' / '+Math.round(target):'')));card.append(row);if(target){const track=el('div');track.className='rrr-track';const fill=el('div');fill.className='rrr-fill'+(value==null?' unknown':value>=target?' met':'');fill.style.width=value==null?'0%':Math.min(100,Math.max(0,value/target*100))+'%';track.append(fill);card.append(track);}return card;}
-function renderScoreCard(body,r){const d=el('section');d.className='rrr-section';d.append(el('h3','Score breakdown'));const preview=reportPreview(r);bars(d,preview.points);
+function hqMetric(label,value,target,missingLabel='Pending'){const card=el('div');card.className='rrr-metric';const row=el('div');row.className='rrr-row';const caption=el('span',label);try{if(METRIC_TEXT[label])caption.append(infoButton(METRIC_TEXT[label]));}catch{}row.append(caption,el('strong',value==null?missingLabel:String(value)+(target===0?' / excused':target?' / '+Math.round(target):'')));card.append(row);if(target){const track=el('div');track.className='rrr-track';const fill=el('div');fill.className='rrr-fill'+(value==null?' unknown':value>=target?' met':'');fill.style.width=value==null?'0%':Math.min(100,Math.max(0,value/target*100))+'%';track.append(fill);card.append(track);}return card;}
+function renderScoreCard(body,r){const d=el('section');d.className='rrr-section';d.append(el('h3','Score breakdown'));const preview=reportPreview(r);
 const note=text=>{if(!text)return;const row=el('small',text);row.style.display='block';row.style.marginTop='8px';row.style.lineHeight='1.4';d.append(row);};
 const review=playReview(r,preview),week=Date.parse(r.start)/1000;
 const partial=partialPlayLabel(r.playtime,week,r.id);
+bars(d,preview.points,review?.estimate?'Est. '+review.estimate.points.toFixed(1)+' pts':partial?'Tracking · partial week':currentPlaytime(r.playtime,week)?'Awaiting comparison':'Awaiting weekly reading');
 if(partial)note('Playtime · '+partial);
 if(review){
  note(review.estimate?playEstimateText(review.estimate,preview.subtotal):review.message);
