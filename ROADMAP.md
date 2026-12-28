@@ -1,5 +1,11 @@
 # Renegade HQ — Master Roadmap
 
+## December 28 TCT — paired v1.0.164, wider release on hold
+
+Main is the canonical userscript. Run `node tools/build-feeds.mjs` and `node tools/test-feeds.mjs` on main. The builder removes the owner Chain Watcher for member feeds and sets each feed's update URLs. Keep leadership actions gated by account and server permissions. Published owner commit `7a1c569b073d11e8681da74d17cdf585390b4979` and Kuk97 pilot commit `2240c9f30623e8ab93bb0f43205337ba86a41e86`. The generated beta candidate is staged only. Published beta remains v1.0.161, blob `863cf37ac18814a01be57f4f77b1fb0bfcd2a7a2`.
+
+Verified shared-cloud coordination with the owner client absent in an isolated route test: page-two loan, request, confirmed return, dismiss, re-loan, duplicate model, concurrent reader and intervening write. Identical concurrent Torn reads coalesced on all three builds. The two-account Worker rollout is active and its production health check passed. The test used simulated Torn inventory and a real local SQLite database. Live PDA propagation time is still unmeasured. Wider deployment requires a specific owner approval.
+
 v1.0.163 on main and Kuk97 pilot prioritizes exact-copy re-loans during active Armory use. An owner-side native borrower mismatch can trigger a paced stock verification before the five-minute refresh. The member panel also detects changed loan rows and favors a current borrower in a timestamp tie with a return receipt. Regression checks passed for stale inventory, same-model copies, polling cooldown, receipt persistence and deduplication. Actual cross-device latency on the reported loan remains unverified. Tester beta stays at v1.0.161.
 
 ## December 27 — paired development builds
