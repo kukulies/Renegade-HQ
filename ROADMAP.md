@@ -1,5 +1,9 @@
 # Renegade HQ — Master Roadmap
 
+## Release workflow
+
+Build every feed from one shared source. Start each new change with Kukulies alone. When Kukulies moves that change into pilot, give Kuk97 the same candidate and apply each subsequent fix to both together. Promote that tested revision to the faction only when Kukulies approves the release. Other owner-only experiments, including Chain Watcher until selected, stay scoped to their own stage. Verify shared behavior across feeds, enforce privileges by signed-in account, and scope backend changes to the same audience as the client.
+
 ## December 28 TCT — approved tester release v1.0.164
 
 Owner, Kuk97 and beta now share the tested v1.0.164 baseline. Beta commit `560f8e0d6926fbcb8dbc8a294a3c2f04f81d4cf2` matches generated blob `3640748f037d6780ea2f9bcf24b5d5def417e649`. Worker `cf263b5d` is active for verified faction members. Chain Watcher stays on the owner feed and account permissions still apply. The automated loan cycle passed with the owner client absent. Real PDA timing and the return notification still need field confirmation. Future beta promotions require separate approval.
