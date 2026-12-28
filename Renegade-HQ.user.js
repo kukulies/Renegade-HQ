@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.165
+// @version      1.0.166
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.165', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.166', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -4199,6 +4199,18 @@ async function dispatchTorn(path,key,cursor,epoch){
    if(result.data)return result.data;
    if(result.wait>0){await waitTorn(Math.min(15000,result.wait));continue}
    throw Error('Shared catalog unavailable');
+  }
+  // Only these fixed faction-history requests have an actor-safe shared view.
+  if(verified&&!cursor&&(
+     path==='/v2/faction/'+FACTION+'/chains?limit=100&sort=DESC'||
+     path==='/v2/faction/'+FACTION+'/rankedwars?limit=100'||
+     /^\/v2\/faction\/crimes\?cat=all&limit=100&offset=(?:0|[1-9]00|1[0-9]00)&sort=DESC$/.test(path))&&report?.faction===FACTION&&reportKey===key){
+   const url=HQ_URL.replace('/report','/catalog-164')+'?resource='+encodeURIComponent(path);
+   const result=await hqRequest('GET',token,undefined,url);
+   if(!current()||token!==get('hqToken',''))break;
+   if(result.data)return result.data;
+   if(result.wait>0){await waitTorn(Math.min(15000,result.wait));continue}
+   if(!result.local)throw Error('Shared history unavailable');
   }
   const began=Date.now();
   const wait=verified?(await hqRequest('POST',token,{background},HQ_URL.replace('/report','/api-slot'))).wait:await localTornSlot();
