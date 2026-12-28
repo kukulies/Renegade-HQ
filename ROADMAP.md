@@ -1,5 +1,11 @@
 # Renegade HQ — Master Roadmap
 
+## Owner history sharing trial v1.0.166
+
+Owner main 426d31cceb94195f1c2833ca382aa3421190da78. Pilot and beta remain v1.0.164. Worker 25ac711f active and production health passed. Signed-in owner trials a one-minute shared cache for faction chain history, ranked wars and individual OC history pages. All readers receive only their own OC slots. Insufficient service-key authority falls back to the existing local read. These history routes do not change the live Chain Watcher or immediate OC status.
+
+Forty simulated active PDAs for three minutes, four page types, with equivalent valid history fixtures before and after. Baseline 40 Torn reads for each of three histories. Owner-only rollout: one shared fetch and 39 legacy reads for each. Offline 40-candidate trial: one Torn fetch for each (120 to 3 total). Worker request counts in the same three runs were 5,047, 5,047 and 5,055. Upstream savings do not fix the remaining Armory polling volume. Personal inventory, equipment, logs, attacks and playtime are actor-specific. Permission denial, expiry, pagination keys, concurrent access and actor filtering tested. Real network timing and live service-key coverage on the owner's PDA remain unmeasured. Next promotion requires Kukulies's direction.
+
 ## Owner performance trial v1.0.165
 
 Workers Free confirmed in the account dashboard. Owner main commit c81095c62629df091ee09c04ea6cc90399afc9b5. Pilot and beta verified at v1.0.164. Worker dd662327 active, production health returned databaseReady and reportsEnabled. The new bounded eight-second revision wait requires the owner route, authenticated owner and explicit watch=165. Verified owner GETs skip repeated access-table migration work while still checking current membership. All subsequent promotions require the owner's direction.
