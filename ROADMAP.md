@@ -1,5 +1,9 @@
 # Renegade HQ — Master Roadmap
 
+## December 28 TCT — approved tester release v1.0.164
+
+Owner, Kuk97 and beta now share the tested v1.0.164 baseline. Beta commit `560f8e0d6926fbcb8dbc8a294a3c2f04f81d4cf2` matches generated blob `3640748f037d6780ea2f9bcf24b5d5def417e649`. Worker `cf263b5d` is active for verified faction members. Chain Watcher stays on the owner feed and account permissions still apply. The automated loan cycle passed with the owner client absent. Real PDA timing and the return notification still need field confirmation. Future beta promotions require separate approval.
+
 ## December 28 TCT — paired v1.0.164, wider release on hold
 
 Main is the canonical userscript. Run `node tools/build-feeds.mjs` and `node tools/test-feeds.mjs` on main. The builder removes the owner Chain Watcher for member feeds and sets each feed's update URLs. Keep leadership actions gated by account and server permissions. Published owner commit `7a1c569b073d11e8681da74d17cdf585390b4979` and Kuk97 pilot commit `2240c9f30623e8ab93bb0f43205337ba86a41e86`. The generated beta candidate is staged only. Published beta remains v1.0.161, blob `863cf37ac18814a01be57f4f77b1fb0bfcd2a7a2`.
