@@ -8,6 +8,10 @@ Prioritize urgent changes. Treat 30 Torn calls per minute as a planning target w
 
 Use one shared source. Start each feature with Kukulies, bring Kuk97 onto the same candidate when directed, fix both together during pilot, and promote the tested revision to the faction on specific approval. Scope the Worker to the same audience. In each HQ post, tell its readers what changes for them, who actually has it, what the evidence shows, and any outstanding live check that matters to them. Use the current release record for versions and keep simulated outcomes clearly labeled.
 
+## Owner playtime v1.0.171 — highest-priority live check
+
+Kukulies confirmed Available only persists on PDA. On v1.0.170, the owner saw an estimated 135 playtime points excluded from a 45.5 subtotal with 65/100 category weight available. That version required identical endpoint pairs and omitted the owner’s live counter trail from the awarded cohort. v1.0.171 uses one common window, counts guaranteed seconds across staggered readings, reconciles official snapshots, and retains a previously verified window through incomplete refreshes. The owner and leadership views use the same score source. Missing-Sunday and asynchronous-reading tests passed with simulated data. Live PDA confirmation is outstanding: check Kukulies's awarded points in both views and inclusion in the subtotal. Hold pilot and faction promotion.
+
 ## Owner Armory filter fix v1.0.168
 
 The owner toolbar now uses the saved per-account Available only preference across pagination, category changes and list rebuilds. Manage gear and Find can temporarily reveal rows without clearing that preference. Run `node tools/test-armory-filter.mjs` for the regression. Automated checks passed; live PDA confirmation pending. Owner main is v1.0.168; Kuk97 and faction feeds are v1.0.167.
