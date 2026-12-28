@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.170
+// @version      1.0.171
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.170', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.171', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -665,7 +665,9 @@ const fresh=await readPlaytime(r.id,priorWindow(now),w,key,savedPlay(r.id,w.star
 if(epoch!==generation||key!==get('key','')||report?.id!==r.id||report.start!==r.start)return;
 const merged=keepPlaytime(fresh,{id:r.id,start:r.start,playtime:savedPlay(r.id,w.start,report.playtime)},r.id,w.start);
 set('playCache',{id:r.id,start:r.start,at:Date.now(),playtime:merged});
-report={...report,playtime:merged};set('savedReport',report);archiveScores(report);
+report={...report,playtime:merged};set('savedReport',report);
+const shared=get('sharedHQ',null);if(shared?.owner===r.id&&r.id===HQ_OWNER&&isHQLeader(r.id))saveSharedPlayCache({...shared});
+archiveScores(report);
 if(!panel?.contains(document.activeElement)||!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();
 if(!busy)void syncHQ(report);
 }finally{playBusy=false;}
@@ -996,44 +998,67 @@ function readLiveScore(bundle,id,week,now){
 // Derive one cohort from measured endpoints. Lifetime counters and weekly deltas
 // have different origins, so compare pairs only within a single series.
 function verifiedPlayWindow(cache,week,now){
- const groups=new Map(), reports=new Map();
- for(const row of cache.history||[])if(row.weekStart===week)reports.set(row.id,row);
+ const reports=new Map((cache.history||[]).filter(r=>r.weekStart===week).map(r=>[r.id,r]));
+ const members=[],ends=new Set(),starts=new Set();
  for(const {id} of cache.roster||[]){
-  if(!reports.has(id))continue;
-  const readings=cache.playSamples?.values?.[id]?.diagnostic||[];
-  const daily=dailyPlaySamples(readings,week,Math.min(now,week+604800));
-  const weekly=[{at:week,value:0}];
-  if(cache.comparison?.week===week){
-   for(const point of cache.comparison.values?.[id]||[]){
-    if(point.at%86400===0&&validCounter(point,week+1,Math.min(now,week+604800))&&point.value<=point.at-week)weekly.push(point);
-   }
-  }
+  const own=id===cache.owner&&report?.id===id?report.playtime:null;
   const row=reports.get(id);
-  for(const [at,value] of [[row.playFrom===week?row.playTo:null,row.playSeconds],[row.livePlayTo,row.livePlaySeconds]]){
-   if(validCounter({at,value},week+1,Math.min(now,week+604800))&&value<=at-week)weekly.push({at,value});
+  if(!row&&!own)continue;
+  const saved=cache.playSamples?.values?.[id];
+  const raw={...saved,...own,diagnostic:dailyPlaySamples([...(saved?.diagnostic||[]),...(own?.diagnostic||[])],week,now)};
+  const counters=localEvidence(raw,week,now).series;
+  const history=cache.comparison?.week===week?cache.comparison.values?.[id]||[]:[];
+  const weekly=new Map([[week,0]]);
+  for(const x of [...history,{at:row?.livePlayTo,value:row?.livePlaySeconds},{at:row?.playFrom===week?row.playTo:null,value:row?.playSeconds}]){
+   if(validCounter(x,week+1,Math.min(now,week+604800))&&x.value<=x.at-week)weekly.set(x.at,x.value);
   }
-  const pairs=new Map();
-  for(const series of [daily,weekly]){
-   const sorted=[...series].sort((a,b)=>a.at-b.at);
-   for(let i=0;i<sorted.length;i++)for(const end of sorted.slice(i+1)){
-    const delta=playDelta(sorted[i],end);
-    if(!delta)continue;
-    const key=delta.from+'-'+delta.to;
-    pairs.set(key,pairs.has(key)&&pairs.get(key)?.seconds!==delta.seconds?null:delta);
-   }
+  const offsets=stableCounters([...weekly].sort((a,b)=>a[0]-b[0]).map(([at,value])=>({at,value})));
+  const series=[counters,offsets].filter(s=>s.length>=2);
+  for(const s of series){
+   starts.add(s[0].at);ends.add(s.at(-1).at);
+   for(const x of s)if(x.at%86400===0){starts.add(x.at);ends.add(x.at);}
   }
-  for(const [key,delta] of pairs){
-   if(!delta)continue;
-   if(!groups.has(key))groups.set(key,{week,from:delta.from,to:delta.to,seconds:{},count:0,total:0});
-   const g=groups.get(key);g.seconds[id]=delta.seconds;g.count++;g.total+=delta.seconds;
-  }
+  if(series.length)members.push({id,series});
  }
- const candidates=[...groups.values()].filter(g=>g.count>=2&&g.total>0);
- return candidates.sort((a,b)=>b.count-a.count||Number(b.from===week)-Number(a.from===week)||b.to-a.to||a.from-b.from)[0]||null;
+ // A cumulative counter can rise at most one second per elapsed second.
+ // Bracket each boundary; count only seconds guaranteed inside the common interval.
+ function bounds(s,t){
+  let lo=0,hi=s.length-1;
+  while(lo<hi){const mid=(lo+hi)>>1;if(s[mid].at<t)lo=mid+1;else hi=mid;}
+  const b=s[lo];if(b.at===t)return [b.value,b.value];
+  const a=s[lo-1];
+  return [Math.max(a.value,b.value-(b.at-t)),Math.min(b.value,a.value+t-a.at)];
+ }
+ let best=null;
+ for(const from of starts)for(const to of ends){
+  if(to<=from)continue;
+  const g={week,from,to,seconds:{},count:0,total:0,bounded:0};
+  for(const {id,series} of members){
+   let lower=0,upper=to-from,covered=false;
+   for(const s of series){
+    if(s[0].at>from||s.at(-1).at<to)continue;
+    const a=bounds(s,from),b=bounds(s,to);
+    lower=Math.max(lower,b[0]-a[1]);upper=Math.min(upper,b[1]-a[0]);covered=true;
+   }
+   if(!covered||lower>upper||(!lower&&upper>0))continue;
+   g.seconds[id]=lower;g.count++;g.total+=lower;if(lower<upper)g.bounded++;
+  }
+  if(g.count<2||!g.total)continue;
+  const rank=[g.count,Number(g.from===week),g.to-g.from,-g.bounded,g.to];
+  if(!best||rank.some((v,i)=>v>best.rank[i]&&rank.slice(0,i).every((x,j)=>x===best.rank[j])))best={rank,group:g};
+ }
+ return best?.group||null;
 }
 function saveSharedPlayCache(cache){
  const week=windowFor(Date.now()).start/1000;
- if(cache.owner===HQ_OWNER)cache.verifiedWindow=verifiedPlayWindow(cache,week,Math.floor(Date.now()/1000));
+ if(cache.owner===HQ_OWNER){
+  const fresh=verifiedPlayWindow(cache,week,Math.floor(Date.now()/1000));
+  const prior=get('sharedHQ',null);
+  const saved=prior?.owner===cache.owner?prior.verifiedWindow:null;
+  const reusable=saved?.week===week&&Object.keys(saved.seconds).every(id=>cache.roster?.some(m=>m.id===Number(id)));
+  const keepPrevious=reusable&&(!fresh||(fresh.count<saved.count&&fresh.to<=saved.to&&fresh.from>=saved.from));
+  cache.verifiedWindow=keepPrevious?{...saved,retained:true}:fresh;
+ }
  set('sharedHQ',cache);
 }
 function ownerWindowActive(week){
@@ -1043,7 +1068,7 @@ function windowCaption(week){
  if(!ownerWindowActive(week))return '';
  const group=get('sharedHQ',null)?.verifiedWindow;
  if(group?.week!==week)return 'Waiting for two members with matching playtime readings.';
- return (group.from===week?'Week to date':'Partial week')+' · '+leaderDate(group.from)+' to '+leaderDate(group.to)+' · '+group.count+' members';
+ return (group.from===week?'Week to date':'Partial week')+' · '+leaderDate(group.from)+' to '+leaderDate(group.to)+' · '+group.count+' members'+(group.bounded?' · guaranteed seconds counted at unmatched boundaries':'')+(group.retained?' · last verified window':'');
 }
 function sharedPlayPoints(id,start){
 if(typeof module!=='undefined'&&module.exports)return null;
