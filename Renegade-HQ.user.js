@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.163
+// @version      1.0.164
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.163', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.164', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -1251,15 +1251,15 @@ function memberStock103(stock,log,now,mission,ownerId){
  }
  return result;
 }
- // Deliberately locked on owner main. Both client and Worker must be released for members.
- const memberRelease103=false;
+ // The Worker independently verifies the pilot identity and faction membership.
+ const pilotPlayerId=3781007;
  let reader=null,readerEpoch=0,readerToken='',readerId=0;
  function clearReader(){
   if(expire119)clearTimeout(expire119);expire119=0;
   if(poll118)clearInterval(poll118);readerEpoch++;reader?.remove();reader=null;readerToken='';readerId=0;
  }
  function canRead(){
-  return memberRelease103&&!nativeFailed&&report?.id!==HQ_OWNER&&id(report?.id)&&report.faction===FACTION&&
+  return !nativeFailed&&id(report?.id)&&report.id!==HQ_OWNER&&report.faction===FACTION&&
    get('key','')&&reportKey===get('key','')&&get('hqToken','')&&location.pathname==='/factions.php'&&
    /(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage()&&isHQFactionPage(location.pathname,location.search,document);
  }
@@ -1268,7 +1268,7 @@ function memberStock103(stock,log,now,mission,ownerId){
  function restore118(){
   const c=get('armoryShared118',null);
   if(c?.actor===readerId&&c.faction===FACTION&&fresh(c,1440)&&Array.isArray(c.mine)&&Array.isArray(c.labels)){
-   readerData={at:0,mine:c.mine,labels:c.labels,borrowed:[],available:[],all:[],leader:false,claims:readerData?.claims||[],rev:readerData?.rev};
+   readerData={at:0,bonuses:c.bonuses||[],mine:c.mine,labels:c.labels,borrowed:Array.isArray(c.borrowed)?c.borrowed:[],available:[],all:[],leader:false,claims:readerData?.claims||[],rev:readerData?.rev};
   }
  }
  function style118(){
@@ -1287,6 +1287,52 @@ function memberStock103(stock,log,now,mission,ownerId){
     #faction-armoury li.rhq104-up{box-shadow:inset 4px 0 #54d588}
     #faction-armoury .item-list>li.rhq104-item{height:auto!important}
     `;return style;
+ }
+ let rosterLookup=null,rosterRetryAt=0;
+ function memberOwnerNames(){
+  const saved=get('armoryOwnerRoster',null);
+  const names=new Map(saved?.actor===readerId&&saved.faction===FACTION?saved.rows:[]);
+  const shared=get('sharedHQ',null);
+  if(shared?.owner===readerId)for(const m of shared.roster||[])if(id(m.id)&&m.name)names.set(m.id,m.name);
+  if(report.name)names.set(readerId,report.name);
+  return names;
+ }
+ async function refreshOwnerNames(owner){
+  const actor=readerId,key=get('key',''),epoch=readerEpoch,now=stamp();
+  const cache=get('armoryOwnerRoster',null);
+  if(!id(owner)||!canRead()||document.hidden||rosterLookup||now<rosterRetryAt||
+   (cache?.actor===actor&&cache.faction===FACTION&&now-cache.at<DAY))return;
+  rosterLookup=true;
+  try{
+   const result=await api('/v2/faction/'+FACTION+'/members',key);
+   if(epoch!==readerEpoch||actor!==readerId||key!==get('key','')||!canRead())return;
+   const rows=(result?.members||[]).filter(m=>id(m?.id)&&typeof m.name==='string'&&m.name.trim()).map(m=>[m.id,m.name.trim()]);
+   if(!rows.some(([member])=>member===actor))throw Error('Roster unavailable');
+   set('armoryOwnerRoster',{actor,faction:FACTION,at:now,rows});
+   showReader111();
+  }catch{rosterRetryAt=stamp()+5*minute}finally{rosterLookup=null}
+ }
+ function ownerLabel134(owner,who,names,preview=false){
+  if(owner==='Faction')return 'Faction owned';
+  if(owner===who)return 'Yours';
+  if(!preview&&(!names.has(owner)||get('armoryOwnerRoster',null)?.at<stamp()-DAY))void refreshOwnerNames(owner);
+  return names.get(owner)||'Player owned';
+ }
+ let locatedPilotItem=null;
+ function nativePerks137(x,detail){
+  if(detail?.uid!==x.uid||detail.base!==x.base||!Array.isArray(detail.perks))return [];
+  const lines=detail.perks.filter(p=>typeof p?.name==='string'&&p.name.trim()).map(p=>
+   p.name.trim()+(Number.isFinite(p.value)?' '+p.value+(/^disarm$/i.test(p.name.trim())?'T':'%'):''));
+  if(!lines.length)return [];
+  const normalize=text=>text.replace(/\s+/g,'').toLowerCase();
+  const existing=normalize([...x.row.children].filter(n=>!n.hasAttribute('data-rhq104')).map(n=>n.textContent).join(' '));
+  return [...new Set(lines)].filter(line=>!existing.includes(normalize(line)));
+ }
+ function appendNativePerks137(node,lines){
+  if(!lines.length)return;
+  const group=el('div');group.style.cssText='flex:0 0 100%;color:#ffd087;font-weight:600';
+  for(const line of lines)group.append(el('div',line));
+  node.append(group);
  }
  function custodyIndex(rows){
   const byUid=new Map();
@@ -1325,40 +1371,47 @@ function memberStock103(stock,log,now,mission,ownerId){
  }
  function paint118(){
   const d=nativeRows();
-  if(!d||!readerData||readerId!==report.id||!canRead()){release104();return}
+  if(!d||!canRead()||readerId!==report.id){release104();return}
   if(inlineList!==d.list){
    release104();inlineList=d.list;
    bar104=el('div');bar104.dataset.rhq104='bar';
   }
   if(bar104.nextElementSibling!==inlineList)inlineList.before(bar104);
-  const live=fresh(readerData,5);
-  if(!live)hide104=false;
+  const live=Boolean(fresh(readerData,5));
+  const availableOnly=get('armoryAvailableOnly',null)?.actor===readerId;
   const due=new Set(live?readerData.borrowed.filter(r=>r.request&&fresh(r,5)).map(r=>r.uid+':'+r.base):[]);
   bar104.replaceChildren(style118());
   function toggle(title,on,fn){
    const b=el('button',title);b.type='button';b.setAttribute('aria-pressed',String(on));
-   b.onclick=e=>{e.stopPropagation();if(b.isConnected&&canRead()&&readerId===report.id&&!readerBusy)fn()};
+   b.onclick=e=>{e.stopPropagation();if(b.isConnected&&canRead()&&readerId===report.id)fn()};
    bar104.append(b);
   }
-  if(live){
-   toggle(hide104?'Show all':'Available only',hide104,()=>{hide104=!hide104;paint118()});
-   toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
+  toggle(availableOnly?'Show all':'Available only',availableOnly,()=>{set('armoryAvailableOnly',availableOnly?null:{actor:readerId});paint118()});
+  toggle(missionUse?'Missions on':'Missions off',missionUse,()=>{missionUse=!missionUse;paint118();load111()});
+  toggle('Compare gear',false,()=>{previewTab111='Upgrades';reader.open=true;showReader111();reader.scrollIntoView?.({block:'start'})});
+  if(!live)bar104.append(el('small','Showing all gear until availability refreshes.'));
+  const names=memberOwnerNames();
+  const details=new Map();
+  for(const item of [...(readerData?.mine||[]),...(readerData?.borrowed||[]),...(readerData?.available||[])]){
+   if(item.detail)details.set(item.uid,item.detail);
   }
+  for(const detail of readerData?.bonuses||[])details.set(detail.uid,detail);
   const custody=custodyIndex([...(readerData?.all||[]),...(readerData?.mine||[]),
    ...(readerData?.available||[]).map(item=>({...item,holder:'In armory'})),
    ...(readerData?.borrowed||[]).map(item=>({...item,holder:(report.name||'You')+' ['+readerId+']'}))]);
-  const labels=new Map((readerData.labels||[]).map(r=>[r.uid,r]));
+  const labels=new Map((readerData?.labels||[]).map(r=>[r.uid,r]));
   for(const [row,node] of extras104)if(!d.items.some(x=>x.row===row)){
    node.remove();extras104.delete(row);row.classList.remove('rhq104-item','rhq104-hide');
   }
   for(const x of d.items){
    const row=x.row,r=labels.get(x.uid);
    const match=r&&r.base===x.base,ok=live&&match&&x.state==='in'&&openPolicy(policyFor(x),missionUse);
-   row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',hide104&&!ok&&!due.has(x.uid+':'+x.base));
+   row.classList.add('rhq104-item');row.classList.toggle('rhq104-hide',live&&availableOnly&&!ok&&!due.has(x.uid+':'+x.base)&&!(locatedPilotItem?.uid===x.uid&&locatedPilotItem.base===x.base));
    let node=extras104.get(row);
    if(!node){node=el('div');node.dataset.rhq104='row';extras104.set(row,node)}
    if(node.parentElement!==row)row.append(node);
    node.replaceChildren();
+   appendNativePerks137(node,nativePerks137(x,details.get(x.uid)||info[x.uid]));
    if(due.has(x.uid+':'+x.base)){
     const alert=el('strong','Return requested · return in Torn');
     alert.style.color='#ffb3bc';node.append(alert);appendCustody(node,custodyLabel(x,custody));continue;
@@ -1366,7 +1419,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(!match)continue;
    const status=el('strong',(!live?'Last seen · ':'')+(r.request?(live?(custodyLabel(x,custody)==='In armory'?'Confirming return':'Return requested'):'Restricted'):policies[r.policy]));
    status.style.color=!live?'#bbb':r.request||!r.policy?'#ffaabb':r.policy===1?'#ffd087':'#76e3aa';
-   const own=el('small',r.owner==='Faction'?' · Faction owned':r.owner===readerId?' · Yours':' · Player #'+r.owner);
+   const own=el('small',' · '+ownerLabel134(r.owner,readerId,names));
    own.style.color=r.owner==='Faction'?'#ccc':'#d1c5ee';node.append(status,own);appendCustody(node,custodyLabel(x,custody));
    const mine=live&&r.owner===readerId&&!r.request&&readerData.mine.find(y=>y.uid===x.uid&&y.base===x.base&&y.owner===readerId&&!y.request&&fresh(y,5));
    if(mine){
@@ -1387,6 +1440,21 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
  }
 
+ function requestMemberReturn(record,item,borrower){
+  const actor=readerId,token=readerToken,session=generation;
+  const valid=()=>canRead()&&session===generation&&actor===report.id&&actor===readerId&&record.owner===actor&&token===get('hqToken','');
+  const url=HQ_URL.replace('/beta/report','/beta/armory-111')+'?sync=164'+(missionUse?'&mission=1':'');
+  return sendMyReturn(record,item,borrower,url,valid,showReader111,result=>{
+   if(readerData?.rev>result.rev)return;
+   const update=rows=>rows.map(row=>row.uid===record.uid&&row.base===record.base&&row.owner===actor&&row.version===record.version?
+    {...row,request:true,policy:0,version:result.rev}:row);
+   const cache=get('armoryShared118',null);
+   if(cache?.actor===actor&&cache.faction===FACTION&&Array.isArray(cache.mine))set('armoryShared118',{...cache,mine:update(cache.mine)});
+   if(fresh(result,5))readerData=result;
+   else if(readerData)readerData={...readerData,rev:result.rev,mine:update(readerData.mine)};
+   readerMsg='';showConfirmedReturns(result);observeMissionLoans(result);
+  });
+ }
  function showReader111(){
   if(!reader||!canRead()||readerId!==report.id||readerToken!==get('hqToken',''))return;
   paint118();const b=reader.lastElementChild;b.replaceChildren();
@@ -1395,16 +1463,46 @@ function memberStock103(stock,log,now,mission,ownerId){
   if(reader.children[0].textContent!==caption)reader.children[0].textContent=caption;
   reader.children[1].hidden=!!readerData&&fresh(readerData,5)&&!readerMsg;
   if(readerMsg)b.append(el('small',readerMsg));
+  if(!readerData&&Object.keys(returnLedger().items).length)readerData={at:0,mine:[],labels:[],borrowed:[],available:[],all:[],claims:[]};
   if(!readerData){if(!readerMsg)b.append(el('small','Loading shared gear…'));return}
   if(diagnostic)b.append(el('small','Comparison paused. Refresh and try again.'));
-  if(readerData.claims?.length&&!readerData.leader)b.append(el('small',readerData.claims.length===1?'1 deposit awaiting review':readerData.claims.length+' deposits awaiting review'));
+  if(readerData.claims?.length&&!readerData.leader)b.append(el('small',readerData.claims.length===1?'Checking 1 deposit':readerData.claims.length+' deposits being checked'));
   if(!fresh(readerData,5)){
    if(!readerMsg)b.append(el('small',readerData.mine.length?'Last seen · checking shared gear':'Waiting for the next shared refresh.'));
-   for(const x of readerData.mine)compact120(gearCard114(b,x,x.cat,true),x,false,x);
+   const loans=el('button',previewTab111==='Borrowed'?'My Gear':'Borrowed');loans.type='button';
+   loans.onclick=()=>{if(canRead()&&readerId===report.id){previewTab111=previewTab111==='Borrowed'?'My Gear':'Borrowed';showReader111()}};
+   b.append(loans);
+   if(previewTab111==='Upgrades'){const mine=el('button','My Gear');mine.type='button';mine.onclick=()=>{previewTab111='My Gear';showReader111()};b.append(mine)}
+   if(previewTab111==='Borrowed'){borrowedGear135(b,readerData.borrowed,readerId,memberOwnerNames(),false,false);return}
+   if(previewTab111==='Upgrades')previousUpgrades(b);
+   if(previewTab111==='My Gear')spareSuggestion(b);
+   for(const x of returnedCards(readerData.mine)){
+    const card=gearCard114(b,x,x.cat,false,'mine');
+    compact120(card,x,false,x);
+    myReturnControl(card,x,x,readerId,requestMemberReturn);
+   }
   }
   else board111(b,readerData,readerId,false);
  }
- async function load111(items){
+ function returnedCards(rows){
+  const current=new Map(rows.map(r=>[r.uid,r]));
+  for(const item of Object.values(returnLedger().items)){
+   const old=current.get(item.uid);
+   if(old&&(old.base!==item.base||old.version>item.version||old.at>=item.at&&old.holder!=='In armory'))continue;
+   current.set(item.uid,{...old,...item,detail:item.detail||old?.detail,owner:report.id,request:false,holder:'In armory',confirmedReturn:true});
+  }
+  return [...current.values()];
+ }
+ function applyMemberGear(data){
+  if(readerData?.rev>data.rev)return;
+  const changed=showConfirmedReturns(data);
+  observeMissionLoans(data);
+  if(changed&&readerData&&canRead())showReader111();
+  if(reader?.isConnected&&canRead()&&!readerBusy&&(readerData?.rev!==data.rev||readerData?.at!==data.at||
+    ['mine','borrowed'].some(key=>JSON.stringify(readerData?.[key])!==JSON.stringify(data[key]))))
+   return load111(undefined,true,data);
+ }
+ async function load111(items,useWarm=false,received=null){
   if(!reader||!canRead()||readerId!==report.id||readerToken!==get('hqToken',''))return;
   if(items&&items.some(x=>x.action!=='deposit')&&!fresh(readerData,5))return;
   if(items?.some(x=>x.action==='deposit'&&x.owner!=='Faction'&&x.owner!==readerId))return;
@@ -1417,14 +1515,16 @@ function memberStock103(stock,log,now,mission,ownerId){
   }
   const seq=++readerEpoch,actor=readerId,t=readerToken;
   const valid=()=>seq===readerEpoch&&canRead()&&actor===report.id&&get('hqToken','')===t;
+  const requestedMission=missionUse;
   readerBusy=true;refresh111=stamp()+minute;
   try{
-   const url=HQ_URL.replace('/beta/report','/beta/armory-111')+(missionUse?'?mission=1':'');
+   const url=HQ_URL.replace('/beta/report','/beta/armory-111')+'?sync=164'+(missionUse?'&mission=1':'');
    const deposit=items?.every(x=>x.action==='deposit');
    const rev=!items?null:readerData?.rev??(await hqRequest('GET',t,undefined,url)).rev;
    if(!valid())return;
    let data;
-   try{data=await hqRequest(items?'POST':'GET',t,items?{op:'marks',items,rev}:undefined,url)}
+   if(items){sharedGearRevision++;del('armoryWorker140')}
+   try{data=(!items&&received)||(!items&&useWarm&&cachedArmory(t,url))||await hqRequest(items?'POST':'GET',t,items?{op:'marks',items,rev}:undefined,url)}
    catch(err){
     // A background snapshot may advance the revision while Torn confirms the deposit.
     // Never replay an edit or overwrite another depositor's claim.
@@ -1436,9 +1536,10 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(!valid())return;
    if(!['available','mine','borrowed','labels','claims'].every(k=>Array.isArray(data[k]))||data.leader&&!Array.isArray(data.all)||
       !Number.isSafeInteger(data.rev))throw Error('Invalid shared gear');
-   readerData=data;readerMsg='';
+   if(readerData?.rev>data.rev)return;
+   showConfirmedReturns(data);readerData=data;readerMsg='';observeMissionLoans(data);if(fresh(data,5))setTimeout(findMissionTarget,0);
    if(fresh(data,5)){
-    try{set('armoryShared118',{actor,faction:FACTION,at:data.at,mine:data.mine,labels:data.labels||[]})}catch{}
+    try{set('armoryShared118',{actor,faction:FACTION,at:data.at,bonuses:data.bonuses||[],mine:data.mine,borrowed:data.borrowed,labels:data.labels||[]})}catch{}
    }else{
     // Keep last-known labels and contributions for display only.
     restore118();
@@ -1457,7 +1558,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    if(/^HTTP (401|403|404)$/.test(err.message)){readerData=null;queued118=[];del('armoryShared118');release104()}
    else if(readerData)readerData={...readerData,at:0,available:[],leader:false,all:[]};
    readerMsg=items?(err.message==='HTTP 409'?'Gear changed. Refresh and review.':'Changes unconfirmed. Refresh and review.'):'Shared gear unavailable. Tap refresh to retry.'}}
-  finally{if(seq===readerEpoch){readerBusy=false;showReader111();if(valid()&&queued118.length)load111(queued118.shift())}}
+  finally{if(seq===readerEpoch){readerBusy=false;showReader111();if(valid()){if(queued118.length)load111(queued118.shift());else if(requestedMission!==missionUse)load111()}}}
  }
  function syncReader(){
   if(reader&&(readerToken!==get('hqToken','')||readerId!==report?.id||!canRead()||!panel))reset();
@@ -1473,7 +1574,7 @@ function memberStock103(stock,log,now,mission,ownerId){
    restore118();showReader111();reader.ontoggle=()=>{if(reader?.open&&readerData)showReader111()};
   }
   if(reader.parentElement!==panel)panel.append(reader);
-  if(!document.hidden&&stamp()>=refresh111&&!pending)load111();
+  if(!document.hidden&&stamp()>=refresh111&&!pending)load111(undefined,true);
  }
  // Visible faction news identifies a model and a member, never a particular copy.
  const news104=new Map();
@@ -1987,7 +2088,7 @@ function memberStock103(stock,log,now,mission,ownerId){
     const locationLabel=locationText;
     const selected=picks104.has(uid),signature=JSON.stringify([locationLabel,uid,x.base,x.name,title,manage104,selected,x.state,x.who,can,news104.size,selected&&!manage104?[newsVersion,newsStatus]:0]);
     if(!force&&extra.dataset.key===signature)continue;
-    extra.replaceChildren();extra.dataset.key=signature;
+    extra.replaceChildren();extra.dataset.key=signature;appendNativePerks137(extra,nativePerks137(x,info[uid]));
     const pick=()=>{if(!allowed()||!row.isConnected||!nativeRows()?.items.some(y=>y.row===row&&y.uid===uid&&y.base===x.base))return;if(selected)picks104.delete(uid);else{if(!manage104)picks104.clear();picks104.add(uid)}feedback104='';paint104(true)};
     if(manage104){
      const c=control104(extra,selected?'☑':'☐',pick,selected);c.setAttribute('role','checkbox');c.setAttribute('aria-checked',String(selected));c.setAttribute('aria-label','HQ select '+label(x));
@@ -2028,42 +2129,6 @@ function memberStock103(stock,log,now,mission,ownerId){
  }
  const autoOn=()=>get('armoryAuto103',true)===true;
  const active=()=>allowed()&&(root?.open||inlineList)&&!demo&&!document.hidden&&autoOn()&&paused===null&&!!get('hqToken','');
- let nextLoanCheck=0;
- async function refreshChangedLoans(data){
-  if(!active()||pending||loading||autoBusy||busy104||readingNews||stamp()<nextLoanCheck)return;
-  const native=nativeRows(),changed=changedLoanRows(native,data.stock);
-  // After a confirmed return, also watch for a quick re-loan while HQ is open.
-  const recent=categories.flatMap(cat=>(data.stock?.[cat]||[]).filter(row=>{
-   const mark=data.marks?.[row.uid];
-   return row.holder==='In armory'&&mark?.base===row.base&&id(mark.owner)&&
-    mark.returnedAt>stamp()-10*minute&&!mark.request;
-  }).map(row=>({...row,cat})));
-  if(!changed.length&&!recent.length)return;
-  const cat=changed.length?native.cat:recent[Math.floor(stamp()/30000)%recent.length].cat;
-  const session=generation,actor=report.id,key=reportKey,token=get('hqToken','');
-  const valid=()=>active()&&session===generation&&actor===report.id&&key===reportKey&&token===get('hqToken','');
-  nextLoanCheck=stamp()+30000;autoBusy=true;
-  try{
-   const first=await apiAt('/v2/faction/inventory?cat='+cat+'&limit=100&offset=0',key,0);
-   const at=first.inventory_timestamp*1000;
-   if(!valid()||!Array.isArray(first.inventory)||!fresh({at},5))return;
-   const targets=changed.filter(x=>data.stock[cat].some(r=>r.uid===x.uid&&at>r.at));
-   const firstRows=custodyIndex(inventory([first],false,cat).rows);
-   for(const row of recent.filter(x=>x.cat===cat&&x.at<at)){
-    const hit=firstRows.get(row.uid);
-    if(hit?.base===row.base&&/ \[\d+\]$/.test(hit.holder))
-     targets.push({...row,who:hit.holder.replace(/ \[\d+\]$/,'')});
-   }
-   if(!targets.length)return;
-   await read(false,true,false,false,false,null,{cat,first});
-   if(!valid()||diagnostic||!factionEvidence())return;
-   const stock=snapshot(),confirmed=custodyIndex(stock[cat]);
-   if(targets.some(x=>{
-    const row=confirmed.get(x.uid);
-    return row?.base===x.base&&data.stock[cat].some(old=>old.uid===x.uid&&row.at>old.at)&&row.holder.replace(/\s+\[\d+\]$/,'').toLowerCase()===x.who.toLowerCase();
-   }))await exchange('stock',{stock});
-  }finally{autoBusy=false}
- }
  async function maintain(){
   if(!active()||pending||loading||autoBusy||readingNews||stamp()<nextAuto)return;
   const e=epoch,g=generation,k=reportKey;
@@ -2245,14 +2310,15 @@ function view111(stock,marks,actor,mission,now,leader=false){
   clearMarker();
   const actor=report.id,seen=new Set(),sub=cat==='armor'?'armour':'weapons';
   const valid=()=>!ocCombatPage()&&report?.id===actor&&!demo&&!memberPreview&&!document.hidden&&categories.includes(cat)&&
-   (mode==='inbox'?(allowed()&&root)&&returnInbox?.actor===actor&&returnInbox.rows.some(y=>y.uid===x.uid&&y.base===x.base&&y.cat===cat&&y.version===x.version):
+   (mode==='inbox'?(allowed()&&root||canRead()&&readerId===report.id&&reader)&&returnInbox?.actor===actor&&returnInbox.rows.some(y=>y.uid===x.uid&&y.base===x.base&&y.cat===cat&&y.version===x.version):
     mode==='upgrade'?!!upgrade104({...x,cat,state:'in'}):
-    mode==='borrowed'?allowed()&&ownerLoans?.borrowed.some(y=>y.uid===x.uid&&y.base===x.base&&y.cat===cat):
+    mode==='borrowed'?(allowed()?ownerLoans:canRead()&&readerId===actor?readerData:null)?.borrowed.some(y=>y.uid===x.uid&&y.base===x.base&&y.cat===cat):
     mode==='return'?canRead()&&readerId===actor&&fresh(readerData,5)&&readerData.borrowed.some(y=>y.uid===x.uid&&y.base===x.base&&y.request&&fresh(y,5)):
     allowed()?localBook()[x.uid]?.owner===actor&&localBook()[x.uid]?.base===x.base:
     canRead()&&readerId===actor&&readerData?.mine.some(y=>y.uid===x.uid&&y.base===x.base));
   if(!valid())return;
-  if(hide104){hide104=false;canRead()?paint118():paint104(true)}
+  if(mode==='mine'&&canRead())previewTab111='My Gear';
+  if(canRead()){locatedPilotItem=x;paint118()}else if(hide104){hide104=false;paint104(true)}
   if(msg?.startsWith('Could not locate this exact item'))msg='';
   const hint=pages114.get(x.uid);
   let switching=false,switched=false,hops=0,route=location.hash,timer,marked,outline,previous='',tries=0;
@@ -2267,7 +2333,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const inputs=['pointerdown','touchstart','wheel','keydown'];
   const release=()=>{manual=true;for(const type of inputs)document.removeEventListener(type,release,true)};
   const unmark=()=>{if(marked)marked.style.outline=outline;marked=null};
-  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{}};
+  const stop=()=>{release();finish();clearTimeout(timer);unmark();clearMarker=()=>{};if(locatedPilotItem===x){locatedPilotItem=null;if(canRead())paint118()}};
   const middle=row=>{const rect=row.getBoundingClientRect();return rect.top+rect.height/2};
   function focusRow(row){
    if(!expires){
@@ -2300,6 +2366,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
     const until=stamp()+30000;
     let polls=0;
     clearMarker=stop;
+    if(canRead()){locatedPilotItem=x;paint118()}
     function follow(){
      if(!valid()||stamp()>until||++polls>100)return stop();
      const live=nativeRows();
@@ -2656,7 +2723,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
   const local=changedLoanRows(native,{[item?.cat]:item?[item]:[]}).find(row=>row.uid===item.uid);
   const line=el('span',local?'With '+local.who+' · syncing':item?.confirmedReturn?'Available in armory':(known&&!current?'Last seen · ':'')+text+(requested?' · Return requested':''));
   line.className='rhq-holder';if(line.dataset)line.dataset.location=line.textContent;
-  if(!local&&available&&inside)line.className+=' rhq-available';
+  if(!local&&(available||item?.confirmedReturn)&&inside)line.className+=' rhq-available';
   const head=a.firstElementChild;
   if(head.tagName==='BUTTON')head.lastElementChild.before(line);else head.append(line);
  }
@@ -2808,7 +2875,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
    return !loan.dismissed&&now-loan.since>=DAY;
   });
   const previewId=previewCopy||previous?.dataset.previewLoan;
-  const trial=previewId&&actor===HQ_OWNER&&rows.find(row=>[row.cat,row.base,row.uid,row.missionSince].join('/')===previewId);
+  const trial=previewId&&[HQ_OWNER,pilotPlayerId].includes(actor)&&rows.find(row=>[row.cat,row.base,row.uid,row.missionSince].join('/')===previewId);
   const requested=requestedRows.find(x=>!requests[x.cat+'/'+x.base+'/'+x.uid].dismissed);
   const due=requested||overdue||trial,testing=!!due&&!requested&&due!==overdue;
   if(!due||document.hidden||ocCombatPage()){previous?.remove();return}
@@ -2946,13 +3013,13 @@ function view111(stock,marks,actor,mission,now,leader=false){
    }
    if(missionCopy){
     a.firstElementChild.dataset.missionCopy=x.uid;
-    if(who===HQ_OWNER&&Number.isSafeInteger(x.missionSince)&&x.missionSince>0&&x.missionSince<=stamp()&&stamp()-x.missionSince<DAY){
+    if([HQ_OWNER,pilotPlayerId].includes(who)&&Number.isSafeInteger(x.missionSince)&&x.missionSince>0&&x.missionSince<=stamp()&&stamp()-x.missionSince<DAY){
      const test=el('button','Test return reminder');test.type='button';
-     test.onclick=()=>{if(allowed()&&report.id===who&&test.isConnected)observeMissionLoans(ownerLoans,[x.cat,x.base,x.uid,x.missionSince].join('/'))};
+     test.onclick=()=>{if((allowed()||canRead())&&report.id===who&&test.isConnected)observeMissionLoans(allowed()?ownerLoans:readerData,[x.cat,x.base,x.uid,x.missionSince].join('/'))};
      a.append(test);
     }
    }
-   const owner=x.owner==='Faction'?'Faction owned':names.get(x.owner)||'Player owned';
+   const owner=x.owner?ownerLabel134(x.owner,who,names,preview):'Owner unknown';
    a.append(el('small',(live?'':'Last seen · ')+owner+(x.request?' · Return requested':'')));
   }
  }
@@ -2974,14 +3041,14 @@ function view111(stock,marks,actor,mission,now,leader=false){
   }
  }
  function board111(p,data,who,preview){
-  const names=preview?roster104():new Map([[who,report.name||'Me']]),title=x=>x.owner==='Faction'?'Faction owned':names.get(x.owner)||'Player #'+x.owner;
-  const tabs={Upgrades:data.available,'My Gear':data.mine};
+  const names=preview?roster104():memberOwnerNames(),title=x=>ownerLabel134(x.owner,who,names,preview);
+  const tabs={Upgrades:data.available,'My Gear':preview?data.mine:returnedCards(data.mine),'Borrowed':data.borrowed};
   if(data.leader)tabs['Manage']=data.all;
   if(!tabs[previewTab111])previewTab111='Upgrades';
   const redraw=()=>preview?draw():showReader111();
   const add=(host,t,fn,on=false)=>{const b=el('button',t);b.type='button';b.setAttribute('aria-pressed',String(on));b.onclick=()=>{if(b.isConnected&&(preview?allowed()&&memberPreview:canRead()&&readerId===who&&readerData===data))fn()};host.append(b)};
   const due=data.borrowed.filter(r=>r.request&&fresh(r,5));
-  for(const x of due){
+  for(const x of previewTab111==='Borrowed'?[]:due){
    if(preview){
     const notice=gearCard114(p,x,x.cat,true);
     notice.append(el('strong','Return requested · return in Torn when finished.'));continue;
@@ -3000,10 +3067,17 @@ function view111(stock,marks,actor,mission,now,leader=false){
    add(box,'Reject',()=>act('reject'));
   }
   for(const tab of Object.keys(tabs))add(p,tab,()=>{previewTab111=tab;previewFilter111='';redraw()},tab===previewTab111);
+  if(previewTab111==='Borrowed'){borrowedGear135(p,data.borrowed,who,names,preview,true);return}
   if(previewTab111==='Upgrades'){
    if(preview&&!fresh(equipped,5))p.append(el('small','Compare your gear in Upgrades first. Preview uses your local equipment.'));
    if(!preview)add(p,pending?'Comparing…':'Compare my gear',async()=>{if(!pending){await read(true);showReader111()}});
-   if(!fresh(equipped,5)||equipped.incomplete)return;
+   if(!preview)scheduleComparison();
+   if(!personalCurrent()){
+    if(!preview){previousUpgrades(p);const why=incompleteGearMessage();if(why)p.append(el('small',why))}
+    return;
+   }
+   const mismatch=gearMismatch();
+   if(mismatch){p.append(el('small',mismatchMessage(mismatch)));return}
    const prefs=el('details');prefs.append(el('summary','Comparison settings'));p.append(prefs);
    add(prefs,missionUse?'Mission use on':'Mission use off',()=>{missionUse=!missionUse;preview?draw():load111()},missionUse);
    const bonuses=el('select');bonuses.setAttribute('aria-label','Preferred bonus');
@@ -3018,18 +3092,18 @@ function view111(stock,marks,actor,mission,now,leader=false){
    const claims=(data.claims||[]).filter(x=>x.by===who&&x.owner===who&&!data.mine.some(r=>r.uid===x.uid));
    for(const x of claims){
     const item=data.labels?.find(r=>r.uid===x.uid&&r.base===x.base);
-    card(p,item?.name||'Item #'+x.uid).append(el('small','Deposit awaiting review · '+policies[x.policy]));
+    card(p,item?.name||'Item #'+x.uid).append(el('small','Checking deposit · '+policies[x.policy]));
    }
-   if(!claims.length&&!data.mine.length)p.append(el('small','No personal gear in this snapshot.'));
+   if(!claims.length&&!tabs['My Gear'].length)p.append(el('small','No personal gear in this snapshot.'));
   }
   function show(limit=15){
    list.replaceChildren();let n=0;
    if(previewTab111==='Manage'&&!previewFilter111.trim())return;
    for(const x of tabs[previewTab111]){
-    if(!fresh(x,5)||!label(x).toLowerCase().includes(previewFilter111.trim().toLowerCase()))continue;
+    if(previewTab111!=='My Gear'&&!x.confirmedReturn&&!fresh(x,5)||!label(x).toLowerCase().includes(previewFilter111.trim().toLowerCase()))continue;
     if(++n>limit)break;
     const a=previewTab111==='My Gear'?gearCard114(list,x,x.cat,preview):card(list,label(x));
-    if(previewTab111==='My Gear')compact120(a,x,true,x);
+    if(previewTab111==='My Gear')compact120(a,x,fresh(x,5),x);
     else a.append(el('div',(x.request?'Return requested':x.owner?policies[x.policy]:'Unassigned')+' · '+(x.owner?title(x):'Review')+(x.holder?' · '+x.holder:'')));
     if(previewTab111==='My Gear'||previewTab111==='Manage'){
      const edit=(policy,request=false,owner=x.owner)=>{
@@ -3044,7 +3118,8 @@ function view111(stock,marks,actor,mission,now,leader=false){
       }
       if(x.owner){
        if(previewTab111==='Manage')policies.forEach((t,i)=>add(a,t,()=>edit(i),x.policy===i));
-       if(x.holder&&x.holder!=='Unknown'&&x.holder!=='In armory'&&!x.holder.endsWith(' ['+x.owner+']'))add(a,'Request return',()=>edit(0,true));
+       if(!preview&&previewTab111==='My Gear')myReturnControl(a,x,x,who,requestMemberReturn);
+       else if(x.holder&&x.holder!=='Unknown'&&x.holder!=='In armory'&&!x.holder.endsWith(' ['+x.owner+']'))add(a,'Request return',()=>edit(0,true));
       }
      }else add(a,'Clear return flag',()=>edit(0));
     }
@@ -3171,37 +3246,6 @@ function view111(stock,marks,actor,mission,now,leader=false){
   if(fromCache||!factionEvidence())throw Error('Scan first');
   return stock102(Object.fromEntries(categories.map(c=>[c,loaded[c].rows.map(x=>({...x,detail:info[x.uid]}))])),stamp());
  }
- let nextReturnProbe=0,returnCategory=0;
- async function checkPendingReturn(data){
-  if(!backgroundAccount()||document.hidden||ocCombatPage()||stamp()<nextReturnProbe)return;
-  const pendingCats=categories.filter(cat=>data.stock?.[cat]?.some(x=>data.marks?.[x.uid]?.request&&id(data.marks[x.uid].owner)));
-  if(!pendingCats.length)return;
-  const cat=pendingCats[returnCategory++%pendingCats.length],token=get('hqToken',''),key=reportKey,session=generation;
-  const valid=()=>session===generation&&backgroundAccount()&&token===get('hqToken','')&&key===reportKey;
-  nextReturnProbe=stamp()+minute;
-  let offset=0;
-  while(valid()&&offset<=9900){
-   const page=await apiAt('/v2/faction/inventory?cat='+cat+'&limit=100&offset='+offset,key,offset);
-   if(!valid()||!Array.isArray(page.inventory))return;
-   const at=page.inventory_timestamp*1000;
-   if(!Number.isSafeInteger(at)||!fresh({at},5))return;
-   const changes=[];
-   for(const row of inventory([page],false,cat).rows){
-    const mark=data.marks?.[row.uid];
-    if(id(mark?.owner)&&mark.request&&mark.base===row.base&&row.holder==='In armory'&&at>mark.at)
-     changes.push({uid:row.uid,base:row.base,version:mark.version});
-   }
-   if(changes.length){
-    const result=await hqRequest('POST',token,{op:'confirmReturns',cat,at,items:changes,rev:data.rev},HQ_URL.replace('/beta/report','/owner/armory'));
-    if(valid()){sharedGearRevision++;del('armoryWorker140');await applySharedGear(result)}
-    return;
-   }
-   const next=page._metadata?.links?.next;
-   const after=next?Number(new URL(next,'https://api.torn.com').searchParams.get('offset')):next===undefined&&page.inventory.length===100?offset+100:0;
-   if(!Number.isSafeInteger(after)||after<=offset)return;
-   offset=after;
-  }
- }
  // Keep the owner's confirmed item locations available on the next Torn page.
  function returnLedger(){
   const actor=report.id;
@@ -3272,14 +3316,14 @@ function view111(stock,marks,actor,mission,now,leader=false){
   return dirty;
  }
  async function applySharedGear(data){
+  if(report?.id!==HQ_OWNER)return applyMemberGear(data);
   if(shared?.rev>data.rev||ownerLoans?.rev>data.rev)return;
   const returnsChanged=showConfirmedReturns(data);
   if(allowed()&&!demo&&!pending&&!loading&&(!shared||data.rev>shared.rev||data.at>shared.stockAt))
    await exchange('read',{},data);
   else readOwnerLoans(data);
   if(returnsChanged&&allowed()&&root?.open&&view===1&&!demo&&!memberPreview)draw();
-  await checkPendingReturn(data);
-  await refreshChangedLoans(data);
+
  }
  async function exchange(op,change={},warm=null){
   if(!allowed()||demo||loading||pending)return;
@@ -3502,11 +3546,11 @@ function view111(stock,marks,actor,mission,now,leader=false){
  }
  let inFlight=null,partial={},diagnostic="",nextRequest=0,activeScan=false,paused=null,summary="",lastDraw=0,root,view=0,demo=false,mission=false,focus='',msg='',filter='',pending=false,epoch=0,loaded={},info={},equipped=null,selected=new Set(),preview=null;
  const key='armoryPractice95',allowed=()=>!nativeFailed&&report?.id===HQ_OWNER&&report.faction===FACTION&&get('key','')&&reportKey===get('key','')&&isHQLeader(HQ_OWNER)&&location.pathname==='/factions.php'&&/(?:^#\/?|[&?])tab=armou?ry(?:&|$)/i.test(location.hash)&&!ocCombatPage();
- function reset(){returnStatus.clear();returnInbox=null;nextReturnProbe=0;ownerLoans=null;clearTimeout(comparisonTimer);comparisonTimer=nextComparison=0;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
+ function reset(){locatedPilotItem=null;returnStatus.clear();returnInbox=null;ownerLoans=null;clearTimeout(comparisonTimer);comparisonTimer=nextComparison=0;pages114.clear();if(syncTimer111)clearTimeout(syncTimer111);syncTimer111=nextPolicy111=refresh111=as111=0;queued118=[];readerBusy=false;readerData=null;conflicts111=[];readerMsg=syncText111=previewFilter111='';sandbox111={};previewTab111='Upgrades';detach108();leads.clear();newsVersion=retryNews=0;newsStatus="";if(session104!==generation||report?.id!==HQ_OWNER||!get('key',''))news104.clear();release104();clearReader();document.removeEventListener('visibilitychange',scheduleDepositCheck);clearTimeout(depositTimer);depositTimer=nextAuto=nextDepositCheck=0;autoBusy=memberPreview=false;clearMarker();shared=null;loading=fromCache=missionUse=false;epoch++;paused=null;summary="";root?.remove();root=null;partial={};diagnostic="";loaded={};info={};equipped=null;pending=false;view=0;demo=mission=false;focus=msg=filter='';selected.clear();preview=null}
  const fresh=(s,min)=>s&&stamp()>=s.at&&stamp()-s.at<min*minute;
 
  function backgroundAccount(){
-  return !nativeFailed&&report?.id===HQ_OWNER&&isHQLeader(HQ_OWNER)&&autoOn()&&report.faction===FACTION&&
+  return !nativeFailed&&id(report?.id)&&(report.id!==HQ_OWNER||isHQLeader(HQ_OWNER)&&autoOn())&&report.faction===FACTION&&
    !!get('key','')&&reportKey===get('key','')&&!!get('hqToken','');
  }
  function warmPersonal(){
@@ -4011,7 +4055,7 @@ function view111(stock,marks,actor,mission,now,leader=false){
  function sync(){
   if(location.pathname==='/item.php'&&sessionStorage.getItem(missionTargetKey))findMissionTarget();
   warmPersonal();
-  if(memberRelease103)syncReader();
+  syncReader();
   try{watch104()}catch{news104.clear()}
   if(canRead()&&panel){deposit108();paint118();return}
   if(!panel||!allowed()||!isHQFactionPage(location.pathname,location.search,document)){detach108();if(root)reset();return}
@@ -4059,13 +4103,15 @@ async function warmSharedArmory(){
   document.getElementById('rhq-return-receipt')?.remove();
   document.getElementById('rhq-mission-return')?.remove();return;
  }
- const revision=sharedGearRevision,token=get('hqToken',''),actor=report.id,session=generation,url=HQ_URL.replace('/beta/report','/owner/armory');
- const cached=cachedArmory(token,url);
- if(cached){await hqArmory.applySharedGear(cached);return}
+ const revision=sharedGearRevision,token=get('hqToken',''),actor=report.id,session=generation,url=(actor===HQ_OWNER?HQ_URL.replace('/beta/report','/owner/armory'):HQ_URL.replace('/beta/report','/beta/armory-111'))+'?sync=164'+(hqArmory.missionEnabled()?'&mission=1':'');
+ const cached=get('armoryWorker140',null);
+ const reusable=cached?.actor===actor&&cached.url===url&&Number.isSafeInteger(cached.data?.rev)&&Date.now()>=cached.checked&&Date.now()-cached.checked<60000;
+
  try{
-  const data=await hqRequest('GET',token,undefined,url);
+  const reply=await hqRequest('GET',token,undefined,url+(reusable?'&since='+cached.data.rev:''));
+  const data=reply.unchanged&&reusable&&reply.rev===cached.data.rev?cached.data:reply;
   if(revision===sharedGearRevision&&session===generation&&hqArmory.backgroundAccount()&&report.id===actor&&get('hqToken','')===token&&Number.isSafeInteger(data?.rev)){
-   set('armoryWorker140',{actor,url,checked:Date.now(),data});await hqArmory.applySharedGear(data);
+   if(!reply.unchanged)set('armoryWorker140',{actor,url,checked:Date.now(),data});await hqArmory.applySharedGear(data);
   }
  }catch(error){
   if(session===generation&&actor===report?.id&&token===get('hqToken','')&&/^HTTP (401|403|404)$/.test(error.message))del('armoryWorker140');
@@ -4120,7 +4166,64 @@ else if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='tim
 u.searchParams.set('comment','RRR Performance Tracker');return u;
 }
 function api(path,key){return apiAt(path,key)}
-function apiAt(path,key,cursor){return new Promise((resolve,reject)=>{const u=checkedURL(path,cursor);u.searchParams.set('key',key);const timer=setTimeout(()=>reject(Error('Connection timed out')),25000);GM_xmlhttpRequest({method:'GET',url:u.href,timeout:20000,onload:r=>{clearTimeout(timer);try{if(r.status!==200)throw Error(/inventory|itemdetails|equipment/.test(path)?'HTTP '+Number(r.status):'API unavailable');const j=JSON.parse(r.responseText);if(j.error)throw Error('Torn API error '+j.error.code);resolve(j);}catch(e){reject(e);}},onerror:()=>{clearTimeout(timer);reject(Error('Connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('Connection timed out'));}});});}
+// Identical in-flight reads share a result. Account changes cancel queued work.
+const pendingTornReads=new Map();
+const localCallTimes=[];
+let nextTornStart=0,tornBlockedUntil=0;
+const waitTorn=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function localTornSlot(){
+ const claim=()=>{
+  const now=Date.now(),name='rhq.api164.starts';
+  let times=localCallTimes;
+  try{const saved=JSON.parse(localStorage.getItem(name)||'[]');if(Array.isArray(saved))times=saved}catch{}
+  times=times.filter(t=>Number.isFinite(t)&&t>now-61000);
+  if(times.length>=20)return Math.max(50,times[0]+61000-now);
+  times.push(now);localCallTimes.splice(0,localCallTimes.length,...times);
+  try{localStorage.setItem(name,JSON.stringify(times))}catch{}
+  return 0;
+ };
+ return typeof navigator!=='undefined'&&navigator.locks?navigator.locks.request('rhq.api164.starts',claim):claim();
+}
+async function dispatchTorn(path,key,cursor,epoch){
+ const current=()=>epoch===generation&&get('key','')===key&&!nativeFailed;
+ const background=/\/attacks\?|\/log\?|\/itemdetails|stat=timeplayed&timestamp=/.test(path);
+ while(current()){
+  if(Date.now()<tornBlockedUntil)throw Error('Torn API error 5');
+  const delay=nextTornStart-Date.now();
+  if(delay>0){await waitTorn(delay);continue}
+  nextTornStart=Date.now()+150;
+  const token=get('hqToken',''),verified=token&&get('hqExpiry',0)>Date.now()/1000;
+  if(verified&&['/v2/racing/cars','/v2/racing/tracks','/v2/torn/calendar'].includes(path)){
+   const result=await hqRequest('GET',token,undefined,HQ_URL.replace('/report','/catalog-164')+'?resource='+encodeURIComponent(path));
+   if(!current()||token!==get('hqToken',''))break;
+   if(result.data)return result.data;
+   if(result.wait>0){await waitTorn(Math.min(15000,result.wait));continue}
+   throw Error('Shared catalog unavailable');
+  }
+  const began=Date.now();
+  const wait=verified?(await hqRequest('POST',token,{background},HQ_URL.replace('/report','/api-slot'))).wait:await localTornSlot();
+  if(!current())break;
+  if(!Number.isFinite(wait)||wait<0)throw Error('Invalid rate allowance');
+  if(wait){await waitTorn(Math.min(wait,61000));continue}
+  if(verified&&(get('hqToken','')!==token||Date.now()-began>=3000))continue;
+  try{return await sendTorn(path,key,cursor)}
+  catch(error){if(error.message==='Torn API error 5'||error.message==='HTTP 429'){
+    tornBlockedUntil=Date.now()+61000;
+    if(verified)void hqRequest('POST',token,{blocked:true},HQ_URL.replace('/report','/api-slot')).catch(()=>{});
+   }throw error}
+ }
+ throw Error('Account changed');
+}
+async function apiAt(path,key,cursor){
+ const checked=checkedURL(path,cursor),epoch=generation;
+ const index=JSON.stringify([epoch,key,checked.href]);
+ const existing=pendingTornReads.get(index);
+ if(existing)return existing;
+ const task=dispatchTorn(path,key,cursor,epoch).finally(()=>pendingTornReads.delete(index));
+ pendingTornReads.set(index,task);
+ return task;
+}
+function sendTorn(path,key,cursor){return new Promise((resolve,reject)=>{const u=checkedURL(path,cursor);u.searchParams.set('key',key);const timer=setTimeout(()=>reject(Error('Connection timed out')),25000);GM_xmlhttpRequest({method:'GET',url:u.href,timeout:20000,onload:r=>{clearTimeout(timer);try{if(r.status===429)throw Error('HTTP 429');if(r.status!==200)throw Error(/inventory|itemdetails|equipment/.test(path)?'HTTP '+Number(r.status):'API unavailable');const j=JSON.parse(r.responseText);if(j.error)throw Error('Torn API error '+j.error.code);resolve(j);}catch(e){reject(e);}},onerror:()=>{clearTimeout(timer);reject(Error('Connection failed'));},ontimeout:()=>{clearTimeout(timer);reject(Error('Connection timed out'));}});});}
 let panel,badge,busy=false,report=null,reportKey=null,generation=0,queued=false,progress='Ready';
 function showProgress(message){progress=message;const line=document.getElementById('rrr-progress');if(line)line.textContent=message;const setup=document.getElementById('rrr-setup-progress');if(setup)setup.textContent=message;}
 function safeError(e){const m=e?.message||'';return /^Torn API error [0-9]+$/.test(m)||['API unavailable','Connection failed','Connection timed out','Unknown log response'].includes(m)?m:'Unexpected error (details withheld)';}
@@ -4522,6 +4625,7 @@ stackBadge=stackReminderCard(reason,event.kind,ready,dismiss,false,energy,event.
 }catch{}finally{stackBusy=false;}
 }
 // Shared timeline. Epoch seconds throughout, UTC for calendar arithmetic.
+// BEGIN OWNER CHAIN
 // Owner-only foreground experiment. A drill never uses the real feed.
 function watchView(s,t){
  const age=Math.ceil(t-s.at),left=Math.floor(s.end-t);
@@ -5073,6 +5177,7 @@ const chainWatch=(()=>{
  return {mount,resumeBoard:()=>shifts?.resume()};
 })();
 
+// END OWNER CHAIN
 const hqCalendar=(()=>{
  const day=86400,now=()=>Math.floor(Date.now()/1000),iso=t=>new Date(t*1000).toISOString(),
  date=t=>iso(t).slice(0,10),stamp=t=>iso(t).slice(0,16).replace('T',' ')+' TCT',
@@ -5166,7 +5271,7 @@ const hqCalendar=(()=>{
   if(document.hidden||!safeBadgeLocation(location.pathname,location.search)||stackBadge)return;
   const snapshot=get('calTorn',{})?.[date(now()).slice(0,4)];
   const q=intents(old,[...cache.events,...(now()-snapshot?.at<=21600?snapshot.items:[]).map(e=>slot(e,pref.slot))],now(),pref);
-  const seen=get('calSeen',{}),already=k=>{try{return JSON.parse(localStorage.getItem('rrr.cal.last'))?.key===k}catch{return false}};
+  const seen=get('calSeen',{}),already=k=>{try{return JSON.parse(localStorage.getItem('rrr.cal.last'))?.key===id+'|'+k}catch{return false}};
   const item=q.find(x=>!seen[id+'|'+x.key]&&!already(id+'|'+x.key));
   if(!item)return;
   try{localStorage.setItem('rrr.cal.last',JSON.stringify({key:id+'|'+item.key}))}catch{}
@@ -5984,7 +6089,7 @@ function sharedActor(){return localRaceIdentity()||guestCandidate();}
 function sharedKey(id,m){return id+'|'+m;}
 function sharedRaceAccess(id){return sharedActor()===id&&Boolean(get('hqToken',''));}
 function sharedCurrent(id,m){const c=raceSharedCache.get(sharedKey(id,m));return c&&c.token===get('hqToken','')&&c.epoch===generation?c:null;}
-function sharedFresh(id,m){const c=sharedCurrent(id,m);return c&&Date.now()-c.at<300000?c:null;}
+function sharedFresh(id,m){const c=sharedCurrent(id,m);return c&&Date.now()-c.at<(isRacePage()?15000:300000)?c:null;}
 function validSharedEvent(e,m){return valid(e)&&sharedMonthAt(e.start)===m&&['league','oneOff'].includes(e.kind)&&positiveId(e.hostId)&&typeof e.passwordRequired==='boolean'&&(e.start<=Date.now()/1000||e.passwordRequired===Boolean(e.password))&&(e.kind==='oneOff'||validRules(e.rules));}
 function validSharedRecord(r,m){return r&&positiveId(r.id)&&typeof r.title==='string'&&Number.isSafeInteger(r.start)&&sharedMonthAt(r.start)===m&&validRules(r.rules)&&Array.isArray(r.rows)&&r.rows.length>0&&r.rows.length<=100&&r.rows.every(x=>positiveId(x.id)&&typeof x.crash==='boolean'&&(x.crash?x.place===null:Number.isInteger(x.place)&&x.place>=1&&x.place<=r.rows.length)&&Number.isInteger(x.points))&&new Set(r.rows.map(x=>x.id)).size===r.rows.length;}
 function acceptShared(id,m,r,token,epoch){
@@ -6000,7 +6105,7 @@ async function sharedRead(id,m,force=false){
  if(!sharedRaceAccess(id)||!validMonth(m))throw Error('Connect HQ to shared racing.');
  const k=sharedKey(id,m),fresh=sharedFresh(id,m);if(!force&&fresh)return fresh.data;
  if(raceSharedBusy.has(k))return raceSharedBusy.get(k);
- if(!force&&Date.now()-(raceSharedAttempt.get(k)||0)<300000)return null;
+ if(!force&&Date.now()-(raceSharedAttempt.get(k)||0)<10000)return null;
  raceSharedAttempt.set(k,Date.now());const token=get('hqToken',''),epoch=generation;
  const promise=(async()=>{try{
  const r=await hqRequest('GET',token,undefined,raceSharedEndpoint()+'?month='+encodeURIComponent(m)+(guestCandidate()===id&&localRaceIdentity()!==id?'&guest=1':''));return acceptShared(id,m,r,token,epoch);
@@ -6663,7 +6768,7 @@ return;
 }
 native=bridge;
 try{const probe='rrr.storageProbe.'+Date.now()+'.'+Math.random();await native.set(probe,'ok');if(await native.get(probe,null)!=='ok')throw Error('Storage verification failed');await native.delete(probe);if(await native.get(probe,null)!==null)throw Error('Storage removal failed');const essential=['key','savedReport','status','reminderPrefs'];
-const keys=['armoryReturnLedger154','armoryReturnReceipts153','armoryMissionLoans','armorySpares144','armoryPersonal140','armoryCheck140','armoryRetry140','armoryWorker140','armoryUpgradeList138','armoryShared118','armoryMyGear116','armoryDeposit108','armoryNews105','armoryMarks104','armoryAuto103','armoryPractice95','armoryTrace95','key','status','ocPause','ocWar','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','watchHours','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
+const keys=['armoryReturnLedger154','armoryReturnReceipts153','armoryMissionLoans','armorySpares144','armoryPersonal140','armoryCheck140','armoryRetry140','armoryWorker140','armoryUpgradeList138','armoryOwnerRoster','armoryAvailableOnly','armoryShared118','armoryMyGear116','armoryDeposit108','armoryNews105','armoryMarks104','armoryAuto103','armoryPractice95','armoryTrace95','key','status','ocPause','ocWar','history','ocHistory','lastPoll','lastFullPoll','eventContext','logCache','savedReport','hqToken','hqLast','hqUploadVersion','hqPlayUpload','hqUploadedWeek','hqRenewAttempt','leadEventEvidence','hqAttempt','hqStatus','hqConsent','memberDrafts','scoreHistory','sharedHQ','hqCohorts','hqRole','hqExpiry','hqVerifyConsent','stackEvents','stackAlertState','reminderPrefs','stackEvidence','playCache','playBoundary','racingPrefs','racingDraft','racingSeen','racingLeague','racingCatalog','racingResults','racingForm','watchHours','calLast','calPrefs','calTorn','calSeen','raceDriverNames'];
 await loadPdaKeys(native,essential,nativeCache);
 const saved=nativeCache.savedReport;
 if(nativeCache.key&&saved?.faction===FACTION&&isHQFactionPage(location.pathname,location.search,document)){
@@ -6718,7 +6823,7 @@ if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textCo
 `+'.rrr-panel .rrr-section{min-width:0;box-sizing:border-box}.rrr-panel .rrr-section h3{font-size:14px;margin:10px 0 6px}.rrr-panel [hidden]{display:none!important}.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:block;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:9999;background:#a31627;color:white!important;padding:10px 16px;border:2px solid #ff6a78;border-radius:10px;font:bold 14px system-ui;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px #0009;animation:rrrpulse 1.4s ease-in-out infinite}.rrr-oc.rrr-oc-join{top:50%;transform:translate(-50%,-50%);padding:20px 28px;min-width:180px;max-width:85vw;text-align:center;font:bold 22px system-ui;box-sizing:border-box}@keyframes rrrpulse{50%{background:#f04455;box-shadow:0 0 12px #f04455}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden],.rrr-panel .rrr-compact-score[hidden]{display:none!important}.rrr-panel .rrr-compact-score{font-weight:700;font-size:15px;white-space:nowrap;color:#eee;margin-left:auto}.rrr-panel .rrr-header h2{min-width:0;flex:1}.rrr-panel .rrr-actions{flex-shrink:0}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel label{display:block;margin:6px 0;color:#ddd}.rrr-panel label input,.rrr-panel label textarea{display:block;width:100%;margin:3px 0!important}.rrr-panel summary{cursor:pointer;font-weight:600}.rrr-panel .rrr-row{min-height:26px}.rrr-panel .rrr-draft{padding:8px;border:1px solid #38383c;border-radius:10px;background:#1b1b1d;min-width:0}.rrr-panel .rrr-draft label{font-size:12px;margin:8px 0}.rrr-panel .rrr-draft input,.rrr-panel .rrr-draft textarea{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;background:#252528!important;color:#f5f5f5!important;border:1px solid #45454a!important;border-radius:8px!important;padding:8px!important;font:inherit!important;color-scheme:dark;min-height:36px}.rrr-panel .rrr-draft input[type=date]{appearance:none;-webkit-appearance:none}.rrr-panel .rrr-draft input[type=date]::-webkit-date-and-time-value{text-align:left}.rrr-panel .rrr-draft button:first-of-type{background:#8e2635!important;border-color:#a93646!important}.rrr-panel .rrr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}.rrr-panel .rrr-nav button{margin:0!important;min-height:40px;font-weight:600!important}.rrr-panel .rrr-nav button[aria-pressed=true]{background:#8e2635!important;border-color:#f04455!important;color:#fff!important}.rrr-panel .rrr-pane{min-width:0}.rrr-panel .rrr-overview{background:linear-gradient(135deg,#292024,#1b1b1d);border:1px solid #483139;border-radius:12px;padding:12px!important;margin-bottom:8px}.rrr-panel .rrr-overview small{display:block;margin-top:4px}.rrr-panel .rrr-score{display:block;font-size:32px;color:#fff;letter-spacing:-.03em}.rrr-panel .rrr-pane>details{padding:8px;border:1px solid #38383c;border-radius:10px;background:#19191b}.rrr-panel .rrr-pane>.rrr-row{padding:8px;border-bottom:1px solid #38383c}.rrr-panel{display:flow-root!important;position:relative!important;float:none!important;clear:both!important;isolation:isolate;flex:0 0 auto;align-self:stretch;width:100%;height:auto!important;max-height:none!important;text-align:left!important;text-transform:none!important}.rrr-panel [hidden]{display:none!important}';css.textContent+='.rrr-panel .rrr-pace-dot{display:inline-block;font-size:.85em;line-height:1;vertical-align:baseline;color:#969696;margin-right:2px}.rrr-panel .rrr-pace-dot[data-pace=green]{color:#55d682}.rrr-panel .rrr-pace-dot[data-pace=yellow]{color:#f6c85f}.rrr-panel .rrr-pace-dot[data-pace=red]{color:#ff6676}';css.textContent+="#rrr-racing-panel.rrr-panel{margin:8px 0!important;max-width:100%!important;border:1px solid #6d303a!important;border-left:3px solid #f04455!important;border-radius:10px!important;background:linear-gradient(105deg,#27171b 0%,#19191b 60%,#1c1c1f 100%)!important;padding:0!important;overflow:hidden;box-shadow:0 2px 9px #0003}\n#rrr-racing-panel>.rrr-race-header{display:flex!important;align-items:center;gap:9px;min-height:43px;padding:7px 11px;cursor:pointer;list-style:none;position:relative;isolation:isolate;font:600 15px/1.18 system-ui,sans-serif!important;box-sizing:border-box}\n#rrr-racing-panel>.rrr-race-header::-webkit-details-marker{display:none}\n#rrr-racing-panel>.rrr-race-header::after{content:\"\";position:absolute;inset:0 0 0 auto;width:76px;background:repeating-conic-gradient(#ffffff0f 0% 25%,transparent 0% 50%) 0 0/14px 14px;mask-image:linear-gradient(90deg,transparent,#000);pointer-events:none;z-index:-1}\n#rrr-racing-panel .rrr-race-mark{background:#bd263b;color:white;font:bold italic 15px/1 system-ui,sans-serif;letter-spacing:-.08em;padding:7px 8px;border-radius:5px;flex-shrink:0;box-shadow:inset 0 1px #ffffff38}\n#rrr-racing-panel .rrr-race-title{color:#fff;flex:1;min-width:0;overflow-wrap:anywhere;letter-spacing:.015em}\n#rrr-racing-panel .rrr-race-chevron{width:8px;height:8px;border:solid #ff6676;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 4px 4px 4px;flex-shrink:0}\n#rrr-racing-panel[open] .rrr-race-chevron{transform:rotate(225deg);margin-top:6px}\n#rrr-racing-panel[open]>.rrr-race-header{border-bottom:1px solid #60313a;margin-bottom:7px}\n#rrr-racing-panel[open]{padding-bottom:9px!important}\n#rrr-racing-panel>:not(summary){margin-left:10px!important;margin-right:10px!important}\n#rrr-racing-panel .rrr-race-note,#rrr-racing-panel .rrr-race-discovery{display:block;color:#b8b5ba;font-size:12px;line-height:1.4}\n#rrr-racing-panel .rrr-race-event{font-size:15px;font-weight:700;color:#ffd6db;margin-top:7px}\n#rrr-racing-panel .rrr-race-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;margin-bottom:8px}\n#rrr-racing-panel .rrr-race-actions button,#rrr-racing-panel .rrr-race-actions a{flex:1 1 115px;min-height:36px;box-sizing:border-box;text-align:center;border-radius:7px;margin:0!important;padding:8px;font:600 12px/1.3 system-ui!important;text-decoration:none!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-actions .rrr-race-primary{background:#98283b!important;border-color:#d04456!important}\n#rrr-racing-panel .rrr-race-link{background:#29292e;border:1px solid #555158;display:flex;align-items:center;justify-content:center}\n#rrr-racing-panel .rrr-race-body{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0 10px 10px} #rrr-racing-panel .rrr-race-body small{display:block;overflow-wrap:anywhere} #rrr-racing-panel .rrr-race-body .rrr-race-actions{margin:2px 0;flex-direction:column;align-items:stretch} #rrr-racing-panel .rrr-race-body .rrr-race-actions button,#rrr-racing-panel .rrr-race-body .rrr-race-actions a{flex:0 1 auto;width:100%} #rrr-racing-panel .rrr-race-body .rrr-race-primary{background:#98283b!important;border-color:#d04456!important;color:#fff!important} #rrr-racing-panel .rrr-race-secondary{align-self:flex-start;background:transparent!important;border:0!important;color:#f2d9dd!important;text-decoration:underline!important;padding:4px 0!important;margin:0!important;min-height:30px;text-align:left} #rrr-racing-panel .rrr-race-footer{display:flex;flex-direction:column;gap:4px;border-top:1px solid #38343a;padding-top:5px;margin-top:2px} #rrr-racing-panel .rrr-race-manage-row,#rrr-racing-panel #rrr-race-import{border-top:1px solid #38343a;padding-top:7px;margin-top:5px} #rrr-racing-panel .rrr-race-body input{display:block;width:100%;background:#29292e;color:#fff;border:1px solid #5b565e;border-radius:7px} #rrr-racing-panel .rrr-race-body>small:last-child{color:#b8b5ba;font-size:11px} #rrr-racing-panel .rrr-race-season{display:flex;align-items:center;gap:8px;justify-content:space-between}\n#rrr-racing-panel select{background:#29292e;color:#f5f5f5;border:1px solid #5b565e;border-radius:6px;padding:6px;min-height:32px;font:inherit;color-scheme:dark}\n#rrr-racing-panel .rrr-race-standings-title{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#fff!important;font-size:15px}\n#rrr-racing-panel .rrr-race-standings-back{margin:0!important;padding:4px 10px!important;min-height:30px;font:600 12px/1.3 system-ui!important;width:auto!important}\n#rrr-racing-panel .rrr-race-season{gap:6px;margin:3px 0 0}\n#rrr-racing-panel .rrr-race-season button{flex:0 0 34px;min-width:34px!important;min-height:32px;margin:0!important;padding:0!important;font:600 21px/1 system-ui!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-season button:disabled{opacity:.38}\n#rrr-racing-panel .rrr-race-season strong{font:700 14px/1.3 system-ui!important;color:#fff!important;text-align:center}\n#rrr-racing-panel .rrr-race-standings-status{color:#c2b9c0!important;font:12px/1.35 system-ui!important;margin:2px 0 4px}\n#rrr-racing-panel .rrr-race-standings{display:block;width:100%;min-width:0;box-sizing:border-box;background:#18181d!important;border:1px solid #3c353b;border-radius:8px;overflow:hidden;color:#f5f3f5!important;font:12px/1.3 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow{display:grid!important;grid-template-columns:24px minmax(0,1fr) 34px 28px 34px;column-gap:6px;align-items:center;box-sizing:border-box;min-height:31px;padding:5px 7px;border-top:1px solid #353138;color:#f5f3f5!important;background:#1d1c21!important}\n#rrr-racing-panel .rrr-race-rankrow:nth-child(odd){background:#222126!important}\n#rrr-racing-panel .rrr-race-rankrow>span{display:block;min-width:0;color:#f5f3f5!important;background:transparent!important;font:inherit!important;text-align:right;font-variant-numeric:tabular-nums}\n#rrr-racing-panel .rrr-race-rankrow>span:nth-child(-n+2){text-align:left}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-rankhead{min-height:28px;background:#29242a!important;border-top:0;border-bottom:1px solid #75404a}\n#rrr-racing-panel .rrr-race-rankhead>span{color:#d2c7ce!important;font:600 10px/1.25 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-driver{font-weight:600!important;overflow-wrap:anywhere}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-points{font-weight:800!important;color:#ffcad2!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"1\"]>span:first-child{color:#ffd06e!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"3\"]>span:first-child{color:#f1ae86!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own{background:#263b31!important;box-shadow:inset 3px 0 #4eac77}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own>span{color:#e6ffed!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"1\"]>span:first-child{color:#ffd06e!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"3\"]>span:first-child{color:#f1ae86!important}\n#rrr-racing-panel>.rrr-race-header:focus-visible,#rrr-racing-panel a:focus-visible,#rrr-racing-panel button:focus-visible{outline:2px solid #ff7887;outline-offset:1px}\n@media(max-width:380px){#rrr-racing-panel>.rrr-race-header{font-size:14px!important;gap:7px;padding:6px 8px}#rrr-racing-panel .rrr-race-mark{font-size:13px;padding:6px 7px}}";document.head.append(css);const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY){report=cachedReport(saved);reportKey=get('key','');}ensureHQPanel();renderBadge();try{racing.tick()}catch{}
 startBackgroundChecks([
  {name:'activity',interval:30000,run:autoRefresh},
- {name:'shared-armory',interval:10000,run:warmSharedArmory},
+ {name:'shared-armory',interval:2000,run:warmSharedArmory},
  {name:'personal-armory',interval:30000,shared:true,run:warmPersonalArmory}
 ]);document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBadge();try{racing.tick()}catch{}}});window.addEventListener('resize',()=>{if(panel)placePanel();});window.addEventListener('popstate',renderBadge);window.addEventListener('pageshow',renderBadge);window.addEventListener('hashchange',()=>{ensureHQPanel();renderBadge();try{racing.tick()}catch{}});setInterval(()=>{ensureHQPanel();renderBadge();try{racing.tick()}catch{}},15000);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
