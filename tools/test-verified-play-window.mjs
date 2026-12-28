@@ -12,7 +12,7 @@ const ctx={Date:class extends Date {static now(){return tuesday*1000;}},
  number:x=>Number.isFinite(x)&&x>=0?x:null,stackEnergyPoints:()=>null,
  set:(k,v)=>memory.set(k,v),get:(k,d)=>memory.get(k)??d};
 vm.createContext(ctx);
-vm.runInContext(section('function dailyPlaySamples','function counterTrail')+
+vm.runInContext(section('function dailyPlaySamples','function recoverLive')+
  section('function verifiedPlayWindow','let sharedBusy')+
  section('function memberPoints','function scorePace'),ctx);
 const sample=(at,value)=>({at,requested:at,value});
@@ -39,6 +39,20 @@ assert.equal(ctx.sharedPlayPoints(2,start),20*200*3/750);
 values[1].diagnostic=[sample(monday,900),sample(tuesday,600)];
 values[2].diagnostic=[];values[3].diagnostic=[];
 ctx.saveSharedPlayCache(cache);
-assert.equal(cache.verifiedWindow,null);
-assert.equal(ctx.sharedPlayPoints(1,start),null);
-console.log('Verified matching dates, missing Sunday, faction subtotal, zero, missing member, full-week replacement and impossible counter.');
+assert.equal(cache.verifiedWindow.retained,true);
+assert.equal(ctx.sharedPlayPoints(2,start),20*200*3/750);
+// Sunday 00:16 owner counter and asynchronous peer totals; no common sample timestamps.
+memory.delete('sharedHQ');
+ctx.report.playtime={trail:[sample(sunday+960,50000),sample(monday+200,70400)]};
+const peers=[{id:2,weekStart:sunday,livePlayTo:monday+300,livePlaySeconds:6000},
+ {id:3,weekStart:sunday,livePlayTo:monday+400,livePlaySeconds:7000}];
+const staggered={owner:1,history:peers,roster:roster.slice(0,3)};
+ctx.saveSharedPlayCache(staggered);
+assert.equal(staggered.verifiedWindow.from,sunday+960);
+assert.equal(staggered.verifiedWindow.to,monday+200);
+assert.equal(staggered.verifiedWindow.seconds[1],20400);
+assert.equal(staggered.verifiedWindow.seconds[2],4940);
+assert.equal(staggered.verifiedWindow.bounded,2);
+assert.equal(ctx.sharedPlayPoints(1,start),20*20400*3/(20400+4940+5840));
+assert.equal(ctx.leaderTotal(peers[0]),ctx.sharedPlayPoints(2,start));
+console.log('Passed missing Sunday, asynchronous boundaries, faction totals, zero, reconciliation and refresh retention.');
