@@ -8,6 +8,10 @@ Prioritize urgent changes. Treat 30 Torn calls per minute as a planning target w
 
 Use one shared source. Start each feature with Kukulies, bring Kuk97 onto the same candidate when directed, fix both together during pilot, and promote the tested revision to the faction on specific approval. Scope the Worker to the same audience. In each HQ post, tell its readers what changes for them, who actually has it, what the evidence shows, and any outstanding live check that matters to them. Use the current release record for versions and keep simulated outcomes clearly labeled.
 
+## Owner v1.0.174 — Chain Watcher status rectangle
+
+Owner foreground watcher and drill use a persistent role indicator. Primary gets a 30-second warning before the primary call; backup stands by in yellow during the primary call and pulses red on handoff or backup escalation. Reduced-motion mode uses steady red. Stale readings show uncertainty. Simulated role transitions passed; PDA visual confirmation pending. The December 29 faction release is pinned to v1.0.173.
+
 ## Owner v1.0.173 — PDA navigation and refresh status
 
 The performance header shows report coverage in TCT and marks a full refresh only while it is running. PDA startup restores the verified playtime window identified by the December 28 Daily Release audit. Simulated 90-second navigation with persisted data, OC-only polling and a failed full refresh passed. December 29: Kukulies updated the owner build, played on another Torn page, then opened Faction and reported that the report time and playtime points both looked correct on PDA. Pilot and faction remain on v1.0.172.
