@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.179
+// @version      1.0.180
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -4277,7 +4277,7 @@ const gearRead=/^\/v2\/(?:user\/equipment|torn\/[1-9]\d{0,15}(?:,[1-9]\d{0,15}){
 const stock=/^\/v2\/(?:user|faction)\/inventory$/.test(u.pathname);
 if(stock){
  const mine=u.pathname.includes('/user/'),size=mine?250:100,p=u.searchParams;
- if(!['cat','limit','offset'].every(k=>p.getAll(k).length===1)||!(mine?['Primary','Secondary','Melee','Defensive']:['weapons','armor']).includes(p.get('cat'))||p.get('limit')!==String(size)||!(Array.from({length:100},(_,n)=>String(n*size)).includes(p.get('offset'))||(Number.isInteger(cursor)&&cursor>0&&cursor<=99*size&&String(cursor)===p.get('offset'))))throw Error('Invalid gear selection');
+ if(!['cat','limit','offset'].every(k=>p.getAll(k).length===1)||!(mine?['Primary','Secondary','Melee','Defensive','Booster','Energy Drink']:['weapons','armor','boosters','consumables']).includes(p.get('cat'))||p.get('limit')!==String(size)||!(Array.from({length:100},(_,n)=>String(n*size)).includes(p.get('offset'))||(Number.isInteger(cursor)&&cursor>0&&cursor<=99*size&&String(cursor)===p.get('offset'))))throw Error('Invalid gear selection');
 }
 const names=(stock?['cat','limit','offset']:gearRead?[]:null)||allowed[u.pathname]||(lookup?['selections']:null)||(/^\/v2\/racing\/[1-9]\d{0,11}\/race$/.test(u.pathname)?[]:null)||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
 u.searchParams.delete('key');
@@ -4294,7 +4294,7 @@ if(!['limit','from','to'].every(k=>u.searchParams.getAll(k).length===1)||u.searc
 if(u.pathname==='/user/'){
 const selection=u.searchParams.get('selections'),stat=u.searchParams.get('stat');
 if(selection==='personalstats'){if(stat!=='timeplayed'||u.searchParams.getAll('stat').length!==1||u.searchParams.getAll('selections').length!==1)throw Error('Unapproved selection');}
-else if(!['profile','bars','bars,cooldowns','profile,bars'].includes(selection)||stat!==null)throw Error('Unapproved selection');
+else if(!['profile','bars','bars,cooldowns','profile,bars','profile,bars,cooldowns','perks'].includes(selection)||stat!==null)throw Error('Unapproved selection');
 }
 if(u.pathname==='/v2/user/personalstats'){if(u.searchParams.get('cat')!=='other'||u.searchParams.getAll('cat').length!==1)throw Error('Unapproved selection');}
 else if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
@@ -5116,15 +5116,121 @@ const chainWatch=(()=>{
  let opted=false,health='',healthAt=0,nextHealth=0,checking=false,alertKey='',pendingAction='';
  const coordinated=()=>mode==='live'||mode==='team';
  const fit=()=>opted&&(mode==='team'||health==='Ready'&&Date.now()-healthAt<45000);
+ const canEnergy=new Map([
+  ['Can of Goose Juice',5],['Can of Damp Valley',10],['Can of Crocozade',15],
+  ['Can of Munster',20],['Can of Santa Shooters',20],['Can of Red Cow',25],
+  ['Can of Rockstar Rudolph',25],['Can of Taurine Elite',30],['Can of X-MASS',30]
+ ]);
+ const coupon='Feathery Hotel Coupon',focusKey='rrr.watchSupply180';
+ let supply=null,supplyButton,drugButton,stockCache=null,focusTimer;
+ function eligibleRole(){return s?.phase==='Active'&&(s.who||s.mine)&&(mode==='drill'||mode==='team'||mode==='live'&&opted)}
+ function pickSupply(rows,maximum,energy){
+  let best=null,gain=0;
+  for(const row of rows){
+   if(!(row.amount>0)||row.loaned||row.equipped)continue;
+   const points=row.name===coupon?maximum-energy:canEnergy.get(row.name)||0;
+   if(points>gain){gain=points;best=row}
+  }
+  return best;
+ }
+ async function supplyStock(personal,category,key,valid){
+  const endpoint='/v2/'+(personal?'user':'faction')+'/inventory',limit=personal?250:100,rows=[];
+  let offset=0,stamp;
+  while(valid()&&offset<=99*limit){
+   const page=await apiAt(endpoint+'?cat='+encodeURIComponent(category)+'&limit='+limit+'&offset='+offset,key,offset);
+   const items=personal?page.inventory?.items:page.inventory;
+   const time=personal?page.inventory?.timestamp:page.inventory_timestamp;
+   if(!Array.isArray(items)||!time||stamp&&time!==stamp)throw Error('Incomplete inventory');
+   stamp=time;rows.push(...items);
+   const next=page._metadata?.links?.next;
+   if(!next){
+    if(Number(page._metadata?.total)>offset+items.length||items.length===limit&&page._metadata?.links===undefined){offset+=limit;continue}
+    return rows;
+   }
+   const cursor=new URL(next,'https://api.torn.com'+endpoint).searchParams.get('offset');
+   if(!cursor||!/^\d+$/.test(cursor)||Number(cursor)<=offset)throw Error('Invalid inventory cursor');
+   offset=Number(cursor);
+  }
+  throw Error('Inventory scan interrupted');
+ }
+ async function recovery(x,key,valid){
+  const line=x.energy.current+'E · 0 attacks';
+  supply={line};draw();
+  const drug=x.cooldowns?.drug,booster=x.cooldowns?.booster;
+  supply.drugReady=drug===0;
+  supply.line+=drug===0?' · Drug ready':Number.isFinite(drug)&&drug>0?' · Drug cooldown '+Math.ceil(drug/60)+'m':' · Drug cooldown unknown';
+  if(!Number.isFinite(booster)||booster<0){supply.line+=' · Booster cooldown unknown';return}
+  if(booster>=86400&&booster<172800){
+   const p=await api('/user/?selections=perks',key);if(!valid())return;
+   if(!Array.isArray(p.faction_perks)){supply.line+=' · Booster limit unknown';return}
+   const perk=p.faction_perks.find(t=>/booster cooldown/i.test(t));
+   const hours=perk&&String(perk).match(/(\d+)\s*hours?/i);
+   if(perk&&(!hours||Number(hours[1])>24)){supply.line+=' · Booster limit unknown';return}
+   if(booster>=(24+Number(hours?.[1]||0))*3600){supply.line+=' · Booster cooldown full';return}
+  }
+  if(booster>=172800){supply.line+=' · Booster cooldown full';return}
+  const status=supply.line;supply.line+=' · Checking boosters';draw();
+  for(const personal of [false,true]){
+   const cached=stockCache?.[personal];
+   let rows=cached?.rows;
+   if(!cached||Date.now()-cached.at>=30000){
+    rows=[];
+    for(const cat of personal?['Booster','Energy Drink']:['boosters','consumables']){
+     rows.push(...await supplyStock(personal,cat,key,valid));if(!valid())return;
+    }
+    (stockCache??={})[personal]={rows,at:Date.now()};
+   }
+   const row=pickSupply(rows,x.energy.maximum,x.energy.current);
+   if(row){supply={drugReady:drug===0,line:status,name:row.name,personal,cat:row.name===coupon?'boosters':'consumables'};return}
+  }
+  supply={drugReady:drug===0,line:status+' · No FHC or energy cans found'};
+ }
+ function openSupply(drug=false){
+  if(!eligibleRole()||!(drug?supply?.drugReady:supply?.name)||!visible()||!permitted()||Date.now()-healthAt>=45000)return;
+  const {name,personal,cat}=drug?{name:'Xanax',personal:false,cat:'drugs'}:supply;
+  const path=personal?'/item.php':'/factions.php?step=your#/tab=armoury&start=0&sub='+cat;
+  sessionStorage.setItem(focusKey,JSON.stringify({name,cat,personal,actor:report.id,at:Date.now()}));
+  location.assign(path);beginFocus();
+ }
+ function beginFocus(){
+  let target;try{target=JSON.parse(sessionStorage.getItem(focusKey))}catch{return}
+  if(!target||target.actor!==report?.id||Date.now()-target.at>60000||!permitted())return;
+  if(target.personal?location.pathname!=='/item.php':location.pathname!=='/factions.php'||!location.hash.includes('sub='+target.cat))return;
+  clearInterval(focusTimer);let tries=0,switched=false;
+  focusTimer=setInterval(()=>{
+   if(++tries>40||!permitted()||!visible()){clearInterval(focusTimer);if(tries>40&&supply){supply.line+=' · Open the item category to find '+target.name;draw()}return}
+   const scope=target.personal?document.querySelector('#mainContainer'):document.querySelector('#faction-armoury');
+   if(!scope)return;
+   const rows=scope.querySelectorAll('li[data-item],li[data-itemid],.item-list > li,.items-list > li,ul[id$="-items"] > li,.items-cont > li,tr');
+   for(const row of rows){
+    if(!row.getClientRects().length||row.closest('#inventory-container.armoury-donate-wrap,.armoury-donate-wrap')||!row.textContent.toLowerCase().includes(target.name.toLowerCase()))continue;
+    clearInterval(focusTimer);sessionStorage.removeItem(focusKey);
+    const old=row.style.outline;row.style.outline='3px solid #ff5275';row.scrollIntoView({block:'center'});
+    setTimeout(()=>{row.style.outline=old},15000);return;
+   }
+   if(target.personal&&!switched){
+    const labels=target.name===coupon?['booster','boosters']:['energy drink','energy drinks'];
+    for(const tab of scope.querySelectorAll('[role=tab],#category-wrap li,.items-categories li,[data-category]')){
+     if(tab.getClientRects().length&&[tab.textContent,tab.title,tab.dataset.category,tab.querySelector('[title]')?.title].some(x=>labels.includes(x?.trim().toLowerCase()))){
+      switched=true;(tab.querySelector('a,button')||tab).click();break;
+     }
+    }
+   }
+  },400);
+ }
  async function readiness(){
-  if(mode!=='live'||!opted||checking||Date.now()<nextHealth||!visible())return;
+  if(!(mode==='live'&&opted||eligibleRole())||!get('key','')||checking||Date.now()<nextHealth||!visible())return;
   const serial=seq,k=get('key',''),at=Date.now();checking=true;nextHealth=at+30000;
   try{
-   const x=await api('/user/?selections=profile,bars',k);
+   const x=await api('/user/?selections=profile,bars,cooldowns',k);
    if(serial!==seq||k!==get('key','')||!permitted())return;
-   health=Date.now()-at<8000?watchReadiness(x,report.id):'Reading delayed';healthAt=at;last=0;
-  }catch{if(serial===seq)health='Unknown'}
-  finally{if(serial===seq)checking=false}
+   health=Date.now()-at<8000?watchReadiness(x,report.id):'Reading delayed';healthAt=at;last=0;supply=null;
+   const valid=()=>serial===seq&&k===get('key','')&&permitted()&&visible()&&eligibleRole()&&Date.now()-at<45000;
+   if(health==='Under 25 energy'&&valid()){
+    try{await recovery(x,k,valid)}catch{if(valid()&&supply)supply.line=supply.line.replace(' · Checking boosters','')+' · Supply check unavailable'}
+   }
+  }catch{if(serial===seq){health='Unknown';supply=null}}
+  finally{if(serial===seq){checking=false;draw()}}
  }
  let targetMessage='',targetMessageUntil=0,lastTargetTap=-Infinity;
  function openScouterTarget(){
@@ -5157,11 +5263,13 @@ const chainWatch=(()=>{
   draw();
  }
  function banner(text,id,tone='unknown'){
+  const low=eligibleRole()&&supply&&Date.now()-healthAt<45000&&!problem&&visible();
+  if(low){text=(text||String(s.who||s.mine)+' on watch')+' · '+supply.line;if(mode==='live')tone='warning'}
   if(!text){if(notice)notice.hidden=true;alertKey='';return}
   if(!notice){
    notice=el('div');targetButton=el('button');targetButton.type='button';targetButton.onclick=openScouterTarget;
    helpButton=el('button','Need help');helpButton.type='button';helpButton.onclick=askForHelp;
-   notice.append(targetButton,helpButton);document.body.append(notice);
+   supplyButton=el('button');supplyButton.type='button';supplyButton.onclick=()=>openSupply();drugButton=el('button','Armory · Xanax');drugButton.type='button';drugButton.onclick=()=>openSupply(true);notice.append(targetButton,helpButton,drugButton,supplyButton);document.body.append(notice);
   }
   targetButton.disabled=tone!=='urgent';
   if(!targetButton.disabled)text+=' · '+(Date.now()<targetMessageUntil?targetMessage:mode==='live'?'Open FF target':'Open real FF target');
@@ -5171,6 +5279,8 @@ const chainWatch=(()=>{
   if(alertKey!==id||targetButton.textContent!==text){targetButton.textContent=text;alertKey=id}
   helpButton.hidden=!mayAskForHelp();helpButton.disabled=!!s&&requestedIncident===s.incident;
   helpButton.textContent=helpButton.disabled?'Calling backup…':'Need help';
+  drugButton.hidden=!(low&&supply.drugReady);
+  supplyButton.hidden=!(low&&supply.name);if(!supplyButton.hidden)supplyButton.textContent=(supply.personal?'My items':'Armory')+' · '+supply.name;
   notice.hidden=false;
  }
  function liveDraw(show){
@@ -5237,6 +5347,7 @@ const chainWatch=(()=>{
   try{sessionStorage.setItem(sessionKey,JSON.stringify({actor:report.id,mode,device,solo,partner,run,asBackup,opted,at:Date.now()}));}catch{}
  }
  function resumeSession(){
+  if(!mode&&visible()&&permitted())beginFocus();
   if(mode||!visible()||!permitted())return;
   let record;
   try{record=JSON.parse(sessionStorage.getItem(sessionKey));}catch{return}
@@ -5253,7 +5364,7 @@ const chainWatch=(()=>{
  function reset(preserve=false){
   if(!preserve)try{sessionStorage.removeItem(sessionKey)}catch{}
   opted=checking=false;health=pendingAction=alertKey='';healthAt=nextHealth=0;clearInterval(timer);coach=watchCoach();linkOffer='';solo=false;partner='';run=0;asBackup=false;mode='';s=null;seq++;busy=false;last=0;problem='';
-  notice?.remove();notice=null;queuedHelp=requestedIncident='';
+  supply=stockCache=null;clearInterval(focusTimer);notice?.remove();notice=null;queuedHelp=requestedIncident='';
  }
  function draw(){
   if(!root)return;
@@ -5361,7 +5472,7 @@ const chainWatch=(()=>{
   if(!mode){draw();return;}
   if(gen!==generation||!permitted()||get('hqToken','')!==token){reset();draw();return}
   if(!visible()){unavailable();seq++;s=null;busy=checking=false;health=pendingAction='';nextHealth=last=0;draw();return}
-  if(coordinated()){void readiness();if(!fit()&&s?.who&&!busy&&Date.now()-last>=1000)last=0}draw();if(!(solo&&(problem||s?.phase==='Drill over'))&&Date.now()-last>=4000)send();
+  void readiness();if(coordinated()){if(!fit()&&s?.who&&!busy&&Date.now()-last>=1000)last=0}draw();if(!(solo&&(problem||s?.phase==='Drill over'))&&Date.now()-last>=4000)send();
  }
  function act(a){
   if(a==='leave'){if(solo){if(run&&s?.phase==='Active'&&visible()&&permitted()&&get('hqToken','')===token)hqRequest('POST',token,{mode,device,action:'stop',incident:s.incident},HQ_URL.replace('/v1/beta/report','/v1/owner/chain')).catch(()=>{});}else send('leave');reset();draw();return}
@@ -5389,7 +5500,7 @@ const chainWatch=(()=>{
   if(!permitted())return;
   if(!root){
    const css=el('style');
-   css.textContent='.rhq-watch-signal{position:fixed;top:max(4px,env(safe-area-inset-top));left:5%;width:90%;box-sizing:border-box;z-index:2147483646;pointer-events:none;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;padding:4px;font:bold 16px sans-serif;background:#41444c;color:white}.rhq-watch-signal[data-tone=safe]{background:#176239}.rhq-watch-signal[data-tone=warning]{background:#ffce57;color:#211900}.rhq-watch-signal[hidden],.rhq-watch-signal button[hidden]{display:none}.rhq-watch-signal button{font:inherit;color:inherit;pointer-events:auto;padding:8px;border-radius:5px}.rhq-watch-signal button:first-child{flex:1;background:transparent;border:0}.rhq-watch-signal button:disabled{opacity:1;pointer-events:none}.rhq-watch-signal button:nth-child(2){background:#27282c;color:white;border:1px solid #aaa}.rhq-watch-signal[data-tone=urgent]{background:#a01c30;pointer-events:auto;cursor:pointer}@keyframes rhq-watch-pulse{50%{background-color:#671726}}@media(prefers-reduced-motion:no-preference){.rhq-watch-signal[data-tone=urgent]{animation:rhq-watch-pulse 1.4s ease-in-out infinite}}';
+   css.textContent='.rhq-watch-signal{position:fixed;top:max(4px,env(safe-area-inset-top));left:5%;width:90%;box-sizing:border-box;z-index:2147483646;pointer-events:none;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;padding:4px;font:bold 16px sans-serif;background:#41444c;color:white}.rhq-watch-signal:has(button:nth-child(3):not([hidden])),.rhq-watch-signal:has(button:nth-child(4):not([hidden])){flex-wrap:wrap}.rhq-watch-signal:has(button:nth-child(4):not([hidden])) button:first-child{flex-basis:100%}.rhq-watch-signal[data-tone=safe]{background:#176239}.rhq-watch-signal[data-tone=warning]{background:#ffce57;color:#211900}.rhq-watch-signal[hidden],.rhq-watch-signal button[hidden]{display:none}.rhq-watch-signal button{font:inherit;color:inherit;pointer-events:auto;padding:8px;border-radius:5px}.rhq-watch-signal button:first-child{flex:1;background:transparent;border:0}.rhq-watch-signal button:disabled{opacity:1;pointer-events:none}.rhq-watch-signal button:nth-child(2){background:#27282c;color:white;border:1px solid #aaa}.rhq-watch-signal[data-tone=urgent]{background:#a01c30;pointer-events:auto;cursor:pointer}@keyframes rhq-watch-pulse{50%{background-color:#671726}}@media(prefers-reduced-motion:no-preference){.rhq-watch-signal[data-tone=urgent]{animation:rhq-watch-pulse 1.4s ease-in-out infinite}}';
    document.head.append(css);
    root=el('details');info=el('p');state=el('p');goal=el('p');
    root.append(el('summary','Chain Watcher | Owner test'),info,state,goal);
