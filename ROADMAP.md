@@ -10,7 +10,7 @@ Use one shared source. Start each feature with Kukulies, bring Kuk97 onto the sa
 
 ## Owner v1.0.173 — PDA navigation and refresh status
 
-The performance header shows report coverage in TCT and marks a full refresh only while it is running. PDA startup restores the verified playtime window identified by the December 28 Daily Release audit. Simulated 90-second navigation with persisted data, OC-only polling and a failed full refresh passed. A live device page switch is outstanding. Pilot and faction remain on v1.0.172.
+The performance header shows report coverage in TCT and marks a full refresh only while it is running. PDA startup restores the verified playtime window identified by the December 28 Daily Release audit. Simulated 90-second navigation with persisted data, OC-only polling and a failed full refresh passed. December 29: Kukulies updated the owner build, played on another Torn page, then opened Faction and reported that the report time and playtime points both looked correct on PDA. Pilot and faction remain on v1.0.172.
 
 ## Faction release v1.0.172
 
