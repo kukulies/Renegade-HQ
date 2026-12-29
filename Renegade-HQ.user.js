@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.173
+// @version      1.0.174
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.173', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.174', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -5100,6 +5100,18 @@ function watchDispatch(s,t,ready){
  return {v,tier,responding,call:!!(eligible&&tier&&(!responding||tier>=2))};
 }
 
+function watchSignal(role,v,tier,left,responding){
+ if(!['primary','backup'].includes(role))return null;
+ if(!v.fresh)return ['unknown','Check Torn timer · reading unconfirmed'];
+ if(responding||tier===3||tier===1&&role==='primary'||tier===2&&role==='backup'){
+  return ['urgent',responding?'Responding · waiting for hit confirmation':'Save needed now'];
+ }
+ if(tier===1)return ['warning','Primary is up · stand by'];
+ if(tier===2)return ['warning','Backup is up · stand by'];
+ if(role==='primary'&&left<=150)return ['warning','Stand by · primary call within 30s'];
+ return ['safe','On watch · all good'];
+}
+
 const chainWatch=(()=>{
  let opted=false,health='',healthAt=0,nextHealth=0,checking=false,alertKey='',pendingAction='';
  const coordinated=()=>mode==='live'||mode==='team';
@@ -5114,10 +5126,10 @@ const chainWatch=(()=>{
   }catch{if(serial===seq)health='Unknown'}
   finally{if(serial===seq)checking=false}
  }
- function banner(text,id){
+ function banner(text,id,tone='unknown'){
   if(!text){if(notice)notice.hidden=true;alertKey='';return}
-  if(!notice){notice=el('div');notice.setAttribute('role','alert');document.body.append(notice)}
-  notice.style.cssText='position:fixed;top:13%;left:4%;width:92%;text-align:center;background:#952035;color:white;font:bold 16px sans-serif;padding:10px 6px;box-sizing:border-box;pointer-events:none;z-index:2147483646';
+  if(!notice){notice=el('div');notice.setAttribute('role','status');document.body.append(notice)}
+  notice.className='rhq-watch-signal';notice.dataset.tone=tone;
   if(alertKey!==id||notice.textContent!==text){notice.textContent=text;alertKey=id}
   notice.hidden=false;
  }
@@ -5146,10 +5158,13 @@ const chainWatch=(()=>{
   const warn=!v.fresh&&s.phase!=='Drill over';
   const gap=owner&&opted&&s.phase==='Active'&&missing.length?'Coverage gap · No ready '+missing.join(' or '):'';
   const text=warn?'Data stale. Check Torn timer.':call?(tier===3?'Emergency · All ready savers':tier===2?'Backup needed':'Primary needed')+(team?' · Simulated save only.':' · Check Torn and save manually.'):reminder||gap;
-  banner(text?title+' · '+text:'',s.incident+'-'+tier);
+  const role=s.who||s.mine;
+  const signal=s.phase==='Active'&&role&&ready&&s.who===role?watchSignal(role,v,tier,s.end-t,responding?.mine):null;
+  if(signal)banner(title+' | '+role+' · '+signal[1]+(gap?' · '+gap:''),s.incident+'-'+tier,signal[0]);
+  else banner(text?title+' · '+text:role&&s.phase==='Active'?title+' · '+role+' · Check readiness':'',s.incident+'-'+tier,call&&!warn?'urgent':'unknown');
  }
 
- let shifts,coach=watchCoach(),recap,log,coverage,draft,linkOffer='',gapAlert=false;
+ let shifts,coach=watchCoach(),recap,log,coverage,draft,linkOffer='';
  const calendar=t=>watchPlan(get('calLast',null),t,HQ_OWNER,FACTION);
  function recapText(){
   const text=coach.summary();recap.hidden=!text;
@@ -5173,11 +5188,11 @@ const chainWatch=(()=>{
 
  const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
  let solo=false,partner='',run=0,asBackup=false;
- let root,info,state,notice,goal,buttons={},mode='',device='',timer,seq=0,busy=false,last=0,s,token,gen,since,problem='',high=0,key='';
+ let root,info,state,notice,goal,buttons={},mode='',device='',timer,seq=0,busy=false,last=0,s,token,gen,since,problem='';
  const visible=()=>!document.hidden&&!ocCombatPage();
  const permitted=watchAccess;
  function reset(){
-  opted=checking=false;health=pendingAction=alertKey='';healthAt=nextHealth=0;clearInterval(timer);coach=watchCoach();linkOffer='';gapAlert=false;solo=false;partner='';run=0;asBackup=false;mode='';s=null;seq++;busy=false;last=0;problem='';high=0;
+  opted=checking=false;health=pendingAction=alertKey='';healthAt=nextHealth=0;clearInterval(timer);coach=watchCoach();linkOffer='';solo=false;partner='';run=0;asBackup=false;mode='';s=null;seq++;busy=false;last=0;problem='';
   notice?.remove();notice=null;
  }
  function draw(){
@@ -5192,6 +5207,7 @@ const chainWatch=(()=>{
   if(!mode){if(visible()&&permitted())preflight(Date.now()/1000);else draft.value='';info.textContent='Foreground only. Keep this page open for alerts. Use Torn for real saves.';for(const k of ['solo','shadow','drill'])show(k,report.id===HQ_OWNER);show('live',true);show('team',true);return}
   show('leave',true);if(coordinated()){draft.hidden=true;liveDraw(show);return}
   const drill=mode==='drill',tag=solo?'SOLO DRILL':drill?'DRILL':'SHADOW';
+  if(drill&&visible()&&problem)banner('DRILL | Monitoring uncertain · check Torn timer','offline');
   if(solo&&problem){info.textContent='SOLO DRILL | '+problem+'. Leave watcher to reset.';return}
   if(!visible()||!s||problem){info.textContent=tag+' | '+(problem||'Checking')+' - check Torn timer';return}
   const t=s.server+(Date.now()-since)/1000;
@@ -5203,8 +5219,12 @@ const chainWatch=(()=>{
    coverage.style.color=roles.startsWith('Open')?'#ffad91':'inherit';
   }
   const lost=drill&&!solo&&roles.startsWith('Open')&&v.mine;
-  if(!lost&&gapAlert){notice.hidden=true;gapAlert=false}
-  if(notice&&(!v.call||v.claim&&v.tier<2))notice.hidden=true;
+  if(drill){
+   const role=v.mine||s.who;
+   const signal=s.phase==='Active'?(v.mine||!v.fresh?watchSignal(role,v,v.tier,s.end-t,v.claim&&v.claim.role===role):null):null;
+   if(signal)banner('DRILL | '+role+' · '+signal[1]+(lost?' · '+roles:''),s.incident,signal[0]);
+   else banner(v.call?'DRILL | '+v.call:'',s.incident,'urgent');
+  }
   info.textContent=tag+' | '+v.line;
   if(!drill){
    const plan=calendar(t),forecast=coach.pace(s,t,plan);
@@ -5235,19 +5255,7 @@ const chainWatch=(()=>{
   show('claim',v.canClaim);show('pass',v.claim?.role===v.mine&&!!v.mine||v.mine==='primary'&&v.tier&&!s.pass);
   show('advance',v.mine);show('stop',v.mine==='primary');
   }
-  if(key!==s.incident){high=0;key=s.incident}
-  const call=v.call&&(!v.claim||v.tier>=2)?v.call:'';
-  if(call||lost){
-   if(!notice){
-    notice=el('div');notice.setAttribute('role','alert');
-    notice.style.cssText='position:fixed;top:12%;left:5%;width:90%;text-align:center;background:#952035;color:white;font:bold 16px sans-serif;padding:9px 0;pointer-events:none;z-index:999999';
-    document.body.append(notice);
-   }
-   gapAlert=!call;
-   const line='DRILL | '+(call||roles);
-   if(notice.textContent!==line){high=v.tier;notice.textContent=line}
-   notice.hidden=false;
-  }
+
  }
  async function send(action=''){
   if(busy||!visible()||!mode)return;
@@ -5320,6 +5328,9 @@ const chainWatch=(()=>{
  function mount(host){
   if(!permitted())return;
   if(!root){
+   const css=el('style');
+   css.textContent='.rhq-watch-signal{position:fixed;top:max(12%,env(safe-area-inset-top));left:5%;width:90%;box-sizing:border-box;z-index:2147483646;pointer-events:none;text-align:center;padding:10px 6px;font:bold 16px sans-serif;background:#41444c;color:white}.rhq-watch-signal[data-tone=safe]{background:#176239}.rhq-watch-signal[data-tone=warning]{background:#ffce57;color:#211900}.rhq-watch-signal[data-tone=urgent]{background:#a01c30}@keyframes rhq-watch-pulse{50%{background-color:#671726}}@media(prefers-reduced-motion:no-preference){.rhq-watch-signal[data-tone=urgent]{animation:rhq-watch-pulse 1.4s ease-in-out infinite}}';
+   document.head.append(css);
    root=el('details');info=el('p');state=el('p');goal=el('p');
    root.append(el('summary','Chain Watcher | Owner test'),info,state,goal);
    coverage=el('p');draft=el('textarea');draft.readOnly=true;draft.rows=4;draft.style.cssText='width:100%;box-sizing:border-box';draft.setAttribute('aria-label','Optional opening shift message. Select to copy.');draft.onclick=()=>draft.select();
