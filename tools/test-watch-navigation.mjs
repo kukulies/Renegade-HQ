@@ -15,7 +15,7 @@ class Node{
 let finder=null;
 function page(path,id=1){
  const handlers={},intervals=new Set(),body=new Node(),head=new Node();
- const ctx={report:{id,faction:2},HQ_OWNER:1,HQ_URL:'https://fixture.test/v1/beta/report',FACTION:2,generation:1,crypto:webcrypto,MouseEvent:class{constructor(type){this.type=type}},location:{pathname:path,origin:'https://www.torn.com'},Date:class extends Date{static now(){return now}},
+ const ctx={URLSearchParams,report:{id,faction:2},HQ_OWNER:1,HQ_URL:'https://fixture.test/v1/beta/report',FACTION:2,generation:1,crypto:webcrypto,MouseEvent:class{constructor(type){this.type=type}},location:{pathname:path,origin:'https://www.torn.com'},Date:class extends Date{static now(){return now}},
  document:{body,head,getElementById:id=>id==='ff-scouter-chain-btn'?finder:null,hidden:false,addEventListener:(e,f)=>handlers[e]=f},window:{addEventListener:(e,f)=>handlers[e]=f},
  sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
  el:(t,v)=>new Node(t,v),setInterval:f=>(intervals.add(f),f),clearInterval:f=>intervals.delete(f),
@@ -66,9 +66,11 @@ const urgent=gym.body.children.at(-1).children[0];
 assert.equal(urgent.disabled,false);
 urgent.onclick();assert.match(urgent.textContent,/Enable the green FF/);
 let actions=[];
-finder={tagName:'A',origin:'https://www.torn.com',pathname:'/loader.php',getAttribute:()=>'/loader.php?sid=attack&user2ID=123',
+finder={tagName:'A',origin:'https://www.torn.com',pathname:'/page.php',search:'?sid=attack&user2ID=123',getAttribute:()=>'/page.php?sid=attack&user2ID=123',
  dispatchEvent:e=>actions.push(e.type),click:()=>actions.push('click')};
 now+=1500;urgent.onclick();urgent.onclick();
 assert.deepEqual(actions,['mousedown','click']);
 assert.match(urgent.textContent,/DRILL/);
 console.log('Passed urgent-banner FF target tap, missing finder and double-tap suppression.');
+
+finder.search='?sid=other';now+=1500;urgent.onclick();assert.equal(actions.filter(x=>x==='click').length,1);
