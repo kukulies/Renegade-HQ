@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.175
+// @version      1.0.176
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.175', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.176', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -5126,9 +5126,32 @@ const chainWatch=(()=>{
   }catch{if(serial===seq)health='Unknown'}
   finally{if(serial===seq)checking=false}
  }
+ let targetMessage='',targetMessageUntil=0,lastTargetTap=-Infinity;
+ function openScouterTarget(){
+  if(!visible()||!permitted()||notice?.hidden||notice?.dataset.tone!=='urgent'||Date.now()-lastTargetTap<1200)return;
+  lastTargetTap=Date.now();
+  const finder=document.getElementById('ff-scouter-chain-btn');
+  if(finder?.tagName==='A'){
+   // FF Scouter prepares its native target link on mouse-down.
+   finder.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,view:window}));
+   const href=finder.getAttribute('href');
+   if(href&&href!=='#'){
+    if(finder.origin===location.origin&&['/profiles.php','/loader.php','/attack.php'].includes(finder.pathname)){
+     finder.click();return;
+    }
+   }
+  }
+  targetMessage=finder?'FF Scouter has no target ready':'Enable the green FF Scouter button';
+  targetMessageUntil=Date.now()+3500;draw();
+ }
  function banner(text,id,tone='unknown'){
   if(!text){if(notice)notice.hidden=true;alertKey='';return}
-  if(!notice){notice=el('div');notice.setAttribute('role','status');document.body.append(notice)}
+  if(!notice){
+   notice=el('button');notice.type='button';notice.onclick=openScouterTarget;
+   document.body.append(notice);
+  }
+  notice.disabled=tone!=='urgent';
+  if(!notice.disabled)text+=' · '+(Date.now()<targetMessageUntil?targetMessage:mode==='live'?'Open FF target':'Open real FF target');
   notice.className='rhq-watch-signal';notice.dataset.tone=tone;
   if(alertKey!==id||notice.textContent!==text){notice.textContent=text;alertKey=id}
   notice.hidden=false;
@@ -5349,7 +5372,7 @@ const chainWatch=(()=>{
   if(!permitted())return;
   if(!root){
    const css=el('style');
-   css.textContent='.rhq-watch-signal{position:fixed;top:max(4px,env(safe-area-inset-top));left:5%;width:90%;box-sizing:border-box;z-index:2147483646;pointer-events:none;text-align:center;padding:10px 6px;font:bold 16px sans-serif;background:#41444c;color:white}.rhq-watch-signal[data-tone=safe]{background:#176239}.rhq-watch-signal[data-tone=warning]{background:#ffce57;color:#211900}.rhq-watch-signal[data-tone=urgent]{background:#a01c30}@keyframes rhq-watch-pulse{50%{background-color:#671726}}@media(prefers-reduced-motion:no-preference){.rhq-watch-signal[data-tone=urgent]{animation:rhq-watch-pulse 1.4s ease-in-out infinite}}';
+   css.textContent='.rhq-watch-signal{position:fixed;top:max(4px,env(safe-area-inset-top));left:5%;width:90%;box-sizing:border-box;z-index:2147483646;pointer-events:none;text-align:center;padding:10px 6px;font:bold 16px sans-serif;background:#41444c;color:white}.rhq-watch-signal[data-tone=safe]{background:#176239}.rhq-watch-signal[data-tone=warning]{background:#ffce57;color:#211900}.rhq-watch-signal:disabled{opacity:1}.rhq-watch-signal[data-tone=urgent]{background:#a01c30;pointer-events:auto;cursor:pointer}@keyframes rhq-watch-pulse{50%{background-color:#671726}}@media(prefers-reduced-motion:no-preference){.rhq-watch-signal[data-tone=urgent]{animation:rhq-watch-pulse 1.4s ease-in-out infinite}}';
    document.head.append(css);
    root=el('details');info=el('p');state=el('p');goal=el('p');
    root.append(el('summary','Chain Watcher | Owner test'),info,state,goal);
