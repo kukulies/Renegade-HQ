@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.174
+// @version      1.0.175
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.174', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.175', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -5136,12 +5136,12 @@ const chainWatch=(()=>{
  function liveDraw(show){
   const team=mode==='team',title=team?'TEAM DRILL':'LIVE TEST',owner=report.id===HQ_OWNER;
   const ready=fit(),now=Date.now();
-  info.textContent=title+' · Foreground only. Keep the Torn timer in view. '+(!opted?'Unavailable':team?'Simulated ready':ready?'Ready · confirm target manually':health==='Ready'?'Reading expired':health||'Checking energy and status');
+  info.textContent=title+' · Watching this Torn tab. '+(!opted?'Unavailable':team?'Simulated ready':ready?'Ready · confirm target manually':health==='Ready'?'Reading expired':health||'Checking energy and status');
   show('available',!opted);show('away',opted);
   if(!visible()){banner('');coverage.textContent='Monitoring paused';return}
   if(problem||!s){
    state.textContent=problem||'Connecting…';coverage.textContent='Coverage unknown';
-   banner(problem?title+' · Monitoring uncertain. Check Torn timer.':'','offline');return;
+   banner(title+(problem?' · Monitoring uncertain. Check Torn timer.':' · Checking watcher status…'),'offline');return;
   }
   const t=s.server+(now-since)/1000,{v,tier,responding,call}=watchDispatch(s,t,ready);
   state.textContent=v.line;
@@ -5189,9 +5189,29 @@ const chainWatch=(()=>{
  const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
  let solo=false,partner='',run=0,asBackup=false;
  let root,info,state,notice,goal,buttons={},mode='',device='',timer,seq=0,busy=false,last=0,s,token,gen,since,problem='';
- const visible=()=>!document.hidden&&!ocCombatPage();
+ const visible=()=>!document.hidden;
  const permitted=watchAccess;
- function reset(){
+ const sessionKey='rrr.watchSession175';
+ function rememberSession(){
+  if(!mode||!permitted()||(!coordinated()&&mode!=='drill')||(solo&&!run))return;
+  try{sessionStorage.setItem(sessionKey,JSON.stringify({actor:report.id,mode,device,solo,partner,run,asBackup,opted,at:Date.now()}));}catch{}
+ }
+ function resumeSession(){
+  if(mode||!visible()||!permitted())return;
+  let record;
+  try{record=JSON.parse(sessionStorage.getItem(sessionKey));}catch{return}
+  if(!record)return;
+  if(record.actor!==report.id||!['drill','team','live'].includes(record.mode)||!Number.isFinite(record.at)||record.at>Date.now()||Date.now()-record.at>120000||
+     !/^[0-9a-f]{24}$/.test(record.device)||(record.solo&&(record.mode!=='drill'||!Number.isSafeInteger(record.run)||record.run<=0||!/^[0-9a-f]{24}$/.test(record.partner)))){
+   try{sessionStorage.removeItem(sessionKey)}catch{}return;
+  }
+  if(!root)mount(null);
+  mode=record.mode;device=record.device;solo=record.solo===true;partner=record.partner;run=record.run;
+  asBackup=record.asBackup===true;opted=record.opted===true;gen=generation;token=get('hqToken','');
+  timer=setInterval(tick,1000);tick();
+ }
+ function reset(preserve=false){
+  if(!preserve)try{sessionStorage.removeItem(sessionKey)}catch{}
   opted=checking=false;health=pendingAction=alertKey='';healthAt=nextHealth=0;clearInterval(timer);coach=watchCoach();linkOffer='';solo=false;partner='';run=0;asBackup=false;mode='';s=null;seq++;busy=false;last=0;problem='';
   notice?.remove();notice=null;
  }
@@ -5204,10 +5224,10 @@ const chainWatch=(()=>{
   recapText();draft.hidden=true;linkOffer='';
   if(mode&&(!visible()||problem))unavailable();
   if(notice&&(!s||problem||!visible()))notice.hidden=true;
-  if(!mode){if(visible()&&permitted())preflight(Date.now()/1000);else draft.value='';info.textContent='Foreground only. Keep this page open for alerts. Use Torn for real saves.';for(const k of ['solo','shadow','drill'])show(k,report.id===HQ_OWNER);show('live',true);show('team',true);return}
+  if(!mode){if(visible()&&permitted())preflight(Date.now()/1000);else draft.value='';info.textContent='Foreground only. Watch alerts follow this Torn tab. Use Torn for real saves.';for(const k of ['solo','shadow','drill'])show(k,report.id===HQ_OWNER);show('live',true);show('team',true);return}
   show('leave',true);if(coordinated()){draft.hidden=true;liveDraw(show);return}
   const drill=mode==='drill',tag=solo?'SOLO DRILL':drill?'DRILL':'SHADOW';
-  if(drill&&visible()&&problem)banner('DRILL | Monitoring uncertain · check Torn timer','offline');
+  if(drill&&visible()&&(problem||!s))banner(problem?'DRILL | Monitoring uncertain · check Torn timer':'DRILL | Checking watcher status…','offline');
   if(solo&&problem){info.textContent='SOLO DRILL | '+problem+'. Leave watcher to reset.';return}
   if(!visible()||!s||problem){info.textContent=tag+' | '+(problem||'Checking')+' - check Torn timer';return}
   const t=s.server+(Date.now()-since)/1000;
@@ -5293,13 +5313,13 @@ const chainWatch=(()=>{
    }else r=await request(device,action);
    if(serial!==seq)return;
    if(!visible()||!permitted()||generation!==gen||token!==get('hqToken','')||r.mode!==mode||!Number.isSafeInteger(r.server)||Date.now()-at>6000||s&&r.version<s.version)throw Error();
-   since=at;s=r;problem='';
+   since=at;s=r;problem='';if(r.phase==='Drill over'){try{sessionStorage.removeItem(sessionKey)}catch{}}else rememberSession();
   }catch(e){if(serial===seq)problem=/^(Drill |Check-in )/.test(e.message)?e.message:/401|403/.test(e.message)?'Reconnect HQ':'Connection uncertain'}
   finally{if(serial===seq){busy=false;draw();if(pendingAction&&coordinated()){const op=pendingAction;pendingAction='';send(op)}}}
  }
  function tick(){
   if(!mode){draw();return;}
-  if(gen!==generation||!permitted()||get('hqToken','')!==token||!root.isConnected){reset();draw();return}
+  if(gen!==generation||!permitted()||get('hqToken','')!==token){reset();draw();return}
   if(!visible()){unavailable();seq++;s=null;busy=checking=false;health=pendingAction='';nextHealth=last=0;draw();return}
   if(coordinated()){void readiness();if(!fit()&&s?.who&&!busy&&Date.now()-last>=1000)last=0}draw();if(!(solo&&(problem||s?.phase==='Drill over'))&&Date.now()-last>=4000)send();
  }
@@ -5307,7 +5327,7 @@ const chainWatch=(()=>{
   if(a==='leave'){if(solo){if(run&&s?.phase==='Active'&&visible()&&permitted()&&get('hqToken','')===token)hqRequest('POST',token,{mode,device,action:'stop',incident:s.incident},HQ_URL.replace('/v1/beta/report','/v1/owner/chain')).catch(()=>{});}else send('leave');reset();draw();return}
   if(!permitted()||!visible())return;
   if(coordinated()&&['away','available'].includes(a)){
-   opted=a==='available';health='';draw();if(opted)void readiness();
+   opted=a==='available';rememberSession();health='';draw();if(opted)void readiness();
    if(busy)pendingAction='status';else send();return;
   }
   if(busy){state.textContent='Syncing - tap again when ready';return;}
@@ -5316,7 +5336,7 @@ const chainWatch=(()=>{
    coach=watchCoach();
    if(a==='solo'){solo=true;partner=newId();a='drill'}
    device=newId();
-   gen=generation;token=get('hqToken','');mode=a;timer=setInterval(tick,1000);tick();return;
+   gen=generation;token=get('hqToken','');mode=a;rememberSession();timer=setInterval(tick,1000);tick();return;
   }
   if(a==='link'){
    const t=s.server+(Date.now()-since)/1000,p=calendar(t);
@@ -5329,7 +5349,7 @@ const chainWatch=(()=>{
   if(!permitted())return;
   if(!root){
    const css=el('style');
-   css.textContent='.rhq-watch-signal{position:fixed;top:max(12%,env(safe-area-inset-top));left:5%;width:90%;box-sizing:border-box;z-index:2147483646;pointer-events:none;text-align:center;padding:10px 6px;font:bold 16px sans-serif;background:#41444c;color:white}.rhq-watch-signal[data-tone=safe]{background:#176239}.rhq-watch-signal[data-tone=warning]{background:#ffce57;color:#211900}.rhq-watch-signal[data-tone=urgent]{background:#a01c30}@keyframes rhq-watch-pulse{50%{background-color:#671726}}@media(prefers-reduced-motion:no-preference){.rhq-watch-signal[data-tone=urgent]{animation:rhq-watch-pulse 1.4s ease-in-out infinite}}';
+   css.textContent='.rhq-watch-signal{position:fixed;top:max(4px,env(safe-area-inset-top));left:5%;width:90%;box-sizing:border-box;z-index:2147483646;pointer-events:none;text-align:center;padding:10px 6px;font:bold 16px sans-serif;background:#41444c;color:white}.rhq-watch-signal[data-tone=safe]{background:#176239}.rhq-watch-signal[data-tone=warning]{background:#ffce57;color:#211900}.rhq-watch-signal[data-tone=urgent]{background:#a01c30}@keyframes rhq-watch-pulse{50%{background-color:#671726}}@media(prefers-reduced-motion:no-preference){.rhq-watch-signal[data-tone=urgent]{animation:rhq-watch-pulse 1.4s ease-in-out infinite}}';
    document.head.append(css);
    root=el('details');info=el('p');state=el('p');goal=el('p');
    root.append(el('summary','Chain Watcher | Owner test'),info,state,goal);
@@ -5341,12 +5361,13 @@ const chainWatch=(()=>{
    recap=el('details');log=el('div');log.style.cssText='white-space:pre-wrap;font-size:13px;line-height:1.6';
    recap.append(el('summary','Session recap'),log);shifts=watchShiftBoard(permitted,report.id);root.append(recap,draft,shifts.box,watchHoursPanel(permitted,report.id));root.ontoggle=shifts.resume;
    document.addEventListener('visibilitychange',tick);
-   window.addEventListener('pagehide',()=>{reset();draw()});
+   window.addEventListener('pagehide',()=>{reset(true)});
+   window.addEventListener('pageshow',resumeSession);
   }
-  host.append(root);draw();
+  host?.append(root);draw();
   if(shifts?.box.open&&!shifts.box.children[1].textContent)queueMicrotask(shifts.resume);
  }
- return {mount,resumeBoard:()=>shifts?.resume()};
+ return {mount,resumeSession,resumeBoard:()=>shifts?.resume()};
 })();
 
 // END OWNER CHAIN
@@ -6894,7 +6915,7 @@ renderSettings.calView=(id,m)=>{
 return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan,noteRacingProfile};
 })();
 
-function autoRefresh(){if(document.hidden||!get('key',''))return;void captureSunday().catch(()=>{});void refreshStacking();
+function autoRefresh(){if(document.hidden||!get('key',''))return;if(typeof chainWatch!=='undefined')chainWatch.resumeSession();void captureSunday().catch(()=>{});void refreshStacking();
 if(report&&!hqBusy&&get('hqConsent',false)&&get('hqVerifyConsent',false)&&verificationDue(Date.now()))void syncHQ(report);
 if(!hqBusy){void refreshShared();}void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);return refresh(false,!canFullPoll(get('lastFullPoll',null),Date.now()));}
 async function loadPdaKeys(bridge,keys,target){
@@ -6993,6 +7014,7 @@ if(typeof GM_xmlhttpRequest!=='function')return;const css=el('style');css.textCo
 .rrr-panel .hc .hc-key{justify-content:flex-start;gap:4px 12px}
 
 `+'.rrr-panel .rrr-section{min-width:0;box-sizing:border-box}.rrr-panel .rrr-section h3{font-size:14px;margin:10px 0 6px}.rrr-panel [hidden]{display:none!important}.rrr-panel{background:#18181b;color:#fff;border:1px solid #a52230;border-radius:8px;padding:12px;margin:12px 0;font:14px system-ui;box-sizing:border-box}.rrr-panel p{margin:5px 0;line-height:1.35}.rrr-panel details{margin:6px 0}.rrr-panel h2{margin:4px 0;color:#ff5866;font-size:18px}.rrr-panel button,.rrr-panel input{margin:4px;padding:8px;max-width:100%;box-sizing:border-box}.rrr-oc{display:block;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);z-index:9999;background:#a31627;color:white!important;padding:10px 16px;border:2px solid #ff6a78;border-radius:10px;font:bold 14px system-ui;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px #0009;animation:rrrpulse 1.4s ease-in-out infinite}.rrr-oc.rrr-oc-join{top:50%;transform:translate(-50%,-50%);padding:20px 28px;min-width:180px;max-width:85vw;text-align:center;font:bold 22px system-ui;box-sizing:border-box}@keyframes rrrpulse{50%{background:#f04455;box-shadow:0 0 12px #f04455}}@media(prefers-reduced-motion:reduce){.rrr-oc{animation:none}}.rrr-panel{max-width:540px;margin:12px auto!important;padding:12px!important;border:1px solid #393939!important;background:#131313!important;border-radius:16px!important;font:14px/1.4 system-ui,sans-serif!important;color:#f5f5f5!important}.rrr-panel .rrr-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.rrr-panel h2{font-size:18px!important;letter-spacing:.04em;margin:0!important;color:#f04455!important}.rrr-panel button{background:#242424!important;color:#f5f5f5!important;border:1px solid #414141!important;border-radius:8px!important;padding:7px 10px!important;font:inherit!important;min-height:32px}.rrr-panel .rrr-body[hidden],.rrr-panel .rrr-compact-score[hidden]{display:none!important}.rrr-panel .rrr-compact-score{font-weight:700;font-size:15px;white-space:nowrap;color:#eee;margin-left:auto}.rrr-panel .rrr-header h2{min-width:0;flex:1}.rrr-panel .rrr-actions{flex-shrink:0}.rrr-panel .rrr-overview{border-bottom:1px solid #333;padding:8px 0 12px}.rrr-panel .rrr-score{font-size:26px;color:#aaa}.rrr-panel .rrr-metric{padding:8px 0}.rrr-panel .rrr-row{display:flex;justify-content:space-between;gap:8px;align-items:center}.rrr-panel .rrr-track{height:6px;background:#383838;border-radius:999px;margin-top:6px;overflow:hidden}.rrr-panel .rrr-fill{height:100%;background:#f04455;border-radius:999px}.rrr-panel .rrr-fill.met{background:#55d682}.rrr-panel .rrr-muted,.rrr-panel #rrr-progress{font-size:12px;color:#aaa}.rrr-panel .rrr-status{font-weight:600;padding:5px 0}.rrr-panel details{border-top:1px solid #333;padding-top:6px}.rrr-panel textarea{max-width:100%;box-sizing:border-box;color:#111;background:#fff}.rrr-panel{padding:9px!important}.rrr-panel .rrr-actions{display:flex;gap:3px}.rrr-panel .rrr-actions button{min-width:30px;padding:3px 7px!important;margin:0!important}.rrr-panel .rrr-metric{padding:4px 0}.rrr-panel .rrr-overview{padding:3px 0 6px}.rrr-panel .rrr-statuses{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0}.rrr-panel .rrr-status{background:#303030;color:#ddd;border-radius:999px;padding:3px 8px;font-size:12px}.rrr-panel .rrr-status[data-state=enrolled],.rrr-panel .rrr-status[data-state=active]{background:#163526;color:#62db89}.rrr-panel .rrr-status[data-state="not enrolled"],.rrr-panel .rrr-status[data-state=inactive]{background:#451b26;color:#ff8993}.rrr-panel label{display:block;margin:6px 0;color:#ddd}.rrr-panel label input,.rrr-panel label textarea{display:block;width:100%;margin:3px 0!important}.rrr-panel summary{cursor:pointer;font-weight:600}.rrr-panel .rrr-row{min-height:26px}.rrr-panel .rrr-draft{padding:8px;border:1px solid #38383c;border-radius:10px;background:#1b1b1d;min-width:0}.rrr-panel .rrr-draft label{font-size:12px;margin:8px 0}.rrr-panel .rrr-draft input,.rrr-panel .rrr-draft textarea{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;background:#252528!important;color:#f5f5f5!important;border:1px solid #45454a!important;border-radius:8px!important;padding:8px!important;font:inherit!important;color-scheme:dark;min-height:36px}.rrr-panel .rrr-draft input[type=date]{appearance:none;-webkit-appearance:none}.rrr-panel .rrr-draft input[type=date]::-webkit-date-and-time-value{text-align:left}.rrr-panel .rrr-draft button:first-of-type{background:#8e2635!important;border-color:#a93646!important}.rrr-panel .rrr-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}.rrr-panel .rrr-nav button{margin:0!important;min-height:40px;font-weight:600!important}.rrr-panel .rrr-nav button[aria-pressed=true]{background:#8e2635!important;border-color:#f04455!important;color:#fff!important}.rrr-panel .rrr-pane{min-width:0}.rrr-panel .rrr-overview{background:linear-gradient(135deg,#292024,#1b1b1d);border:1px solid #483139;border-radius:12px;padding:12px!important;margin-bottom:8px}.rrr-panel .rrr-overview small{display:block;margin-top:4px}.rrr-panel .rrr-score{display:block;font-size:32px;color:#fff;letter-spacing:-.03em}.rrr-panel .rrr-pane>details{padding:8px;border:1px solid #38383c;border-radius:10px;background:#19191b}.rrr-panel .rrr-pane>.rrr-row{padding:8px;border-bottom:1px solid #38383c}.rrr-panel{display:flow-root!important;position:relative!important;float:none!important;clear:both!important;isolation:isolate;flex:0 0 auto;align-self:stretch;width:100%;height:auto!important;max-height:none!important;text-align:left!important;text-transform:none!important}.rrr-panel [hidden]{display:none!important}';css.textContent+='.rrr-panel .rrr-pace-dot{display:inline-block;font-size:.85em;line-height:1;vertical-align:baseline;color:#969696;margin-right:2px}.rrr-panel .rrr-pace-dot[data-pace=green]{color:#55d682}.rrr-panel .rrr-pace-dot[data-pace=yellow]{color:#f6c85f}.rrr-panel .rrr-pace-dot[data-pace=red]{color:#ff6676}';css.textContent+="#rrr-racing-panel.rrr-panel{margin:8px 0!important;max-width:100%!important;border:1px solid #6d303a!important;border-left:3px solid #f04455!important;border-radius:10px!important;background:linear-gradient(105deg,#27171b 0%,#19191b 60%,#1c1c1f 100%)!important;padding:0!important;overflow:hidden;box-shadow:0 2px 9px #0003}\n#rrr-racing-panel>.rrr-race-header{display:flex!important;align-items:center;gap:9px;min-height:43px;padding:7px 11px;cursor:pointer;list-style:none;position:relative;isolation:isolate;font:600 15px/1.18 system-ui,sans-serif!important;box-sizing:border-box}\n#rrr-racing-panel>.rrr-race-header::-webkit-details-marker{display:none}\n#rrr-racing-panel>.rrr-race-header::after{content:\"\";position:absolute;inset:0 0 0 auto;width:76px;background:repeating-conic-gradient(#ffffff0f 0% 25%,transparent 0% 50%) 0 0/14px 14px;mask-image:linear-gradient(90deg,transparent,#000);pointer-events:none;z-index:-1}\n#rrr-racing-panel .rrr-race-mark{background:#bd263b;color:white;font:bold italic 15px/1 system-ui,sans-serif;letter-spacing:-.08em;padding:7px 8px;border-radius:5px;flex-shrink:0;box-shadow:inset 0 1px #ffffff38}\n#rrr-racing-panel .rrr-race-title{color:#fff;flex:1;min-width:0;overflow-wrap:anywhere;letter-spacing:.015em}\n#rrr-racing-panel .rrr-race-chevron{width:8px;height:8px;border:solid #ff6676;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 4px 4px 4px;flex-shrink:0}\n#rrr-racing-panel[open] .rrr-race-chevron{transform:rotate(225deg);margin-top:6px}\n#rrr-racing-panel[open]>.rrr-race-header{border-bottom:1px solid #60313a;margin-bottom:7px}\n#rrr-racing-panel[open]{padding-bottom:9px!important}\n#rrr-racing-panel>:not(summary){margin-left:10px!important;margin-right:10px!important}\n#rrr-racing-panel .rrr-race-note,#rrr-racing-panel .rrr-race-discovery{display:block;color:#b8b5ba;font-size:12px;line-height:1.4}\n#rrr-racing-panel .rrr-race-event{font-size:15px;font-weight:700;color:#ffd6db;margin-top:7px}\n#rrr-racing-panel .rrr-race-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;margin-bottom:8px}\n#rrr-racing-panel .rrr-race-actions button,#rrr-racing-panel .rrr-race-actions a{flex:1 1 115px;min-height:36px;box-sizing:border-box;text-align:center;border-radius:7px;margin:0!important;padding:8px;font:600 12px/1.3 system-ui!important;text-decoration:none!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-actions .rrr-race-primary{background:#98283b!important;border-color:#d04456!important}\n#rrr-racing-panel .rrr-race-link{background:#29292e;border:1px solid #555158;display:flex;align-items:center;justify-content:center}\n#rrr-racing-panel .rrr-race-body{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0 10px 10px} #rrr-racing-panel .rrr-race-body small{display:block;overflow-wrap:anywhere} #rrr-racing-panel .rrr-race-body .rrr-race-actions{margin:2px 0;flex-direction:column;align-items:stretch} #rrr-racing-panel .rrr-race-body .rrr-race-actions button,#rrr-racing-panel .rrr-race-body .rrr-race-actions a{flex:0 1 auto;width:100%} #rrr-racing-panel .rrr-race-body .rrr-race-primary{background:#98283b!important;border-color:#d04456!important;color:#fff!important} #rrr-racing-panel .rrr-race-secondary{align-self:flex-start;background:transparent!important;border:0!important;color:#f2d9dd!important;text-decoration:underline!important;padding:4px 0!important;margin:0!important;min-height:30px;text-align:left} #rrr-racing-panel .rrr-race-footer{display:flex;flex-direction:column;gap:4px;border-top:1px solid #38343a;padding-top:5px;margin-top:2px} #rrr-racing-panel .rrr-race-manage-row,#rrr-racing-panel #rrr-race-import{border-top:1px solid #38343a;padding-top:7px;margin-top:5px} #rrr-racing-panel .rrr-race-body input{display:block;width:100%;background:#29292e;color:#fff;border:1px solid #5b565e;border-radius:7px} #rrr-racing-panel .rrr-race-body>small:last-child{color:#b8b5ba;font-size:11px} #rrr-racing-panel .rrr-race-season{display:flex;align-items:center;gap:8px;justify-content:space-between}\n#rrr-racing-panel select{background:#29292e;color:#f5f5f5;border:1px solid #5b565e;border-radius:6px;padding:6px;min-height:32px;font:inherit;color-scheme:dark}\n#rrr-racing-panel .rrr-race-standings-title{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#fff!important;font-size:15px}\n#rrr-racing-panel .rrr-race-standings-back{margin:0!important;padding:4px 10px!important;min-height:30px;font:600 12px/1.3 system-ui!important;width:auto!important}\n#rrr-racing-panel .rrr-race-season{gap:6px;margin:3px 0 0}\n#rrr-racing-panel .rrr-race-season button{flex:0 0 34px;min-width:34px!important;min-height:32px;margin:0!important;padding:0!important;font:600 21px/1 system-ui!important;color:#fff!important}\n#rrr-racing-panel .rrr-race-season button:disabled{opacity:.38}\n#rrr-racing-panel .rrr-race-season strong{font:700 14px/1.3 system-ui!important;color:#fff!important;text-align:center}\n#rrr-racing-panel .rrr-race-standings-status{color:#c2b9c0!important;font:12px/1.35 system-ui!important;margin:2px 0 4px}\n#rrr-racing-panel .rrr-race-standings{display:block;width:100%;min-width:0;box-sizing:border-box;background:#18181d!important;border:1px solid #3c353b;border-radius:8px;overflow:hidden;color:#f5f3f5!important;font:12px/1.3 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow{display:grid!important;grid-template-columns:24px minmax(0,1fr) 34px 28px 34px;column-gap:6px;align-items:center;box-sizing:border-box;min-height:31px;padding:5px 7px;border-top:1px solid #353138;color:#f5f3f5!important;background:#1d1c21!important}\n#rrr-racing-panel .rrr-race-rankrow:nth-child(odd){background:#222126!important}\n#rrr-racing-panel .rrr-race-rankrow>span{display:block;min-width:0;color:#f5f3f5!important;background:transparent!important;font:inherit!important;text-align:right;font-variant-numeric:tabular-nums}\n#rrr-racing-panel .rrr-race-rankrow>span:nth-child(-n+2){text-align:left}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-rankhead{min-height:28px;background:#29242a!important;border-top:0;border-bottom:1px solid #75404a}\n#rrr-racing-panel .rrr-race-rankhead>span{color:#d2c7ce!important;font:600 10px/1.25 system-ui!important}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-driver{font-weight:600!important;overflow-wrap:anywhere}\n#rrr-racing-panel .rrr-race-rankrow>span.rrr-race-points{font-weight:800!important;color:#ffcad2!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"1\"]>span:first-child{color:#ffd06e!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow[data-podium=\"3\"]>span:first-child{color:#f1ae86!important;font-weight:800!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own{background:#263b31!important;box-shadow:inset 3px 0 #4eac77}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own>span{color:#e6ffed!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"1\"]>span:first-child{color:#ffd06e!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"2\"]>span:first-child{color:#d5ddeb!important}\n#rrr-racing-panel .rrr-race-rankrow.rrr-race-own[data-podium=\"3\"]>span:first-child{color:#f1ae86!important}\n#rrr-racing-panel>.rrr-race-header:focus-visible,#rrr-racing-panel a:focus-visible,#rrr-racing-panel button:focus-visible{outline:2px solid #ff7887;outline-offset:1px}\n@media(max-width:380px){#rrr-racing-panel>.rrr-race-header{font-size:14px!important;gap:7px;padding:6px 8px}#rrr-racing-panel .rrr-race-mark{font-size:13px;padding:6px 7px}}";document.head.append(css);const saved=get('savedReport',null);if(get('key','')&&saved?.faction===FACTION&&Date.parse(saved.start)>=windowFor(Date.now()).start-7*DAY){report=cachedReport(saved);reportKey=get('key','');}ensureHQPanel();renderBadge();try{racing.tick()}catch{}
+if(typeof chainWatch!=='undefined')chainWatch.resumeSession();
 startBackgroundChecks([
  {name:'activity',interval:30000,run:autoRefresh},
  {name:'shared-armory',interval:2000,run:warmSharedArmory},
