@@ -57,7 +57,7 @@ assert.equal(gym.body.children.at(-1).dataset.tone,'warning');
 const help=gym.body.children.at(-1).children[1];
 assert.equal(help.hidden,false);help.onclick();help.onclick();await flush();
 assert.equal(requests.filter(r=>r.action==='pass').length,1);
-assert.match(gym.body.children.at(-1).children[0].textContent,/You’re up/);
+assert.match(gym.body.children.at(-1).children[0].textContent,/You are up/);
 assert.equal(gym.body.children.at(-1).dataset.tone,'urgent');
 assert.equal(requests.filter(r=>r.action==='start').length,1);
 console.log('Solo drill restored both device leases without starting a second drill.');
