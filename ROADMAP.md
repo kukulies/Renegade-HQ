@@ -8,6 +8,10 @@ Prioritize urgent changes. Treat 30 Torn calls per minute as a planning target w
 
 Use one shared source. Start each feature with Kukulies, bring Kuk97 onto the same candidate when directed, fix both together during pilot, and promote the tested revision to the faction on specific approval. Scope the Worker to the same audience. In each HQ post, tell its readers what changes for them, who actually has it, what the evidence shows, and any outstanding live check that matters to them. Use the current release record for versions and keep simulated outcomes clearly labeled.
 
+## Owner v1.0.176 — FF Scouter shortcut
+
+Tapping the urgent watcher banner activates the installed FF Scouter target link. Drill banners identify that the target is real. Automated click and navigation checks passed; live PDA integration is pending. The scheduled faction release remains v1.0.173.
+
 ## Owner v1.0.175 — watcher across Torn pages
 
 An active watcher resumes in the same foreground Torn tab using its existing device identity. Each page requests fresh role and timer data. Solo drills restore both simulated roles. Leave watcher clears the session. Simulated navigation, color transitions, back navigation, account isolation and explicit leave passed. Live PDA navigation remains to be checked. Tonight's approved faction release stays pinned to v1.0.173.
