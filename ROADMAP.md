@@ -8,6 +8,10 @@ Prioritize urgent changes. Treat 30 Torn calls per minute as a planning target w
 
 Use one shared source. Start each feature with Kukulies, bring Kuk97 onto the same candidate when directed, fix both together during pilot, and promote the tested revision to the faction on specific approval. Scope the Worker to the same audience. In each HQ post, tell its readers what changes for them, who actually has it, what the evidence shows, and any outstanding live check that matters to them. Use the current release record for versions and keep simulated outcomes clearly labeled.
 
+## Owner v1.0.173 — PDA navigation and refresh status
+
+The performance header shows report coverage in TCT and marks a full refresh only while it is running. PDA startup restores the verified playtime window identified by the December 28 Daily Release audit. Simulated 90-second navigation with persisted data, OC-only polling and a failed full refresh passed. A live device page switch is outstanding. Pilot and faction remain on v1.0.172.
+
 ## Faction release v1.0.172
 
 Kukulies approved the faction rollout after confirming matching 76 playtime points and a 121.4 subtotal on PDA. Owner, Kuk97 and faction feeds now deliver v1.0.172. Worker b437dadf is active. The updated owner client publishes the verified comparison on refresh. The Worker retains that window and returns each ordinary member only their own points. Leadership can view the breakdown. Readers can retrieve the saved comparison with the owner offline. Scoring, access filtering, cache isolation, feed parity and Armory filter checks passed locally. Live delivery to an ordinary member following the owner's first upload remains unconfirmed.
