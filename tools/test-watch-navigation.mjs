@@ -12,10 +12,11 @@ class Node{
  setAttribute(){}
  remove(){this.removed=true}
 }
+let finder=null;
 function page(path,id=1){
  const handlers={},intervals=new Set(),body=new Node(),head=new Node();
- const ctx={report:{id,faction:2},HQ_OWNER:1,HQ_URL:'https://fixture.test/v1/beta/report',FACTION:2,generation:1,crypto:webcrypto,location:{pathname:path},Date:class extends Date{static now(){return now}},
- document:{body,head,hidden:false,addEventListener:(e,f)=>handlers[e]=f},window:{addEventListener:(e,f)=>handlers[e]=f},
+ const ctx={report:{id,faction:2},HQ_OWNER:1,HQ_URL:'https://fixture.test/v1/beta/report',FACTION:2,generation:1,crypto:webcrypto,MouseEvent:class{constructor(type){this.type=type}},location:{pathname:path,origin:'https://www.torn.com'},Date:class extends Date{static now(){return now}},
+ document:{body,head,getElementById:id=>id==='ff-scouter-chain-btn'?finder:null,hidden:false,addEventListener:(e,f)=>handlers[e]=f},window:{addEventListener:(e,f)=>handlers[e]=f},
  sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
  el:(t,v)=>new Node(t,v),setInterval:f=>(intervals.add(f),f),clearInterval:f=>intervals.delete(f),
  watchAccess:()=>id===1,get:k=>k==='hqToken'?'fixture':null,watchPlan:()=>null,
@@ -57,3 +58,14 @@ passed=true;now+=11000;gym.tick();await flush();
 assert.equal(gym.body.children.at(-1).dataset.tone,'urgent');
 assert.equal(requests.filter(r=>r.action==='start').length,1);
 console.log('Solo drill restored both device leases without starting a second drill.');
+
+const urgent=gym.body.children.at(-1);
+assert.equal(urgent.disabled,false);
+urgent.onclick();assert.match(urgent.textContent,/Enable the green FF/);
+let actions=[];
+finder={tagName:'A',origin:'https://www.torn.com',pathname:'/loader.php',getAttribute:()=>'/loader.php?sid=attack&user2ID=123',
+ dispatchEvent:e=>actions.push(e.type),click:()=>actions.push('click')};
+now+=1500;urgent.onclick();urgent.onclick();
+assert.deepEqual(actions,['mousedown','click']);
+assert.match(urgent.textContent,/DRILL/);
+console.log('Passed urgent-banner FF target tap, missing finder and double-tap suppression.');
