@@ -1,5 +1,9 @@
 # Renegade HQ — Master Roadmap
 
+## Owner v1.0.178 — FF Scouter target shortcut
+
+Accept FF Scouter’s page.php attack link from the urgent banner. A local navigation test covers that URL, double taps and unrelated page routes. Owner PDA retest pending.
+
 ## Owner v1.0.177 — Need help
 
 The primary can call the backup from the watcher banner on any Torn page. The checked-in backup sees a flashing red “You’re up!” banner on the next watcher check. The request belongs to one chain incident. Navigation and two-client Worker drills passed, including early escalation, backup claim and reset after a hit. Owner PDA and two-device live confirmation pending. This feature stays on the owner feed.
