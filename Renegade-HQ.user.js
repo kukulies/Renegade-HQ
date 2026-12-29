@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.176
+// @version      1.0.177
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -17,7 +17,7 @@
 'use strict';
 const HQ_OWNER=3765043;
 function isHQLeader(id){if(typeof module!=='undefined'&&module.exports)return [HQ_OWNER,3776628].includes(id);const role=get('hqRole',null);return Boolean(get('hqToken','')&&role?.id===id&&role.role==='leader'&&role.expiresAt>Date.now()/1000&&Date.now()-role.checkedAt<1800000);}
-const FACTION=54168, DAY=86400000, VERSION='1.0.176', SYNC_MS=60000;
+const FACTION=54168, DAY=86400000, VERSION='1.0.177', SYNC_MS=60000;
 const windowFor=(now)=>{const d=new Date(now); const day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());const start=day-d.getUTCDay()*DAY;return {day,start,end:start+7*DAY};};
 const priorWindow=now=>{const w=windowFor(now);return {start:w.start-7*DAY,end:w.start};};
 function energyTarget(start,end,events){
@@ -4793,7 +4793,7 @@ function watchView(s,t){
  if(!Number.isFinite(t)||!Number.isSafeInteger(s.server)||t<s.server||s.bad||!Number.isFinite(age)||age< -6||age>(s.phase==='Idle'?40:18)||t-s.server>9)return {line:'Unverified - check Torn timer',tier:0};
  if(!s.phase||s.phase==='Drill over'||s.phase==='Cooldown'||s.phase==='Idle')return {fresh:s.phase==='Idle'||s.phase==='Cooldown',line:(s.phase||'Waiting for drill')+' | '+age+'s old',tier:0};
  if(!(left>0)||!['Active','Warm-up'].includes(s.phase))return {line:'Time unconfirmed - check Torn',tier:0};
- const tier=s.phase==='Warm-up'?0:left<=60?3:left<=90||s.pass&&left<=120?2:left<=120?1:0;
+ const tier=s.phase==='Warm-up'?0:left<=60?3:left<=90||s.pass?2:left<=120?1:0;
  const ready=k=>s[k]>t;
  const mine=ready(s.who)&&s.who;
  const claim=s.claim?.until>t&&ready(s.claim.role)?s.claim:null;
@@ -5144,16 +5144,33 @@ const chainWatch=(()=>{
   targetMessage=finder?'FF Scouter has no target ready':'Enable the green FF Scouter button';
   targetMessageUntil=Date.now()+3500;draw();
  }
+ let targetButton,helpButton,requestedIncident='',queuedHelp='';
+ function mayAskForHelp(){
+  if(!s||problem||!visible()||!permitted()||!mode||s.phase!=='Active'||s.who!=='primary'||s.pass||s.helpRound===s.incident)return false;
+  const t=s.server+(Date.now()-since)/1000;
+  return s.primary>t&&watchView(s,t).fresh&&(!coordinated()||fit());
+ }
+ function askForHelp(){
+  if(!mayAskForHelp()||requestedIncident===s.incident)return;
+  requestedIncident=s.incident;
+  if(busy)queuedHelp=s.incident;else void send('pass');
+  draw();
+ }
  function banner(text,id,tone='unknown'){
   if(!text){if(notice)notice.hidden=true;alertKey='';return}
   if(!notice){
-   notice=el('button');notice.type='button';notice.onclick=openScouterTarget;
-   document.body.append(notice);
+   notice=el('div');targetButton=el('button');targetButton.type='button';targetButton.onclick=openScouterTarget;
+   helpButton=el('button','Need help');helpButton.type='button';helpButton.onclick=askForHelp;
+   notice.append(targetButton,helpButton);document.body.append(notice);
   }
-  notice.disabled=tone!=='urgent';
-  if(!notice.disabled)text+=' · '+(Date.now()<targetMessageUntil?targetMessage:mode==='live'?'Open FF target':'Open real FF target');
+  targetButton.disabled=tone!=='urgent';
+  if(!targetButton.disabled)text+=' · '+(Date.now()<targetMessageUntil?targetMessage:mode==='live'?'Open FF target':'Open real FF target');
   notice.className='rhq-watch-signal';notice.dataset.tone=tone;
-  if(alertKey!==id||notice.textContent!==text){notice.textContent=text;alertKey=id}
+  if(s?.phase==='Active'&&(s.pass||s.helpRound===s.incident)&&s.who==='backup'&&tone==='urgent')text+=' · You’re up!';
+  if(s?.phase==='Active'&&(s.pass||s.helpRound===s.incident)&&s.who==='primary')text+=' · Backup called';
+  if(alertKey!==id||targetButton.textContent!==text){targetButton.textContent=text;alertKey=id}
+  helpButton.hidden=!mayAskForHelp();helpButton.disabled=!!s&&requestedIncident===s.incident;
+  helpButton.textContent=helpButton.disabled?'Calling backup…':'Need help';
   notice.hidden=false;
  }
  function liveDraw(show){
@@ -5236,7 +5253,7 @@ const chainWatch=(()=>{
  function reset(preserve=false){
   if(!preserve)try{sessionStorage.removeItem(sessionKey)}catch{}
   opted=checking=false;health=pendingAction=alertKey='';healthAt=nextHealth=0;clearInterval(timer);coach=watchCoach();linkOffer='';solo=false;partner='';run=0;asBackup=false;mode='';s=null;seq++;busy=false;last=0;problem='';
-  notice?.remove();notice=null;
+  notice?.remove();notice=null;queuedHelp=requestedIncident='';
  }
  function draw(){
   if(!root)return;
@@ -5337,8 +5354,8 @@ const chainWatch=(()=>{
    if(serial!==seq)return;
    if(!visible()||!permitted()||generation!==gen||token!==get('hqToken','')||r.mode!==mode||!Number.isSafeInteger(r.server)||Date.now()-at>6000||s&&r.version<s.version)throw Error();
    since=at;s=r;problem='';if(r.phase==='Drill over'){try{sessionStorage.removeItem(sessionKey)}catch{}}else rememberSession();
-  }catch(e){if(serial===seq)problem=/^(Drill |Check-in )/.test(e.message)?e.message:/401|403/.test(e.message)?'Reconnect HQ':'Connection uncertain'}
-  finally{if(serial===seq){busy=false;draw();if(pendingAction&&coordinated()){const op=pendingAction;pendingAction='';send(op)}}}
+  }catch(e){if(serial===seq&&action==='pass')requestedIncident='';if(serial===seq)problem=/^(Drill |Check-in )/.test(e.message)?e.message:/401|403/.test(e.message)?'Reconnect HQ':'Connection uncertain'}
+  finally{if(serial===seq){busy=false;draw();if(queuedHelp){const incident=queuedHelp;queuedHelp='';if(s?.incident===incident&&mayAskForHelp())void send('pass');else requestedIncident='';}else if(pendingAction&&coordinated()){const op=pendingAction;pendingAction='';send(op)}}}
  }
  function tick(){
   if(!mode){draw();return;}
@@ -5372,7 +5389,7 @@ const chainWatch=(()=>{
   if(!permitted())return;
   if(!root){
    const css=el('style');
-   css.textContent='.rhq-watch-signal{position:fixed;top:max(4px,env(safe-area-inset-top));left:5%;width:90%;box-sizing:border-box;z-index:2147483646;pointer-events:none;text-align:center;padding:10px 6px;font:bold 16px sans-serif;background:#41444c;color:white}.rhq-watch-signal[data-tone=safe]{background:#176239}.rhq-watch-signal[data-tone=warning]{background:#ffce57;color:#211900}.rhq-watch-signal:disabled{opacity:1}.rhq-watch-signal[data-tone=urgent]{background:#a01c30;pointer-events:auto;cursor:pointer}@keyframes rhq-watch-pulse{50%{background-color:#671726}}@media(prefers-reduced-motion:no-preference){.rhq-watch-signal[data-tone=urgent]{animation:rhq-watch-pulse 1.4s ease-in-out infinite}}';
+   css.textContent='.rhq-watch-signal{position:fixed;top:max(4px,env(safe-area-inset-top));left:5%;width:90%;box-sizing:border-box;z-index:2147483646;pointer-events:none;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;padding:4px;font:bold 16px sans-serif;background:#41444c;color:white}.rhq-watch-signal[data-tone=safe]{background:#176239}.rhq-watch-signal[data-tone=warning]{background:#ffce57;color:#211900}.rhq-watch-signal[hidden],.rhq-watch-signal button[hidden]{display:none}.rhq-watch-signal button{font:inherit;color:inherit;pointer-events:auto;padding:8px;border-radius:5px}.rhq-watch-signal button:first-child{flex:1;background:transparent;border:0}.rhq-watch-signal button:disabled{opacity:1;pointer-events:none}.rhq-watch-signal button:nth-child(2){background:#27282c;color:white;border:1px solid #aaa}.rhq-watch-signal[data-tone=urgent]{background:#a01c30;pointer-events:auto;cursor:pointer}@keyframes rhq-watch-pulse{50%{background-color:#671726}}@media(prefers-reduced-motion:no-preference){.rhq-watch-signal[data-tone=urgent]{animation:rhq-watch-pulse 1.4s ease-in-out infinite}}';
    document.head.append(css);
    root=el('details');info=el('p');state=el('p');goal=el('p');
    root.append(el('summary','Chain Watcher | Owner test'),info,state,goal);
