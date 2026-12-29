@@ -1,5 +1,9 @@
 # Renegade HQ — Master Roadmap
 
+## Owner v1.0.180 — Watcher energy recovery
+
+Checked-in primary and backup see personal low-energy guidance during active watches and owner drills. The banner offers faction Xanax when drug-ready and checks eligible boosters in faction stock before personal Items. Rank by immediate refill or base can energy. Verify routes, highlighting and item permissions on owner PDA before pilot. Personal stock and cooldown details are local. Owner build passes the PDA source guard and watcher regression tests.
+
 ## Owner v1.0.178 — FF Scouter target shortcut
 
 Accept FF Scouter’s page.php attack link from the urgent banner. A local navigation test covers that URL, double taps and unrelated page routes. Owner PDA retest pending.
