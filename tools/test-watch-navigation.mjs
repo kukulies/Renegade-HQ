@@ -23,7 +23,7 @@ function page(path,id=1){
  watchShiftBoard:()=>({box:new Node(),resume(){}}),watchHoursPanel:()=>new Node(),
  watchCoach:()=>({summary:()=>'',gap(){},sample:()=>'Both roles checked in'}),
  hqRequest:async(method,token,p)=>{
- requests.push({...p});if(soloFixture&&p.action==='start')end=now/1000+130;
+ requests.push({...p});if(p.action==='pass')passed=true;if(soloFixture&&p.action==='start')end=now/1000+130;
  if(soloFixture&&['primary','backup'].includes(p.action))leases.set(p.device,p.action);
  if(p.action==='primary'||p.action==='backup')who=p.action;
  return {mode:p.mode,phase:'Active',server:now/1000,at:now/1000,version:1,start:100,end,incident:'a',primary:now/1000+13,backup:now/1000+13,who:soloFixture?leases.get(p.device):who,pass:passed};
@@ -54,12 +54,15 @@ const drill=page('/factions.php');drill.watcher.mount(drill.host);drill.button('
 assert.equal(leases.size,2);drill.handlers.pagehide();
 const gym=page('/gym.php');gym.watcher.resumeSession();await flush();
 assert.equal(gym.body.children.at(-1).dataset.tone,'warning');
-passed=true;now+=11000;gym.tick();await flush();
+const help=gym.body.children.at(-1).children[1];
+assert.equal(help.hidden,false);help.onclick();help.onclick();await flush();
+assert.equal(requests.filter(r=>r.action==='pass').length,1);
+assert.match(gym.body.children.at(-1).children[0].textContent,/You’re up/);
 assert.equal(gym.body.children.at(-1).dataset.tone,'urgent');
 assert.equal(requests.filter(r=>r.action==='start').length,1);
 console.log('Solo drill restored both device leases without starting a second drill.');
 
-const urgent=gym.body.children.at(-1);
+const urgent=gym.body.children.at(-1).children[0];
 assert.equal(urgent.disabled,false);
 urgent.onclick();assert.match(urgent.textContent,/Enable the green FF/);
 let actions=[];
