@@ -1,5 +1,9 @@
 # Renegade HQ — Master Roadmap
 
+## Owner v1.0.177 — Need help
+
+The primary can call the backup from the watcher banner on any Torn page. The checked-in backup sees a flashing red “You’re up!” banner on the next watcher check. The request belongs to one chain incident. Navigation and two-client Worker drills passed, including early escalation, backup claim and reset after a hit. Owner PDA and two-device live confirmation pending. This feature stays on the owner feed.
+
 ## Standing guidance for HQ development and posts
 
 Apply this across Armory, Racing, Calendar, Chain Watcher and future modules. Fetch shared faction information once per freshness window and reuse it for authorized readers. Where work can be split safely, coordinate active clients so they cover different outstanding reads and another can resume if one goes offline. Keep personal data and leader permissions scoped to the signed-in account. A newly opened PDA should show the latest known result and its age.
