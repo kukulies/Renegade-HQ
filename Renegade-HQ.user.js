@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.178
+// @version      1.0.179
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -5166,7 +5166,7 @@ const chainWatch=(()=>{
   targetButton.disabled=tone!=='urgent';
   if(!targetButton.disabled)text+=' · '+(Date.now()<targetMessageUntil?targetMessage:mode==='live'?'Open FF target':'Open real FF target');
   notice.className='rhq-watch-signal';notice.dataset.tone=tone;
-  if(s?.phase==='Active'&&(s.pass||s.helpRound===s.incident)&&s.who==='backup'&&tone==='urgent')text+=' · You’re up!';
+  if(s?.phase==='Active'&&(s.pass||s.helpRound===s.incident)&&s.who==='backup'&&tone==='urgent')text+=' · You are up!';
   if(s?.phase==='Active'&&(s.pass||s.helpRound===s.incident)&&s.who==='primary')text+=' · Backup called';
   if(alertKey!==id||targetButton.textContent!==text){targetButton.textContent=text;alertKey=id}
   helpButton.hidden=!mayAskForHelp();helpButton.disabled=!!s&&requestedIncident===s.incident;
