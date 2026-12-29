@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.177
+// @version      1.0.178
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -5136,12 +5136,12 @@ const chainWatch=(()=>{
    finder.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,view:window}));
    const href=finder.getAttribute('href');
    if(href&&href!=='#'){
-    if(finder.origin===location.origin&&['/profiles.php','/loader.php','/attack.php'].includes(finder.pathname)){
+    if(finder.origin===location.origin&&(['/profiles.php','/loader.php','/attack.php'].includes(finder.pathname)||finder.pathname==='/page.php'&&new URLSearchParams(finder.search).get('sid')==='attack')){
      finder.click();return;
     }
    }
   }
-  targetMessage=finder?'FF Scouter has no target ready':'Enable the green FF Scouter button';
+  targetMessage=finder?'No FF target link yet · tap again when ready':'Enable the green FF Scouter button';
   targetMessageUntil=Date.now()+3500;draw();
  }
  let targetButton,helpButton,requestedIncident='',queuedHelp='';
