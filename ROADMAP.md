@@ -1,5 +1,9 @@
 # Renegade HQ — Master Roadmap
 
+## Owner v1.0.181 — Termed war reminders
+
+Leadership can mute or restore stacking reminders on an individual upcoming confirmed war. The next matchup defaults to normal. The shared calendar and legacy events feed support existing faction installs. Grassy Knoll is muted on the production calendar. Backend tests covered permissions, undo, concurrent edits and next-war defaults. Owner PDA control still awaits a live UI check.
+
 ## Faction release v1.0.173 — December 30 TCT (December 29 local)
 
 Kukulies explicitly approved this exact revision for the December 29 7:05 PM Detroit release after confirming live PDA navigation, report-through time and playtime points. Generated feeds from immutable owner commit `6d3e09317b98e55fa0e5ed49e0311e1350259e00` (owner userscript blob `075af2f44607806a09b0c257a5d4bd8b8e47982b`) with the pinned `tools/build-feeds.mjs`. Published and verified against the generated files:
