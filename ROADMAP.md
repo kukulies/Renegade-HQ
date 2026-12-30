@@ -1,5 +1,16 @@
 # Renegade HQ — Master Roadmap
 
+## Faction release v1.0.173 — December 30 TCT (December 29 local)
+
+Kukulies explicitly approved this exact revision for the December 29 7:05 PM Detroit release after confirming live PDA navigation, report-through time and playtime points. Generated feeds from immutable owner commit `6d3e09317b98e55fa0e5ed49e0311e1350259e00` (owner userscript blob `075af2f44607806a09b0c257a5d4bd8b8e47982b`) with the pinned `tools/build-feeds.mjs`. Published and verified against the generated files:
+- Pilot `pilot/kuk97-armory`: commit `626aafe7bef4cea54f29c3985203c528da47a84e`, blob `7f9b4ab8327fc9bb96903da4d277d91c2e8afc00`.
+- Faction `beta`: commit `438b1269ae75208c8a162e1d238aff4677123952`, blob `b49e005a7f540f5914d94b32facbd1e465202e25`.
+- Each feed has matching version 1.0.173 and its own update/download URLs. Owner main remains ahead at metadata v1.0.180; all later owner-only Chain Watcher changes are excluded.
+
+Member-visible changes: restore verified playtime and score after moving between Torn pages; show report-through time and indicate full refresh only while running. Existing account privileges, consent, local settings, stored reports and sync state are unchanged. No Worker deployment. Read-only production D1 check confirmed current and historical report rows, the retained verified playtime window and separate owner/pilot roles. Local simulated report-navigation, verified-play-window, feed parity, Armory filter and racing regressions passed; syntax and whole-source PDA checks passed for all generated feeds. Live Kuk97 and ordinary-member PDA navigation/delivery confirmation remains pending. No new request scheduling or performance tuning in this revision; no new 40-member load test claimed.
+
+The one-time release approval is fulfilled. Hold subsequent wider releases until Kukulies explicitly approves a specific revision. No tester notifications sent.
+
 ## Owner v1.0.180 — Watcher energy recovery
 
 Checked-in primary and backup see personal low-energy guidance during active watches and owner drills. The banner offers faction Xanax when drug-ready and checks eligible boosters in faction stock before personal Items. Rank by immediate refill or base can energy. Verify routes, highlighting and item permissions on owner PDA before pilot. Personal stock and cooldown details are local. Owner build passes the PDA source guard and watcher regression tests.
