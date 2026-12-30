@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.180
+// @version      1.0.181
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -4381,7 +4381,7 @@ function effectiveOC(enabled,score){return enabled!==false||(number(score)!==nul
 function stackReminderHours(value){return Number.isInteger(value)&&value>=24&&value<=50?value:40;}
 function reminderPrefs(){const p=get('reminderPrefs',null);return p&&report&&p.id===report.id?{oc:p.oc!==false,stack:p.stack!==false,stackHours:stackReminderHours(p.stackHours)}:{oc:true,stack:true,stackHours:40};}
 function saveReminderPrefs(p){if(!positiveId(report?.id))return;set('reminderPrefs',{id:report.id,oc:p.oc!==false,stack:p.stack!==false,stackHours:stackReminderHours(p.stackHours)});}
-function personalStackEvent(events,now,prefs){if(!prefs.stack)return null;const hours=stackReminderHours(prefs.stackHours);const event=events.filter(e=>now>=e.start-hours*3600&&now<e.start).sort((a,b)=>a.start-b.start)[0];return event?{...event,hours}:null;}
+function personalStackEvent(events,now,prefs){if(!prefs.stack)return null;const hours=stackReminderHours(prefs.stackHours);const event=events.filter(e=>!(e.kind==='war'&&e.stackMuted)&&now>=e.start-hours*3600&&now<e.start).sort((a,b)=>a.start-b.start)[0];return event?{...event,hours}:null;}
 function ocReminderEnabled(){const p=reminderPrefs();if(p.oc)return true;let score=null;try{if(report&&Date.parse(report.start)===windowFor(Date.now()).start)score=reportPreview(report).points.oc;}catch{}const on=effectiveOC(p.oc,score);if(on&&!p.oc)saveReminderPrefs({...p,oc:true});return on;}
 function infoButton(message){const b=el('button','\u24d8');b.type='button';b.setAttribute('aria-label','Information');b.style.cssText='min-height:24px!important;padding:0 4px!important;margin:0 0 0 4px!important;background:transparent!important;border:0!important;font-size:13px!important;';b.onclick=()=>{const old=b.parentElement.querySelector('.rrr-info-text');if(old){old.remove();return;}const t=el('small',message);t.className='rrr-info-text';t.style.cssText='display:block;font-weight:normal;line-height:1.4;color:#ddd;';b.parentElement.append(t);};return b;}
 function renderReminderPrefs(parent){if(!positiveId(report?.id))return;const d=el('section');d.className='rrr-section';d.append(el('h3','Reminders'));parent.append(d);for(const [k,label] of [['oc','OC reminders'],['stack','Xanax stacking reminders']]){const row=el('div');row.className='rrr-row';const caption=el('span',label);caption.style.cssText='flex:1;min-width:0;overflow-wrap:break-word';caption.append(infoButton(PREF_TEXT[k]));const b=el('button',(k==='oc'?ocReminderEnabled():reminderPrefs()[k])?'ON':'OFF');b.type='button';b.setAttribute('aria-pressed',String(b.textContent==='ON'));b.onclick=()=>{const p=reminderPrefs();p[k]=!(k==='oc'?ocReminderEnabled():p[k]);saveReminderPrefs(p);if(k==='oc')renderBadge();else{stackBadge?.remove();stackBadge=null;stackAttempt=0;void refreshStacking(true);}const on=k==='oc'?ocReminderEnabled():reminderPrefs()[k];b.textContent=on?'ON':'OFF';b.setAttribute('aria-pressed',String(on));};const controls=el('div');controls.style.cssText='display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-shrink:0';if(k==='stack'){const select=el('select');select.style.cssText='font:inherit;color:#f5f5f5;background:#242424;border:1px solid #414141;border-radius:8px;min-height:32px;padding:4px;box-sizing:border-box;max-width:100%';select.title='Hours before event';select.setAttribute('aria-label','Stacking reminder lead time');for(let h=24;h<=50;h++){const o=el('option',h+'h');o.value=String(h);select.append(o);}select.value=String(reminderPrefs().stackHours);const id=report.id;select.onchange=()=>{if(report?.id!==id)return;const p=reminderPrefs();p.stackHours=stackReminderHours(Number(select.value));saveReminderPrefs(p);stackBadge?.remove();stackBadge=null;stackAttempt=0;void refreshStacking(true);};controls.append(select);}controls.append(b);row.append(caption,controls);d.append(row);}}
@@ -4404,7 +4404,7 @@ function ocWarQuiet(id,now){
  const active=valid&&cache.starts.some(t=>t<=sec);
  const cal=get('calLast',null);
  const confirmed=cal?.actorId===id&&cal.faction===FACTION&&cal.until>sec&&Array.isArray(cal.events)&&
-  cal.events.some(e=>e.kind==='war'&&e.warId&&e.state==='confirmed'&&e.start<=sec&&(!e.end||e.end>sec));
+  cal.events.some(e=>e.kind==='war'&&(e.warId||e.source==='legacy')&&e.state==='confirmed'&&e.start<=sec&&(!e.end||e.end>sec));
  if(valid&&now-cache.at<(active?60000:600000)&&!(confirmed&&!active&&cal.at*1000>cache.at))return active;
  if(now>=ocWarRetryAt){
   ocWarRetryAt=now+60000;
@@ -4752,7 +4752,7 @@ const event=stackingEvents().find(e=>e.start>Date.now()/1000);
 const card=stackReminderCard(reason,event?.kind||'chain',reason==='ready',()=>card.remove(),true);card.id='rrr-stack-preview';
 document.body.append(card);setTimeout(()=>card.remove(),120000);
 }
-function renderMemberStackEvents(box){const upcoming=stackingEvents().filter(e=>e.start>Date.now()/1000);for(const e of upcoming){const row=el('div');row.className='rrr-draft';row.append(el('strong',e.kind.toUpperCase()+' · '+leaderDate(e.start)),el('p','Stacking begins '+leaderDate(e.start-e.hours*3600)+' · '+e.hours+'h'));box.append(row);}}
+function renderMemberStackEvents(box){const upcoming=stackingEvents().filter(e=>!e.stackMuted&&e.start>Date.now()/1000);for(const e of upcoming){const row=el('div');row.className='rrr-draft';row.append(el('strong',e.kind.toUpperCase()+' · '+leaderDate(e.start)),el('p','Stacking begins '+leaderDate(e.start-e.hours*3600)+' · '+e.hours+'h'));box.append(row);}}
 async function refreshStacking(force=false){
 const token=get('hqToken',''),key=get('key',''),id=report?.id,epoch=generation;
 const active=()=>epoch===generation&&token===get('hqToken','')&&id===report?.id;
@@ -5604,7 +5604,7 @@ const hqCalendar=(()=>{
   const result=[];
   for(const e of items){
    const prior=old?.find(x=>x.eventId===e.eventId);
-   if(['war','chain'].includes(e.kind)&&reminderPrefs().stack&&e.revision&&old&&(!prior||prior.revision!==e.revision)&&e.state!=='optional'&&e.state!=='planned'&&e.start>t&&t-e.updatedAt<day)
+   if(!e.stackMuted&&['war','chain'].includes(e.kind)&&reminderPrefs().stack&&e.revision&&old&&(!prior||prior.revision!==e.revision)&&e.state!=='optional'&&e.state!=='planned'&&e.start>t&&t-e.updatedAt<day)
     result.push({key:e.eventId+'-'+e.revision,text:e.title+' · '+(e.state==='cancelled'?'Cancelled':stamp(e.start)),priority:2});
    if(p[e.kind]===true&&['official','custom'].includes(e.kind)&&!e.baseline&&e.state==='confirmed'&&e.start>t&&e.start-t<=p.lead*60)
     result.push({key:e.eventId+'-'+(e.revision||e.start)+'-prep',text:e.title+' · '+stamp(e.start),priority:1});
@@ -5642,7 +5642,7 @@ const hqCalendar=(()=>{
     try{notify(old?.events)}catch{}
     try{paint()}catch{}
     if(hqTab==='events'&&root?.isConnected&&!races().fresh){try{sources()}catch{}}
-    return {events:events.filter(e=>e.state==='confirmed'&&e.hours>0&&['war','chain'].includes(e.kind)&&e.start>=now()-366*day).map(({kind,start,hours})=>({kind,start,hours}))};
+    return {events:events.filter(e=>e.state==='confirmed'&&(e.stackingHours||e.hours)>0&&['war','chain'].includes(e.kind)&&e.start>=now()-366*day).map(e=>({kind:e.kind,start:e.start,hours:e.stackingHours||e.hours,...(e.stackMuted?{stackMuted:true}:{})}))};
    }catch(err){
     if(active()){
      failed='Calendar unavailable';
@@ -5765,7 +5765,10 @@ const hqCalendar=(()=>{
   if(e.notes)card.append(el('div',e.notes));
   if(e.state==='confirmed'&&['war','chain'].includes(e.kind)){
    const p=reminderPrefs();
-   card.append(el('small',e.hours?'Stack '+stamp(e.start-e.hours*3600)+' · '+e.hours+'h allowance · '+(p.stack?'Personal '+stamp(e.start-p.stackHours*3600):'Alerts off'):'Late match · review required, no retroactive credit'));
+   card.append(el('small',e.stackMuted?'Termed war · faction stacking reminders off':e.hours?'Stack '+stamp(e.start-e.hours*3600)+' · '+e.hours+'h allowance · '+(p.stack?'Personal '+stamp(e.start-p.stackHours*3600):'Alerts off'):'Late match · review required, no retroactive credit'));
+  }
+  if(e.kind==='war'&&(e.warId||e.source==='legacy')&&e.state==='confirmed'&&e.start>now()&&leader()){
+   card.append(btn(e.stackMuted?'Enable faction stacking reminders for this war':'Turn off faction stacking reminders for this war',()=>write({action:'war-reminders',eventId:e.eventId,warId:e.warId||null,muted:!e.stackMuted},rev)));
   }
   if(e.kind==='race'){
    const p=races().prefs;
