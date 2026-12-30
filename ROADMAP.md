@@ -1,5 +1,9 @@
 # Renegade HQ — Master Roadmap
 
+## Owner v1.0.184 — Chain Watch volunteers
+
+Confirmed chains use 15-minute primary and backup slots. Invite eligible online members starting 24 hours ahead, with a shared six-hour signup snooze. During a scheduled chain, ask for immediate relief when neither role has a fresh watcher heartbeat. An urgent dismissal lasts the current slot. Older hourly assignments cover four quarters. Owner UI first; multi-device testing precedes a wider release. Worker b84d298b is active.
+
 ## Owner v1.0.183 — Watcher energy refill
 
 For primary and backup, prefer available faction energy supplies, then an unused affordable daily points refill, then personal boosters. The points button opens the Points Building for manual confirmation. Owner PDA check pending.
