@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.181
+// @version      1.0.182
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -5529,6 +5529,7 @@ const hqCalendar=(()=>{
  const kinds={war:['War','W','#ff8797'],chain:['Chain','C','#ffc767'],race:['Racing','R','#81cafb'],official:['Torn','T','#beabff'],custom:['Other','+','#88dfb7']};
  let id,token,epoch,root,selected,cache,pref,pending,officialBusy,failed,editor,notice,toast,retry=0;
  function reset(){
+  practiceWars.clear();
   root?.remove();toast?.remove();id=token=root=editor=cache=pending=officialBusy=toast=null;failed=notice='';retry=0;
  }
  function start(){
@@ -5751,6 +5752,22 @@ const hqCalendar=(()=>{
   d.append(el('small','TCT is UTC. Optional events and war plans give no credit. Filters only change visibility. Manage stacking and opt-in race alerts in Settings. Personal time only affects flexible Torn events here.'));
   return d;
  }
+ const practiceWars=new Map();
+ function warControls(card,e,rev){
+  const key=e.eventId,owner=id===HQ_OWNER,practice=owner&&practiceWars.has(key);
+  const muted=practice?practiceWars.get(key):!!e.stackMuted;
+  if(owner)card.append(btn(practice?'Exit practice':'Practice toggle on this device',()=>{
+   if(practice)practiceWars.delete(key);else practiceWars.set(key,!!e.stackMuted);
+   paint();
+  }));
+  if(practice)card.append(el('strong','Practice · reminders '+(muted?'OFF':'ON')));
+  const change=muted?'Enable':'Turn off';
+  card.append(btn(practice?change+' practice reminders':change+' faction stacking reminders for this war',()=>{
+   if(practice){practiceWars.set(key,!muted);paint();return}
+   if(confirm(change+' stacking reminders for the whole faction for '+e.title+'?'))
+    void write({action:'war-reminders',eventId:key,warId:e.warId||null,muted:!muted},rev);
+  }));
+ }
  function details(e,all){
   const card=el('article'),[kind,,color]=kinds[e.kind],rev=cache?.revision;
   card.style.borderLeft='3px solid '+color;
@@ -5768,7 +5785,7 @@ const hqCalendar=(()=>{
    card.append(el('small',e.stackMuted?'Termed war · faction stacking reminders off':e.hours?'Stack '+stamp(e.start-e.hours*3600)+' · '+e.hours+'h allowance · '+(p.stack?'Personal '+stamp(e.start-p.stackHours*3600):'Alerts off'):'Late match · review required, no retroactive credit'));
   }
   if(e.kind==='war'&&(e.warId||e.source==='legacy')&&e.state==='confirmed'&&e.start>now()&&leader()){
-   card.append(btn(e.stackMuted?'Enable faction stacking reminders for this war':'Turn off faction stacking reminders for this war',()=>write({action:'war-reminders',eventId:e.eventId,warId:e.warId||null,muted:!e.stackMuted},rev)));
+   warControls(card,e,rev);
   }
   if(e.kind==='race'){
    const p=races().prefs;
