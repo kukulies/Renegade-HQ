@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.183
+// @version      1.0.184
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -4897,8 +4897,8 @@ function watchHoursPlan(event,revision,profile={},exception=null){
    w.day===d&&m>=w.from||(w.day+1)%7===d&&m<w.to);
  }
  const rows=[];
- for(let at=start;at<end;at+=3600){
-  const until=Math.min(at+3600,end);
+ for(let at=start;at<end;at+=900){
+  const until=Math.min(at+900,end);
   let hint=override?.unavailable?'unavailable':!windows.length?'unknown':'usual';
   // Walk actual instants, including both occurrences of a repeated local hour.
   if(hint==='usual')for(let s=at;s<until;s+=60-s%60)if(!available(s)){hint='outside';break}
@@ -4973,9 +4973,70 @@ function watchHoursPanel(permitted,actor=HQ_OWNER){
  return box;
 }
 
+function watchOutreach(){
+ let box,signature='',busy=false,next=0;
+ const clear=()=>{box?.remove();box=null;signature=''};
+ async function poll(){
+  if(typeof report==='undefined'||!report||document.hidden||!watchAccess()){clear();return}
+  const t=Math.floor(Date.now()/1000),actor=report.id,token=get('hqToken','');
+  const plan=watchPlan(get('calLast',null),t,actor,FACTION);
+  if(!plan?.end||plan.start-t>86400||plan.end<=t){clear();return}
+  if(busy||t<next)return;
+  next=t+(plan.start<=t?12:60);busy=true;
+  const event={eventId:plan.eventId,start:plan.start,end:plan.end,revision:plan.revision||0};
+  const valid=()=>!document.hidden&&watchAccess()&&report?.id===actor&&get('hqToken','')===token&&Date.now()/1000<plan.end;
+  const request=(action,extra={})=>hqRequest('POST',token,{mode:'shifts',...event,action,...extra},HQ_URL.replace('/v1/beta/report','/v1/owner/chain'));
+  try{
+   const r=await request('outreach');
+   if(!valid()||!['signup','gap'].includes(r.reason)){clear();return}
+   const sig=JSON.stringify([actor,event,r.reason,r.version,r.reason==='gap'?r.current:0]);
+   if(sig===signature&&box)return;
+   clear();signature=sig;box=el('section');box.setAttribute('aria-label','Chain Watch volunteer request');
+   box.style.cssText='position:fixed;bottom:16%;left:4%;width:92%;max-width:440px;box-sizing:border-box;z-index:99998;background:#241d23;color:white;border:2px solid #ec6676;border-radius:8px;padding:12px';
+   const gap=r.reason==='gap',stamp=n=>new Date(n*1000).toISOString().slice(5,16).replace('T',' ');
+   box.append(el('strong',plan.title),el('p',gap?'No watcher is online for this shift. Can you cover until '+stamp(Math.min(r.current+900,plan.end))+' TCT?':'Can you take a 15-minute Chain Watch shift? All times TCT.'));
+   const select=el('select');select.style.maxWidth='100%';
+   if(!gap){
+    for(let at=plan.start;at<plan.end;at+=900){
+     if(at+900<=r.server)continue;
+     for(const role of ['primary','backup']){
+      const seat=r.seats?.[at]?.[role];
+      if(seat&&(seat.id||seat.invite!==actor))continue;
+      const option=el('option',stamp(at)+' · '+role);option.value=at+' '+role;select.append(option);
+     }
+    }
+    if(!select.children.length){clear();return}
+    box.append(select);
+   }
+   const action=(label,op)=>{
+    const button=el('button',label);button.type='button';button.style.cssText='margin:5px;padding:8px';
+    button.onclick=async()=>{
+     if(!valid()||busy||signature!==sig)return;
+     busy=true;
+     try{
+      const [slot,role]=String(select.value||'').split(' ');
+      const reply=await request(op,{version:r.version,current:r.current,reason:r.reason,...(op==='join'?{at:Number(slot),role}:{})});
+      if(!valid())return;
+      if(op==='cover'&&reply.accepted)chainWatch.takeShift();
+      clear();
+     }catch{clear()}finally{busy=false;next=0;void poll()}
+    };
+    box.append(button);
+   };
+   action(gap?'Take this shift':'Sign up',gap?'cover':'join');
+   action(gap?'Dismiss this slot':'Remind me in 6 hours','snooze');
+   document.body.append(box);
+  }catch{clear()}finally{busy=false}
+ }
+ return {poll};
+}
+const watchRequests=watchOutreach();
+setInterval(()=>void watchRequests.poll(),12000);
+document.addEventListener('visibilitychange',()=>void watchRequests.poll());
+
 function watchShiftBoard(permitted,actor=HQ_OWNER){
  const box=el('details'),status=el('p'),controls=el('div'),list=el('div');
- box.append(el('summary','Hourly shift board'),status,controls,list);
+ box.append(el('summary','15-minute shift board'),status,controls,list);
  status.setAttribute('aria-live','polite');
  let practice=false,rabbit=1,gaps=false,seq=0,timer,busy=false,last='',selected='',expanded=0;
  const roles=['primary','backup'],stamp=t=>new Date(t*1000).toISOString().slice(0,16).replace('T',' ');
@@ -4997,7 +5058,7 @@ function watchShiftBoard(permitted,actor=HQ_OWNER){
    for(const i of [1,2,3])button(controls,(rabbit===i?'✓ ':'')+name(i),()=>{rabbit=i;sync()});
    button(controls,'Reset practice',()=>sync('reset',{version:currentVersion}));
   }
-  button(controls,gaps?'All hours':'Gaps only',()=>{gaps=!gaps;sync()});
+  button(controls,gaps?'All shifts':'Gaps only',()=>{gaps=!gaps;sync()});
  }
  let currentVersion=0;
  function paint(e,b){
@@ -5319,7 +5380,7 @@ const chainWatch=(()=>{
   const missing=['primary','backup'].filter(k=>!(s[k]>t));
   coverage.textContent=(missing.length?'Missing ready '+missing.join(' and '):'Both roles ready')+(s.who?' · You are '+s.who:s.mine?' · Scheduled '+s.mine+(s.checked?' · Waiting for readiness':' · Check in on board'):' · Reserve');
   if(!team&&!s.linked&&s.phase==='Active')coverage.textContent+=' · No unique matching shift. All ready reserves may be called.';
-  const reminder=s.reminder&&s.soon>t?'Your '+s.reminder+' shift starts soon. Check in on the hourly board.':s.mine&&!s.checked?'Your shift is due. Check in on the hourly board.':'';
+  const reminder=s.reminder&&s.soon>t?'Your '+s.reminder+' shift starts soon. Check in on the 15-minute board.':s.mine&&!s.checked?'Your shift is due. Check in on the 15-minute board.':'';
   goal.textContent=responding?'#'+responding.id+' responding · '+Math.ceil(responding.until-t)+'s left to confirm a hit.':reminder;
   show('claim',call&&!responding);show('pass',!!responding?.mine||!!s.who&&tier>0);
   const warn=!v.fresh&&s.phase!=='Drill over';
@@ -5535,7 +5596,14 @@ const chainWatch=(()=>{
   host?.append(root);draw();
   if(shifts?.box.open&&!shifts.box.children[1].textContent)queueMicrotask(shifts.resume);
  }
- return {mount,resumeSession,resumeBoard:()=>shifts?.resume()};
+ function takeShift(){
+  if(!permitted()||!visible())return;
+  if(mode&&mode!=='live')act('leave');
+  if(!root)mount(null);
+  if(!mode)act('live');
+  act('available');
+ }
+ return {mount,resumeSession,takeShift,resumeBoard:()=>shifts?.resume()};
 })();
 
 // END OWNER CHAIN
@@ -7103,7 +7171,7 @@ renderSettings.calView=(id,m)=>{
 return {renderSettings,renderPlanner,tick,clear,planMonth,scoreRace,defaultRules,defaultPlan,noteRacingProfile};
 })();
 
-function autoRefresh(){if(document.hidden||!get('key',''))return;if(typeof chainWatch!=='undefined')chainWatch.resumeSession();void captureSunday().catch(()=>{});void refreshStacking();
+function autoRefresh(){if(typeof watchRequests!=='undefined')void watchRequests.poll();if(document.hidden||!get('key',''))return;if(typeof chainWatch!=='undefined')chainWatch.resumeSession();void captureSunday().catch(()=>{});void refreshStacking();
 if(report&&!hqBusy&&get('hqConsent',false)&&get('hqVerifyConsent',false)&&verificationDue(Date.now()))void syncHQ(report);
 if(!hqBusy){void refreshShared();}void refreshPlaytime();if(busy)return;if(report&&hasNewPlayUpload(hqPayload(report,false,get('hqLiveCapability',null)===report?.id),get('hqPlayUpload',null)))void syncHQ(report);return refresh(false,!canFullPoll(get('lastFullPoll',null),Date.now()));}
 async function loadPdaKeys(bridge,keys,target){
