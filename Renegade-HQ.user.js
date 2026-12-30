@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.182
+// @version      1.0.183
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -4277,7 +4277,7 @@ const gearRead=/^\/v2\/(?:user\/equipment|torn\/[1-9]\d{0,15}(?:,[1-9]\d{0,15}){
 const stock=/^\/v2\/(?:user|faction)\/inventory$/.test(u.pathname);
 if(stock){
  const mine=u.pathname.includes('/user/'),size=mine?250:100,p=u.searchParams;
- if(!['cat','limit','offset'].every(k=>p.getAll(k).length===1)||!(mine?['Primary','Secondary','Melee','Defensive','Booster','Energy Drink']:['weapons','armor','boosters','consumables']).includes(p.get('cat'))||p.get('limit')!==String(size)||!(Array.from({length:100},(_,n)=>String(n*size)).includes(p.get('offset'))||(Number.isInteger(cursor)&&cursor>0&&cursor<=99*size&&String(cursor)===p.get('offset'))))throw Error('Invalid gear selection');
+ if(!['cat','limit','offset'].every(k=>p.getAll(k).length===1)||!(mine?['Primary','Secondary','Melee','Defensive','Booster','Energy Drink']:['weapons','armor','boosters','consumables','drugs']).includes(p.get('cat'))||p.get('limit')!==String(size)||!(Array.from({length:100},(_,n)=>String(n*size)).includes(p.get('offset'))||(Number.isInteger(cursor)&&cursor>0&&cursor<=99*size&&String(cursor)===p.get('offset'))))throw Error('Invalid gear selection');
 }
 const names=(stock?['cat','limit','offset']:gearRead?[]:null)||allowed[u.pathname]||(lookup?['selections']:null)||(/^\/v2\/racing\/[1-9]\d{0,11}\/race$/.test(u.pathname)?[]:null)||(/^\/torn\/\d+$/.test(u.pathname)&&u.searchParams.get('selections')==='rankedwarreport'?['selections']:null)||([ '/v2/faction/'+FACTION+'/basic','/v2/faction/'+FACTION+'/members'].includes(u.pathname)?[]:null)||(u.pathname==='/v2/faction/'+FACTION+'/rankedwars'?['limit']:null)||(u.pathname==='/v2/faction/'+FACTION+'/chains'?['limit','sort']:null)||(/^\/v2\/user\/\d+\/personalstats$/.test(u.pathname)?['stat','timestamp']:null);if(!names)throw Error('Unapproved API endpoint');
 u.searchParams.delete('key');
@@ -4294,7 +4294,7 @@ if(!['limit','from','to'].every(k=>u.searchParams.getAll(k).length===1)||u.searc
 if(u.pathname==='/user/'){
 const selection=u.searchParams.get('selections'),stat=u.searchParams.get('stat');
 if(selection==='personalstats'){if(stat!=='timeplayed'||u.searchParams.getAll('stat').length!==1||u.searchParams.getAll('selections').length!==1)throw Error('Unapproved selection');}
-else if(!['profile','bars','bars,cooldowns','profile,bars','profile,bars,cooldowns','perks'].includes(selection)||stat!==null)throw Error('Unapproved selection');
+else if(!['profile','bars','bars,cooldowns','profile,bars','profile,bars,cooldowns','perks','money,refills'].includes(selection)||stat!==null)throw Error('Unapproved selection');
 }
 if(u.pathname==='/v2/user/personalstats'){if(u.searchParams.get('cat')!=='other'||u.searchParams.getAll('cat').length!==1)throw Error('Unapproved selection');}
 else if(u.pathname.endsWith('/personalstats')&&u.searchParams.get('stat')!=='timeplayed')throw Error('Unapproved selection');
@@ -5157,36 +5157,53 @@ const chainWatch=(()=>{
   const line=x.energy.current+'E · 0 attacks';
   supply={line};draw();
   const drug=x.cooldowns?.drug,booster=x.cooldowns?.booster;
-  supply.drugReady=drug===0;
-  supply.line+=drug===0?' · Drug ready':Number.isFinite(drug)&&drug>0?' · Drug cooldown '+Math.ceil(drug/60)+'m':' · Drug cooldown unknown';
-  if(!Number.isFinite(booster)||booster<0){supply.line+=' · Booster cooldown unknown';return}
+  if(drug===0){
+   let drugs;try{drugs=await supplyStock(false,'drugs',key,valid)}catch{}
+   if(!valid())return;
+   supply.drugReady=drugs?.some(row=>row.name==='Xanax'&&row.amount>0&&!row.loaned);
+   supply.line+=supply.drugReady?' · Drug ready':drugs?' · No faction Xanax':' · Xanax stock unknown';
+  }else supply.line+=Number.isFinite(drug)&&drug>0?' · Drug cooldown '+Math.ceil(drug/60)+'m':' · Drug cooldown unknown';
+  let limit=86400;
   if(booster>=86400&&booster<172800){
-   const p=await api('/user/?selections=perks',key);if(!valid())return;
-   if(!Array.isArray(p.faction_perks)){supply.line+=' · Booster limit unknown';return}
-   const perk=p.faction_perks.find(t=>/booster cooldown/i.test(t));
+   let p;try{p=await api('/user/?selections=perks',key)}catch{}
+   if(!valid())return;
+   const perk=p?.faction_perks?.find(t=>/booster cooldown/i.test(t));
    const hours=perk&&String(perk).match(/(\d+)\s*hours?/i);
-   if(perk&&(!hours||Number(hours[1])>24)){supply.line+=' · Booster limit unknown';return}
-   if(booster>=(24+Number(hours?.[1]||0))*3600){supply.line+=' · Booster cooldown full';return}
+   limit=Array.isArray(p?.faction_perks)&&(!perk||hours&&Number(hours[1])<=24)?(24+Number(hours?.[1]||0))*3600:null;
   }
-  if(booster>=172800){supply.line+=' · Booster cooldown full';return}
-  const status=supply.line;supply.line+=' · Checking boosters';draw();
+  const boost=Number.isFinite(booster)&&booster>=0&&limit!==null&&booster<limit;
+  if(!boost)supply.line+=limit===null||!Number.isFinite(booster)||booster<0?' · Booster cooldown unknown':' · Booster cooldown full';
+  const status=supply.line;
   for(const personal of [false,true]){
+   if(personal){
+    if(supply.drugReady){supply.line=status;return}
+    let wallet;try{wallet=await api('/user/?selections=money,refills',key)}catch{}
+    if(!valid())return;
+    if(wallet?.refills?.energy_refill_used===false&&wallet.refills.special_refills_available===0&&Number.isSafeInteger(wallet.points)&&wallet.points>=30){
+     supply={line:status,name:'Energy refill · 30 points',refill:true};return;
+    }
+   }
+   if(!boost)continue;
+   supply.line=status+' · Checking boosters';draw();
    const cached=stockCache?.[personal];
    let rows=cached?.rows;
    if(!cached||Date.now()-cached.at>=30000){
     rows=[];
     for(const cat of personal?['Booster','Energy Drink']:['boosters','consumables']){
-     rows.push(...await supplyStock(personal,cat,key,valid));if(!valid())return;
+     try{rows.push(...await supplyStock(personal,cat,key,valid))}catch{rows=null}
+     if(!valid())return;if(!rows)break;
     }
+    if(!rows){supply.line=status+' · Inventory unavailable';continue}
     (stockCache??={})[personal]={rows,at:Date.now()};
    }
    const row=pickSupply(rows,x.energy.maximum,x.energy.current);
-   if(row){supply={drugReady:drug===0,line:status,name:row.name,personal,cat:row.name===coupon?'boosters':'consumables'};return}
+   if(row){supply={drugReady:supply.drugReady,line:status,name:row.name,personal,cat:row.name===coupon?'boosters':'consumables'};return}
   }
-  supply={drugReady:drug===0,line:status+' · No FHC or energy cans found'};
+  supply={drugReady:supply.drugReady,line:supply.line.endsWith('unavailable')?supply.line:status+(boost?' · No FHC or energy cans found':'')};
  }
  function openSupply(drug=false){
   if(!eligibleRole()||!(drug?supply?.drugReady:supply?.name)||!visible()||!permitted()||Date.now()-healthAt>=45000)return;
+  if(!drug&&supply.refill){location.assign('/points.php');return}
   const {name,personal,cat}=drug?{name:'Xanax',personal:false,cat:'drugs'}:supply;
   const path=personal?'/item.php':'/factions.php?step=your#/tab=armoury&start=0&sub='+cat;
   sessionStorage.setItem(focusKey,JSON.stringify({name,cat,personal,actor:report.id,at:Date.now()}));
@@ -5280,7 +5297,7 @@ const chainWatch=(()=>{
   helpButton.hidden=!mayAskForHelp();helpButton.disabled=!!s&&requestedIncident===s.incident;
   helpButton.textContent=helpButton.disabled?'Calling backup…':'Need help';
   drugButton.hidden=!(low&&supply.drugReady);
-  supplyButton.hidden=!(low&&supply.name);if(!supplyButton.hidden)supplyButton.textContent=(supply.personal?'My items':'Armory')+' · '+supply.name;
+  supplyButton.hidden=!(low&&supply.name);if(!supplyButton.hidden)supplyButton.textContent=supply.refill?supply.name:(supply.personal?'My items':'Armory')+' · '+supply.name;
   notice.hidden=false;
  }
  function liveDraw(show){
