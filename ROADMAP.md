@@ -1,5 +1,9 @@
 # Renegade HQ — Master Roadmap
 
+## Owner v1.0.183 — Watcher energy refill
+
+For primary and backup, prefer available faction energy supplies, then an unused affordable daily points refill, then personal boosters. The points button opens the Points Building for manual confirmation. Owner PDA check pending.
+
 ## Owner v1.0.181 — Termed war reminders
 
 Leadership can mute or restore stacking reminders on an individual upcoming confirmed war. The next matchup defaults to normal. The shared calendar and legacy events feed support existing faction installs. Grassy Knoll is muted on the production calendar. Backend tests covered permissions, undo, concurrent edits and next-war defaults. Owner PDA control still awaits a live UI check.
