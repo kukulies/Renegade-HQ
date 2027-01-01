@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Renegade HQ
 // @namespace    rrr.local
-// @version      1.0.184
+// @version      1.0.185
 // @match        https://www.torn.com/*
 // @updateURL    https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
 // @downloadURL  https://raw.githubusercontent.com/kukulies/Renegade-HQ/main/Renegade-HQ.user.js
@@ -1528,6 +1528,10 @@ function memberStock103(stock,log,now,mission,ownerId){
    let node=extras104.get(row);
    if(!node){node=el('div');node.dataset.rhq104='row';extras104.set(row,node)}
    if(node.parentElement!==row)row.append(node);
+   const mine=match&&r.owner===readerId&&!r.request&&readerData.mine.find(y=>y.uid===x.uid&&y.base===x.base&&y.owner===readerId&&!y.request);
+   const editable=!!(mine&&live&&fresh(mine,5));
+   const focused=node.querySelector('select');
+   if(focused&&focused===document.activeElement&&editable&&focused.dataset.item===String(mine.uid)&&focused.dataset.version===String(mine.version)&&focused.value===String(mine.policy))continue;
    node.replaceChildren();
    appendNativePerks137(node,nativePerks137(x,details.get(x.uid)||info[x.uid]));
    if(due.has(x.uid+':'+x.base)){
@@ -1539,9 +1543,9 @@ function memberStock103(stock,log,now,mission,ownerId){
    status.style.color=!live?'#bbb':r.request||!r.policy?'#ffaabb':r.policy===1?'#ffd087':'#76e3aa';
    const own=el('small',' · '+ownerLabel134(r.owner,readerId,names));
    own.style.color=r.owner==='Faction'?'#ccc':'#d1c5ee';node.append(status,own);appendCustody(node,custodyLabel(x,custody));
-   const mine=live&&r.owner===readerId&&!r.request&&readerData.mine.find(y=>y.uid===x.uid&&y.base===x.base&&y.owner===readerId&&!y.request&&fresh(y,5));
    if(mine){
-    const data=readerData,select=el('select');
+    const select=el('select');
+    select.dataset.item=String(mine.uid);select.dataset.version=String(mine.version);select.disabled=!editable;
     select.setAttribute('aria-label','Loan setting for '+mine.name);
     policies.forEach((title,i)=>{const option=el('option',title);option.value=String(i);select.append(option)});
     select.value=String(mine.policy);
@@ -1549,11 +1553,21 @@ function memberStock103(stock,log,now,mission,ownerId){
     select.onchange=e=>{
      e.stopPropagation();
      const policy=Number(select.value);select.value=String(mine.policy);
-     if(!select.isConnected||readerBusy||readerData!==data||!canRead()||readerId!==mine.owner||!fresh(mine,5)||!policies[policy]||policy===mine.policy)return;
+     const current=readerData?.mine?.find(y=>y.uid===mine.uid&&y.base===mine.base&&y.owner===mine.owner&&y.version===mine.version&&!y.request);
+     if(!select.isConnected||!canRead()||readerId!==mine.owner||!policies[policy]||policy===mine.policy)return;
+     if(readerBusy||!fresh(readerData,5)||!fresh(current,5)){window.alert('Gear is refreshing. Check the loan setting again before saving.');return}
      if(!nativeRows()?.items.some(y=>y.row===row&&y.uid===mine.uid&&y.base===mine.base))return;
      if(window.confirm('Set '+mine.name+' to '+policies[policy]+'?'))load111([{action:'edit',uid:mine.uid,base:mine.base,version:mine.version,owner:readerId,policy,request:false}]);
     };
-    status.replaceWith(select);
+    if(editable)status.replaceWith(select);
+    else{
+     status.textContent='Last seen';
+     node.append(select);
+     const refresh=el('button',readerBusy?'Refreshing gear…':'Refresh shared gear');
+     refresh.type='button';refresh.disabled=readerBusy;
+     refresh.onclick=e=>{e.stopPropagation();if(canRead()&&readerId===mine.owner)void load111()};
+     node.append(refresh);
+    }
    }
   }
  }
